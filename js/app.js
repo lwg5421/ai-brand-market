@@ -114,7 +114,7 @@
    */
   function bindChart(svg, series, onPick) {
     if (!svg || series.length < 2) return;
-    const { W, padX, vals, x, y } = V.chartGeom(series);
+    const { W, vals, x, y, ix } = V.chartGeom(series, svg.viewBox.baseVal.width || 360);
     const cross = svg.querySelector('.cross');
     const vline = cross.querySelector('line');
     const dot = cross.querySelector('circle');
@@ -131,8 +131,7 @@
     };
     const fromEvent = (ev) => {
       const r = svg.getBoundingClientRect();
-      const px = ((ev.clientX - r.left) / r.width) * W;
-      return Math.round(((px - padX) / (W - 2 * padX)) * (series.length - 1));
+      return ix(((ev.clientX - r.left) / r.width) * W);
     };
     svg.addEventListener('pointermove', (ev) => show(fromEvent(ev)));
     svg.addEventListener('pointerdown', (ev) => show(fromEvent(ev)));
@@ -301,16 +300,20 @@
     const hist = valueHistory(pf, startW, LAST).map((p) => ({ label: weekDate(M.weeks[p.w]), v: p.v, w: p.w }));
     const txs = pf.tx.slice().reverse().slice(0, 30);
     return `${V.topbar('내 자산', null)}${V.sampleNotice()}
-    ${V.assetCard(ctx, null)}
+    ${V.cols(`${V.assetCard(ctx, null)}
     ${hist.length >= 2 ? `<div class="chart-wrap">${V.chartSvg(hist, { id: 'asset', label: '내 자산', fmt: won })}</div>`
       : `<section class="sec"><p class="small muted" style="margin:0">${esc(weekDate(M.weeks[startW]))} 주에 시작했어요. 다음 결과가 나오면 자산 그래프가 그려져요.</p></section>`}
     <section class="sec">
       <h2 class="sec-title">가진 종목</h2>
       ${holdingsList(ctx)}
       <div class="row" style="min-height:52px"><span class="avatar" aria-hidden="true">₩</span><span class="row-main"><span class="row-name">현금</span></span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
+    </section>`, `<section class="sec">
+      <button class="btn block soft" data-action="share-live">${ICON.share}<span>내 수익률 공유하기</span></button>
     </section>
     <section class="sec">
-      <button class="btn block soft" data-action="share-live">${ICON.share}<span>내 수익률 공유하기</span></button>
+      <h2 class="sec-title">다른 기기에서 이어 하기</h2>
+      <p class="sec-sub" style="margin:0 0 14px">휴대폰과 PC에서 같은 기록으로 하려면 기록을 옮기세요. 가입 없이 링크 하나에 담아 옮겨요.</p>
+      <button class="btn block soft" data-action="move-out">기록 옮기기</button>
     </section>
     <section class="sec">
       <h2 class="sec-title">거래 내역</h2>
@@ -321,7 +324,7 @@
     </section>
     <section class="sec">
       <button class="link-btn" data-action="reset-live">처음부터 다시 하기</button>
-    </section>
+    </section>`)}
     ${V.footer()}${V.tabbar('wallet')}`;
   }
 
@@ -356,16 +359,18 @@
     const s0 = weekIndex(P.startWeek);
     const step = ctx.w - s0 + 1;
     const total = LAST - s0;
+    const mp = V.marketParts(ctx, moversTab);
     return `${V.topbar('연습', null)}${V.sampleNotice()}
-    <section class="sec">
+    ${V.cols(`<section class="sec">
       <div class="week-head"><h1 class="week-name">${step}/${total}주차</h1><span class="week-date">${esc(weekDate(M.weeks[ctx.w]))} 주</span></div>
       <p class="status-line" style="margin-top:8px"><span class="dot open" aria-hidden="true"></span>이 주의 시세로 사고판 뒤 다음 주로 넘기세요.</p>
     </section>
+    ${V.indexPanel(ctx)}
     ${V.assetCard(ctx, null)}
-    ${V.marketSections(ctx, moversTab)}
-    <section class="sec"><button class="link-btn" data-action="practice-quit">연습 그만하기</button></section>
+    ${mp.movers}`, `<div class="cta-bar"><button class="btn" data-action="practice-next">다음 주로 넘기기</button></div>
+    ${mp.themes}${mp.cats}
+    <section class="sec"><button class="link-btn" data-action="practice-quit">연습 그만하기</button></section>`)}
     ${V.footer()}
-    <div class="cta-bar"><button class="btn" data-action="practice-next">다음 주로 넘기기</button></div>
     ${V.tabbar('practice')}`;
   }
 
@@ -532,8 +537,11 @@
 
   let toastTimer = null;
   // 아래에 고정된 버튼(없으면 탭 막대) 바로 위에 띄웁니다. 화면이 바뀌면 render()가 다시 맞춥니다.
+  // PC(1024px 이상)에서는 아래 고정 버튼이 없어서 CSS가 정한 자리(화면 아래 가운데)에 띄웁니다.
+  const DESKTOP = window.matchMedia('(min-width: 1024px)');
   function placeToast() {
     if (sheetRoot.querySelector('.sheet')) { toastEl.style.top = '16px'; toastEl.style.bottom = 'auto'; return; }
+    if (DESKTOP.matches) { toastEl.style.top = ''; toastEl.style.bottom = ''; return; }
     toastEl.style.top = '';
     const bar = app.querySelector('.cta-bar') || app.querySelector('.tabbar');
     const top = bar ? bar.getBoundingClientRect().top : window.innerHeight;
@@ -610,6 +618,7 @@
     app.innerHTML = html;
     app.classList.toggle('has-cta', hasCta);
     if (after) after();
+    afterCommon();
     placeToast();
     if (location.hash !== lastHash) {
       if (location.hash === '#start') {
@@ -629,6 +638,197 @@
     }
   }
 
+  // 어느 화면이든: PC 왼쪽 메뉴의 내 자산 요약, AI 지수 차트 반응
+  function afterCommon() {
+    const slot = app.querySelector('[data-slot="side-asset"]');
+    if (slot) slot.innerHTML = V.sideAsset(S ? liveCtx() : null);
+    const svg = app.querySelector('[data-chart="index"]');
+    if (svg) {
+      const w = route()[0] === 'practice' && S && S.practice && !S.practice.done ? practiceCtx().w : LAST;
+      const series = V.indexSeries(w);
+      const val = document.getElementById('idx-value');
+      const chg = document.getElementById('idx-chg');
+      const v0 = val.innerHTML, c0 = chg.innerHTML;
+      bindChart(svg, series, (i) => {
+        if (i == null || i === series.length - 1) { val.innerHTML = v0; chg.innerHTML = c0; return; }
+        const since = series[series.length - 1].v / series[i].v - 1;
+        val.textContent = V.idxFmt(series[i].v);
+        chg.innerHTML = `<span>${esc(series[i].label)} 주</span> <span class="stock-when">그 뒤로</span> ${V.changeText(since, 2)}`;
+      });
+    }
+  }
+
+  /* ---------- 다른 기기로 기록 옮기기 (서버 없이, 주소의 # 뒤에 담아서) ---------- */
+  // # 뒤는 서버로 보내지지 않습니다. 압축(deflate) 후 base64url. 맨 앞 글자: 1 = 압축, 0 = 압축 없음.
+
+  const b64url = (bytes) => {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  const fromB64url = (str) => {
+    const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
+  async function packState(st) {
+    const bytes = new TextEncoder().encode(JSON.stringify(st));
+    if (window.CompressionStream) {
+      const z = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return '1' + b64url(new Uint8Array(await new Response(z).arrayBuffer()));
+    }
+    return '0' + b64url(bytes);
+  }
+  async function unpackState(str) {
+    const bytes = fromB64url(str.slice(1));
+    if (str[0] === '1') {
+      const z = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return JSON.parse(await new Response(z).text());
+    }
+    if (str[0] === '0') return JSON.parse(new TextDecoder().decode(bytes));
+    throw new Error('형식');
+  }
+
+  // 링크로 들어온 값은 믿지 않고 모양을 확인합니다. 지금 데이터에 없는 종목이 있으면 받지 않습니다.
+  function checkState(o) {
+    const n = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
+    const okTx = (t) => t && typeof t.id === 'string' && (t.side === 'buy' || t.side === 'sell') && n(t.amount) && n(t.price) && n(t.qty);
+    const okPf = (pf) => pf && n(pf.cash) && pf.pos && typeof pf.pos === 'object' && Array.isArray(pf.tx) && M.weeks.includes(pf.startWeek)
+      && Object.entries(pf.pos).every(([id, q]) => M.stockById.has(id) && q && n(q.qty) && n(q.cost))
+      && pf.tx.every(okTx);
+    if (!o || o.v !== 1 || typeof o.nick !== 'string' || !okPf(o.live)) throw new Error('모양');
+    const pr = o.practice;
+    const practice = pr && typeof pr === 'object' && okPf(pr.pf) && M.weeks.includes(pr.startWeek) && M.weeks.includes(pr.week)
+      ? { startWeek: pr.startWeek, week: pr.week, pf: pr.pf, done: !!pr.done } : null;
+    return {
+      v: 1,
+      nick: o.nick.trim().slice(0, 12) || '투자자',
+      createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
+      live: o.live,
+      practice,
+      seenWeek: M.weeks.includes(o.seenWeek) ? o.seenWeek : M.weeks[LAST],
+    };
+  }
+
+  function homeUrl() {
+    const base = new URL(PAGE.root || './', location.href);
+    if (FILE_MODE) base.pathname += 'index.html';
+    base.search = '';
+    base.hash = '';
+    return base.href;
+  }
+  async function moveUrl() {
+    return homeUrl() + '#move=' + (await packState(S));
+  }
+
+  let qrLib = null;
+  function loadQr() {
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    if (!qrLib) {
+      qrLib = new Promise((ok, fail) => {
+        const sc = document.createElement('script');
+        sc.src = (PAGE.root || './') + 'js/vendor/qrcode.js';
+        sc.onload = () => ok(window.qrcode);
+        sc.onerror = () => { qrLib = null; fail(new Error('QR')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return qrLib;
+  }
+
+  async function openMoveOut(opener) {
+    let url;
+    try { url = await moveUrl(); } catch (e) { toast('기록을 링크로 만들지 못했어요. 다시 해 주세요.'); return; }
+    const withQr = url.length <= 2000 && !FILE_MODE; // 너무 길면 휴대폰 카메라가 읽기 어려움
+    openSheet(`<h2 id="sheet-title">다른 기기로 기록 옮기기</h2>
+      <p class="sheet-sub">지금 기록(${esc(S.nick)}님, ${won(V.pfValue(S.live, LAST))}, 거래 ${S.live.tx.length}건)을 그대로 옮겨요.</p>
+      ${withQr ? '<figure class="qr-box"><div id="qr" role="img" aria-label="기록 옮기기 QR 코드"></div><figcaption>휴대폰 카메라로 찍으면 바로 열려요.</figcaption></figure>' : ''}
+      <div class="move-actions">
+        <button class="btn soft" type="button" data-action="move-copy">링크 복사</button>
+        ${navigator.share ? '<button class="btn" type="button" data-action="move-share">보내기</button>' : ''}
+      </div>
+      <ul class="plain small move-notes">
+        <li>링크를 연 기기의 기록이 이 기록으로 바뀌어요.</li>
+        <li>옮긴 다음에는 두 기기의 기록이 따로 움직여요. 다시 맞추려면 한 번 더 옮기세요.</li>
+        <li>링크에는 닉네임과 거래 기록이 들어 있어요. 다른 사람에게 보내면 그 사람도 이 기록을 복사할 수 있어요.</li>
+      </ul>`, async (sheet) => {
+      sheet.dataset.url = url;
+      sheet.querySelector('.move-actions .btn').focus();
+      if (!withQr) return;
+      const box = sheet.querySelector('#qr');
+      try {
+        const qr = (await loadQr())(0, 'L');
+        qr.addData(url);
+        qr.make();
+        box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      } catch (e) {
+        box.closest('.qr-box').remove();
+      }
+    }, opener);
+  }
+
+  async function copyMoveLink() {
+    const sheet = sheetRoot.querySelector('.sheet');
+    const url = sheet && sheet.dataset.url;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('링크를 복사했어요. 다른 기기의 브라우저에서 열어 주세요.');
+    } catch (e) {
+      window.prompt('아래 링크를 복사해 다른 기기에서 여세요.', url);
+    }
+  }
+  async function shareMoveLink() {
+    const sheet = sheetRoot.querySelector('.sheet');
+    const url = sheet && sheet.dataset.url;
+    if (!url) return;
+    try { await navigator.share({ title: 'AI 브랜드 증시 기록 옮기기', url }); } catch (e) { /* 닫으면 그대로 */ }
+  }
+
+  // #move= 로 열렸을 때: 주소창에서 기록을 바로 지우고, 가져올지 물어봅니다.
+  let pendingMove = null;
+  async function handleMove() {
+    const raw = location.hash.slice('#move='.length);
+    history.replaceState(null, '', location.pathname + location.search);
+    lastHash = location.hash;
+    let st;
+    try {
+      if (!raw || raw.length > 20000) throw new Error('길이');
+      st = checkState(await unpackState(raw));
+    } catch (e) {
+      render();
+      toast('기록 링크가 잘못됐거나 일부가 잘렸어요. 처음 기기에서 링크를 다시 복사해 주세요.');
+      return;
+    }
+    render();
+    pendingMove = st;
+    openSheet(`<h2 id="sheet-title">이 기록을 가져올까요?</h2>
+      <p class="sheet-sub">다른 기기에서 옮겨 온 기록이에요.</p>
+      <ul class="info-rows">
+        <li><span>닉네임</span><strong>${esc(st.nick)}</strong></li>
+        <li><span>자산</span><strong class="num">${won(V.pfValue(st.live, LAST))}</strong></li>
+        <li><span>거래</span><strong class="num">${st.live.tx.length}건</strong></li>
+        <li><span>시작한 주</span><strong>${esc(weekDate(st.live.startWeek))}</strong></li>
+      </ul>
+      ${S ? `<p class="move-warn">이 기기에 있는 ${esc(S.nick)}님의 기록(${won(V.pfValue(S.live, LAST))})은 지워지고 가져온 기록으로 바뀌어요.</p>` : ''}
+      <div class="move-actions">
+        <button class="btn soft" type="button" data-action="close-sheet">가져오지 않기</button>
+        <button class="btn" type="button" data-action="move-in">가져오기</button>
+      </div>`, (sheet) => sheet.querySelector('.move-actions .btn').focus(), null, () => { pendingMove = null; });
+  }
+  function acceptMove() {
+    if (!pendingMove) return;
+    S = pendingMove;
+    pendingMove = null;
+    save();
+    closeSheet();
+    const nick = S.nick;
+    if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/me';
+    else render();
+    toast(`${nick}님의 기록을 가져왔어요`);
+  }
+
   /* ---------- 동작 ---------- */
 
   app.addEventListener('submit', (ev) => {
@@ -643,6 +843,7 @@
     toast(`${nick}님, 1,000만 원을 받았어요`);
     if (location.hash) location.hash = '#/';
     render();
+    window.scrollTo(0, 0); // 시작 칸이 아래쪽에 있어도 시장 화면은 맨 위부터
   });
 
   document.addEventListener('click', (ev) => {
@@ -657,6 +858,10 @@
       if (!S) return;
       openTrade(route()[0] === 'practice' ? practiceCtx() : liveCtx(), el.dataset.id, el.dataset.side, el);
     } else if (a === 'close-sheet') closeSheet();
+    else if (a === 'move-out') { if (S) openMoveOut(el); }
+    else if (a === 'move-copy') copyMoveLink();
+    else if (a === 'move-share') shareMoveLink();
+    else if (a === 'move-in') acceptMove();
     else if (a === 'toggle-table') {
       const t = document.getElementById('tbl');
       t.hidden = !t.hidden;
@@ -716,11 +921,27 @@
   });
 
   window.addEventListener('hashchange', () => {
+    if (location.hash.startsWith('#move=')) { closeSheet(); handleMove(); return; }
     if (PAGE.kind && PAGE.kind !== 'home') return;
     closeSheet();
     render();
   });
 
-  render();
-  maybeReveal();
+  // 창 크기가 바뀌어 차트 칸 폭이 꽤 달라지면 차트를 다시 그립니다 (열린 창이 없을 때만).
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const svg = app.querySelector('svg.chart');
+      if (!svg || sheetRoot.querySelector('.sheet')) return;
+      const drawn = svg.viewBox.baseVal.width, now = svg.getBoundingClientRect().width;
+      if (Math.abs(now - drawn) / drawn > 0.15) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+    }, 200);
+  });
+
+  if (location.hash.startsWith('#move=')) handleMove();
+  else {
+    render();
+    maybeReveal();
+  }
 })();

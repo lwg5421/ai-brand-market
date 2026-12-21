@@ -65,7 +65,7 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/views.js', 'js/card.js', 'js/app.js', 'data/market.js', 'og.png']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/views.js', 'js/card.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png']) copy(f);
 if (BAL) copy('data/balance.js');
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
 

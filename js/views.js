@@ -33,11 +33,13 @@
     const esc = (v) => String(v == null ? '' : v)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    const won = (n) => Math.round(n).toLocaleString('ko-KR') + '원';
-    const num = (n) => Math.round(n).toLocaleString('ko-KR');
+    // 반올림해서 0이 되면 부호를 붙이지 않습니다 ("-0원", "-0.00%"가 나오지 않게).
+    const won = (n) => (Math.round(n) || 0).toLocaleString('ko-KR') + '원';
+    const num = (n) => (Math.round(n) || 0).toLocaleString('ko-KR');
     const sign = (x) => (x > 0.00005 ? 'up' : x < -0.00005 ? 'down' : 'flat');
-    const pct = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%');
-    const pp = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%p');
+    const signedFixed = (v, d) => { const n = Number(v.toFixed(d)); return (n > 0 ? '+' : '') + (n === 0 ? 0 : n).toFixed(d); };
+    const pct = (x, d = 1) => (x == null || isNaN(x) ? '–' : signedFixed(x * 100, d) + '%');
+    const pp = (x, d = 1) => (x == null || isNaN(x) ? '–' : signedFixed(x * 100, d) + '%p');
     const arrow = (x) => (x > 0.00005 ? '▲' : x < -0.00005 ? '▼' : '');
     const qtyFmt = (q) => (q >= 100 ? num(q) : q.toLocaleString('ko-KR', { maximumFractionDigits: 4 }));
 
@@ -109,20 +111,48 @@
       market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/></svg>',
       wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M16 12.5h2"/><path d="M6 6l9-3 1.5 3"/></svg>',
       practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>',
+      logo: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#15171c"/><path d="M7 21l6-6 4 4 8-9" fill="none" stroke="#e0323c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
     };
 
     // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
-    function topbar(title, back) {
-      return `<header class="topbar">
+    // crumbs: [{ href, label }] 지금 화면의 상위 경로. PC에서만 제목 위에 보입니다 (휴대폰은 뒤로 버튼).
+    function topbar(title, back, crumbs) {
+      const trail = crumbs && crumbs.length
+        ? `<nav class="crumbs" aria-label="현재 위치"><ol>${crumbs.map((c) => `<li><a href="${esc(c.href)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>`
+        : '';
+      return `<header class="topbar${trail ? ' has-crumbs' : ''}">
         ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="뒤로">${ICON.back}</a>` : ''}
-        <h1>${esc(title)}</h1>
+        <h1>${esc(title)}</h1>${trail}
       </header>`;
     }
 
+    // 휴대폰: 아래 탭 막대. PC(1024px 이상): 왼쪽 메뉴 (로고는 PC에서만 보입니다)
     function tabbar(active) {
       const tab = (href, key, label) => `<a href="${esc(href)}" ${active === key ? 'aria-current="page"' : ''}>${ICON[key]}<span>${label}</span></a>`;
-      return `<nav class="tabbar" aria-label="메뉴">${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${tab(link.practice(), 'practice', '연습')}</nav>`;
+      // tab-foot은 PC 왼쪽 메뉴 아래에만 보입니다. 자산 칸(data-slot)은 app.js가 그린 뒤에 채웁니다.
+      const src = IS_SAMPLE
+        ? '<p class="tab-src">화면 확인용 예시 데이터</p>'
+        : `<p class="tab-src">출처 <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a><br>${esc(measured(LAST))}</p>`;
+      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${tab(link.practice(), 'practice', '연습')}
+        <div class="tab-foot"><div data-slot="side-asset"></div>${src}</div></nav>`;
+    }
+
+    // PC 왼쪽 메뉴의 내 자산 요약. 시작 전이면 시작 안내.
+    function sideAsset(ctx) {
+      if (!ctx || !ctx.pf) {
+        return `<a class="side-asset" href="${esc(link.start(''))}"><span class="side-label">아직 시작 전이에요</span><strong>가상 돈 1,000만 원 받기</strong></a>`;
+      }
+      const v = pfValue(ctx.pf, ctx.w);
+      const r = v / CFG.startCash - 1;
+      return `<a class="side-asset" href="${esc(link.me())}"><span class="side-label">${esc(ctx.nick)}님의 자산</span>
+        <strong class="num">${won(v)}</strong><span class="${sign(Number((r * 100).toFixed(2)) / 100)} num">${esc(pct(r, 2))}</span></a>`;
+    }
+
+    // PC에서 두 칸으로 나눌 묶음. 휴대폰에서는 묶음이 없는 것처럼(display: contents) a, b 순서대로 이어집니다.
+    // mod: 'wide-b'면 오른쪽 칸이 더 넓습니다.
+    function cols(a, b, mod) {
+      return `<div class="cols${mod ? ' ' + mod : ''}"><div class="col-a">${a}</div><div class="col-b">${b}</div></div>`;
     }
 
     function sampleNotice() {
@@ -135,13 +165,14 @@
         : `<p>출처: <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a> (${esc(measured(LAST))})</p>`;
       return `<footer class="foot">${src}
         <p>게임 시세와 수익률은 GenRank.com의 순위와 점수로 이 게임이 계산한 가상의 값이에요. GenRank.com이 발표한 숫자가 아니고, GenRank.com은 이 게임이나 어떤 브랜드와도 제휴하거나 보증하지 않아요.</p>
-        <p>가상 돈으로만 하는 무료 게임이에요. 현금이나 상품으로 바꿀 수 없고, 투자 권유가 아니에요. 기록은 이 기기에만 저장돼요.</p>
+        <p>가상 돈으로만 하는 무료 게임이에요. 현금이나 상품으로 바꿀 수 없고, 투자 권유가 아니에요. 기록은 이 기기에만 저장되고, 내 자산에서 다른 기기로 옮길 수 있어요.</p>
         ${CFG.repoUrl ? `<p>시세 규칙과 밸런스 검증: <a href="${esc(CFG.repoUrl)}" target="_blank" rel="noopener">GitHub 저장소</a></p>` : ''}
       </footer>`;
     }
 
     function changeText(x, d = 1) {
-      return `<span class="${sign(x)} num">${arrow(x)} ${esc(pct(x, d))}</span>`;
+      const r = Number((x * 100).toFixed(d)) / 100; // 보이는 숫자가 0이면 화살표·색도 없음
+      return `<span class="${sign(r)} num">${arrow(r)} ${esc(pct(x, d))}</span>`;
     }
 
     function stockRow(ctx, s, opts = {}) {
@@ -183,43 +214,103 @@
 
     /* ---------- 차트 (종목 시세, 자산) ---------- */
 
+    // 차트는 놓일 자리의 실제 폭으로 그려서 글씨가 늘거나 줄지 않게 합니다.
+    // 휴대폰과 미리 그린 HTML(Node)은 360. PC(1024px 이상)는 왼쪽 칸(두 칸 중 60%)에서 판 안쪽 여백 20px씩을 뺀 폭.
+    function chartWidth() {
+      if (typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(min-width: 1024px)').matches) return 360;
+      const el = document.querySelector('.app');
+      if (!el) return 360;
+      const cs = getComputedStyle(el);
+      const content = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return Math.max(320, Math.min(640, Math.round((content - 20) * 0.6 - 40)));
+    }
+
     // 차트 좌표: 그리기와 손가락 반응(app.js bindChart)이 같은 계산을 씁니다.
-    function chartGeom(series) {
-      const W = 360, H = 190, padT = 24, padB = 46, padX = 10;
+    // 오른쪽 padR은 가격 눈금 자리, 아래 padB는 날짜 눈금 자리.
+    function chartGeom(series, W = 360) {
+      const H = W >= 460 ? 240 : 190, padT = 24, padB = 46, padX = 10, padR = W >= 460 ? 60 : 50;
+      const n = series.length;
       const vals = series.map((p) => p.v);
       const lo = Math.min(...vals);
       const hi = Math.max(...vals);
       const span = hi - lo || hi * 0.05 || 1;
-      const x = (i) => padX + (series.length === 1 ? (W - 2 * padX) / 2 : (i / (series.length - 1)) * (W - 2 * padX));
+      const plotW = W - padX - padR;
+      const x = (i) => padX + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+      const ix = (px) => (n === 1 ? 0 : Math.round(((px - padX) / plotW) * (n - 1)));
       const y = (v) => padT + (1 - (v - (lo - span * 0.06)) / (span * 1.12)) * (H - padT - padB);
-      return { W, H, padT, padB, padX, vals, lo, hi, x, y, base: H - 24 };
+      return { W, H, padT, padB, padX, padR, plotW, vals, lo, hi, span, x, y, ix, base: H - 24 };
     }
 
+    // 눈금 간격: 1, 2, 2.5, 5 × 10의 거듭제곱 중 count칸이 되는 값
+    function niceStep(span, count) {
+      const raw = span / count;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      for (const m of [1, 2, 2.5, 5, 10]) if (m * mag >= raw) return m * mag;
+      return 10 * mag;
+    }
+    const tickText = (v, step) => (v >= 1e5
+      ? (v / 1e4).toLocaleString('ko-KR', { maximumFractionDigits: step < 1e4 ? 1 : 0 }) + '만'
+      : v.toLocaleString('ko-KR', { maximumFractionDigits: step < 1 ? 1 : 0 }));
+    const shortDate = (label) => String(label).replace(/(\d+)월 (\d+)일/, '$1.$2');
+
+    const CHART_INK = {
+      light: { grid: '#eef0f4', axis: '#e7e9ee', text: '#6a707c', cross: '#15171c', ring: '#fff', up: 'var(--rise)', down: 'var(--fall)', fill: 0.07 },
+      dark: { grid: 'rgba(255,255,255,0.08)', axis: 'rgba(255,255,255,0.18)', text: 'rgba(255,255,255,0.62)', cross: '#fff', ring: '#15171c', up: '#ff7378', down: '#76a0ff', fill: 0.1 },
+    };
+
     function chartSvg(series, opts) {
-      const g = chartGeom(series);
-      const { W, H, padX, vals, lo, hi, x, y } = g;
-      const d = series.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
-      const col = vals[vals.length - 1] >= vals[0] ? 'var(--rise)' : 'var(--fall)';
+      const g = chartGeom(series, opts.w || chartWidth());
+      const { W, H, padX, padR, plotW, vals, lo, hi, x, y } = g;
+      const ink = CHART_INK[opts.dark ? 'dark' : 'light'];
+      const n = series.length;
+      const last = n - 1;
+      const col = vals[last] >= vals[0] ? ink.up : ink.down;
+      const pts = series.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`);
+      const d = 'M' + pts.join('L');
+      const area = n > 1 ? `M${x(0).toFixed(1)},${g.base}L${pts.join('L')}L${x(last).toFixed(1)},${g.base}Z` : '';
+
+      // 가로 눈금선과 오른쪽 가격
+      let grid = '';
+      if (hi > lo) {
+        const step = niceStep(hi - lo, 3);
+        for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) {
+          const yy = y(v).toFixed(1);
+          grid += `<line x1="${padX}" x2="${W - padR + 6}" y1="${yy}" y2="${yy}" stroke="${ink.grid}" stroke-width="1"/>`
+            + `<text x="${W - 2}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(tickText(v, step))}</text>`;
+        }
+      }
+      // 아래 날짜: 자리만큼만, 처음과 마지막은 늘 보이게
+      const maxLabels = Math.max(2, Math.floor(plotW / 58));
+      const every = Math.max(1, Math.ceil(last / (maxLabels - 1)));
+      const idx = [];
+      for (let i = 0; i <= last; i += every) idx.push(i);
+      if (idx[idx.length - 1] !== last) { if (last - idx[idx.length - 1] < every * 0.6) idx.pop(); idx.push(last); }
+      const ticks = n > 1 ? idx.map((i) => {
+        const anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
+        return `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${g.base}" y2="${g.base + 4}" stroke="${ink.axis}" stroke-width="1"/>`
+          + `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(shortDate(series[i].label))}</text>`;
+      }).join('') : '';
+
       const label = (i, v, above) => {
         const tx = x(i);
-        const anchor = tx < 80 ? 'start' : tx > W - 80 ? 'end' : 'middle';
+        const anchor = tx < 80 ? 'start' : tx > padX + plotW - 70 ? 'end' : 'middle';
         const ty = above ? y(v) - 9 : y(v) + 17;
-        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="11" fill="#8a909c">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
+        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="11" font-weight="600" fill="${ink.text}">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
       };
-      const last = series.length - 1;
       return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-roledescription="차트"
           aria-label="${esc(opts.label)}. ${esc(series[0].label)} ${esc(opts.fmt(vals[0]))}에서 ${esc(series[last].label)} ${esc(opts.fmt(vals[last]))}. 방향키로 주마다 값을 볼 수 있어요."
           data-chart="${esc(opts.id)}">
-        <line x1="${padX}" x2="${W - padX}" y1="${g.base}" y2="${g.base}" stroke="#e7e9ee" stroke-width="1"/>
+        ${grid}
+        <line x1="${padX}" x2="${W - padR + 6}" y1="${g.base}" y2="${g.base}" stroke="${ink.axis}" stroke-width="1"/>
+        ${ticks}
+        ${area ? `<path d="${area}" fill="${col}" fill-opacity="${ink.fill}" stroke="none"/>` : ''}
         <path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        ${series.length > 2 && hi !== lo ? label(vals.indexOf(hi), hi, true) + label(vals.indexOf(lo), lo, false) : ''}
-        <circle cx="${x(last).toFixed(1)}" cy="${y(vals[last]).toFixed(1)}" r="4.5" fill="${col}" stroke="#fff" stroke-width="2"/>
+        ${n > 2 && hi !== lo ? label(vals.indexOf(hi), hi, true) + label(vals.indexOf(lo), lo, false) : ''}
+        <circle cx="${x(last).toFixed(1)}" cy="${y(vals[last]).toFixed(1)}" r="4.5" fill="${col}" stroke="${ink.ring}" stroke-width="2"/>
         <g class="cross" visibility="hidden">
-          <line y1="${g.padT - 10}" y2="${g.base}" stroke="#15171c" stroke-width="1"/>
-          <circle r="5" fill="${col}" stroke="#fff" stroke-width="2"/>
+          <line y1="${g.padT - 10}" y2="${g.base}" stroke="${ink.cross}" stroke-width="1"/>
+          <circle r="5" fill="${col}" stroke="${ink.ring}" stroke-width="2"/>
         </g>
-        <text x="${padX}" y="${H - 5}" font-size="11" fill="#8a909c">${esc(series[0].label)}</text>
-        <text x="${W - padX}" y="${H - 5}" font-size="11" fill="#8a909c" text-anchor="end">${esc(series[last].label)}</text>
       </svg>`;
     }
 
@@ -236,6 +327,29 @@
         if (v != null) series.push({ label: weekDate(M.weeks[i]), v, w: i });
       }
       return series;
+    }
+
+    /* ---------- AI 지수 ---------- */
+
+    function indexSeries(w) {
+      const out = [];
+      for (let i = 0; i <= w; i++) out.push({ label: weekDate(M.weeks[i]), v: M.indexLevel(i) });
+      return out;
+    }
+    const idxFmt = (v) => v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    // 시장 첫머리의 어두운 판: 이기고 지는 기준인 AI 지수
+    function indexPanel(ctx) {
+      const w = ctx.w;
+      const series = indexSeries(w);
+      const r = w > 0 ? M.indexReturn(w) : null;
+      return `<section class="index-panel" aria-labelledby="idx-title">
+        <div class="idx-head"><h2 id="idx-title">AI 지수</h2><span>${esc(measured(w))}</span></div>
+        <p class="idx-value num" id="idx-value">${idxFmt(series[w].v)}</p>
+        <p class="idx-chg" id="idx-chg">${r == null ? '<span>첫 주</span>' : changeText(r, 2) + '<span class="stock-when">지난주보다</span>'}</p>
+        ${series.length >= 2 ? `<div class="idx-chart">${chartSvg(series, { id: 'index', label: 'AI 지수 주간 흐름', fmt: idxFmt, dark: true })}</div>` : ''}
+        <p class="idx-note">지난주 상장 종목을 같은 금액씩 샀을 때의 값이에요. ${esc(weekDate(M.weeks[0]))} 주를 1,000으로 잡고 GenRank.com 순위로 이 게임이 계산했어요. 내 수익률이 이 지수보다 높으면 이겨요.</p>
+      </section>`;
     }
 
     /* ---------- 자산 ---------- */
@@ -287,7 +401,8 @@
       return rs.reduce((a, b) => a + b, 0) / rs.length;
     }
 
-    function marketSections(ctx, tab) {
+    // 시장 화면에 쓸 값: 이번 주 열린 테마 업종, 분야별 기본 업종, 업종 줄 그리기
+    function marketPre(ctx) {
       const w = ctx.w;
       const open = M.openCategories(w);
       const themes = open.filter((c) => c.kind === 'theme');
@@ -297,25 +412,39 @@
         if (!bySector.has(c.sector)) bySector.set(c.sector, []);
         bySector.get(c.sector).push(c);
       }
+      const chOf = new Map(core.map((c) => [c.key, catChange(c.key, w)]));
+      const maxAbs = Math.max(0.0001, ...[...chOf.values()].filter((v) => v != null).map(Math.abs));
       const catRow = (c) => {
         const top = M.ranking(c.key, w)[0];
-        const ch = catChange(c.key, w);
+        const ch = chOf.has(c.key) ? chOf.get(c.key) : catChange(c.key, w);
+        const bar = ch == null ? '' : `<span class="chg-bar" aria-hidden="true"><i class="${ch >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(ch) / maxAbs * 50).toFixed(1)}%"></i></span>`;
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">
           <span class="avatar" aria-hidden="true">${esc(c.name.charAt(0))}</span>
           <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-sub">1위 ${esc(top ? top.name : '–')}</span></span>
-          <span class="row-end">${ch == null ? '' : `<span class="row-chg">${changeText(ch)}</span>`}</span>
+          <span class="row-end">${bar}${ch == null ? '' : `<span class="row-chg">${changeText(ch)}</span>`}</span>
         </a></li>`;
       };
-      return `
-      ${themes.length ? `<section class="sec">
+      return { themes, bySector, catRow, w };
+    }
+
+    function marketSections(ctx, tab) {
+      const p = marketParts(ctx, tab);
+      return p.themes + p.movers + p.cats;
+    }
+
+    // 시장 화면 조각: 테마 시장, 많이 움직인 종목, 업종 목록 (PC에서 칸을 나눠 담습니다)
+    function marketParts(ctx, tab) {
+      const { themes, bySector, catRow, w } = marketPre(ctx);
+      return {
+        themes: themes.length ? `<section class="sec">
         <h2 class="sec-title">이번 주 테마 시장</h2>
         <p class="sec-sub">철학이나 야생동물처럼 정답을 아는 사람이 없는 업종이 매주 바뀌어 열려요.</p>
         <div class="chips">${themes.map((c) => {
           const top = M.ranking(c.key, w)[0];
           return `<a class="theme-chip" href="${esc(catHref(ctx, c.key))}"><strong>${esc(c.name)}</strong><span>1위 ${esc(top ? top.name : '–')}</span></a>`;
         }).join('')}</div>
-      </section>` : ''}
-      <section class="sec">
+      </section>` : '',
+        movers: `<section class="sec">
         <h2 class="sec-title">이번 주 많이 움직인 종목</h2>
         <div class="seg" role="group" aria-label="오른 종목, 내린 종목">
           <button type="button" data-action="movers" data-tab="up" aria-pressed="${tab !== 'down'}">많이 오른</button>
@@ -323,12 +452,13 @@
         </div>
         <div id="movers">${moversList(ctx, tab)}</div>
         <p class="small muted" style="margin:8px 0 0">${esc(measured(w))}</p>
-      </section>
-      <section class="sec">
+      </section>`,
+        cats: `<section class="sec">
         <h2 class="sec-title">업종</h2>
         ${bySector.size ? [...bySector].map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>`).join('')
           : '<p class="empty">이번 주에 열린 업종이 없어요. 새 측정 결과가 들어오면 다시 열려요.</p>'}
-      </section>`;
+      </section>`,
+      };
     }
 
     function statusLine() {
@@ -346,7 +476,7 @@
         <h1>AI가 추천하는 브랜드에 투자하는 가상 증시</h1>
         <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요. 다음 주에 AI가 어떤 브랜드를 더 말할지 먼저 읽는 사람이 이겨요.</p>
       </section>
-      <section class="sec">
+      ${cols(`<section class="sec">
         <h2 class="sec-title">이렇게 해요</h2>
         <ol class="steps">
           <li><strong>월요일부터 토요일까지 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 시작해요. 금액만 정하면 돼요.</span></li>
@@ -364,13 +494,13 @@
           <button class="btn block" type="submit">1,000만 원 받고 시작하기</button>
         </form>
         <p class="small muted" style="margin:12px 0 0">가입 없이 이 기기에 저장돼요.${opts.next ? ' 시작하면 보던 종목으로 돌아가요.' : ''}</p>
-      </section>
-      <section class="sec">
+      </section>`, `<section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${statusLine()}
       </section>
+      ${indexPanel(ctx)}
       ${marketSections(ctx, opts.tab)}
-      ${maker()}
+      ${maker()}`, 'wide-b stick-a')}
       ${footer()}
       ${tabbar('market')}`;
     }
@@ -390,15 +520,17 @@
 
     function viewMarket(ctx, tab) {
       const hasPos = Object.keys(ctx.pf.pos).length > 0;
+      const mp = marketParts(ctx, tab);
       return `${sampleNotice()}
-      <section class="sec">
+      ${cols(`<section class="sec">
         <div class="week-head"><h1 class="week-name">이번 주 장</h1><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
         ${statusLine()}
       </section>
+      ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
-      ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 아래 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
-      ${marketSections(ctx, tab)}
+      ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
+      ${mp.movers}`, mp.themes + mp.cats)}
       ${footer()}
       ${tabbar('market')}`;
     }
@@ -425,8 +557,8 @@
       const open = M.isOpen(key, w);
       const back = ctx.mode === 'practice' ? '#/practice' : link.home();
       const qs = ctx.mode === 'practice' ? [] : questionsOf(key);
-      return `${topbar(c.name, back)}${sampleNotice()}
-      <section class="sec">
+      return `${topbar(c.name, back, [{ href: back, label: ctx.mode === 'practice' ? '연습' : '시장' }])}${sampleNotice()}
+      ${cols(`<section class="sec">
         <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
           ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
         ${c.question ? `<p class="ask"><small>AI에게 이렇게 물었어요</small>${esc(c.question)}</p>` : ''}
@@ -439,14 +571,13 @@
           : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
         ${held.length ? `<h3 class="sector-name">순위권 밖으로 나간 내 종목</h3><ul class="list">${held.map((s) => stockRow(ctx, s, { showRank: true })).join('')}</ul>` : ''}
         ${genrank.cat(key) ? `<p class="small" style="margin:14px 0 0">${outLink(genrank.cat(key), 'GenRank.com에서 이 업종 전체 순위 보기')}</p>` : ''}
-      </section>
-      ${qs.length ? `<section class="sec">
+      </section>`, qs.length ? `<section class="sec">
         <h2 class="sec-title">이 업종의 질문 ${qs.length}개</h2>
         <p class="sec-sub">질문마다 AI가 어떤 브랜드를 꼽았는지 볼 수 있어요.</p>
         <ul class="list">${qs.map((q) => `<li><a class="row" href="${esc(link.question(q.slug))}" style="grid-template-columns:1fr auto">
           <span class="row-main"><span class="row-name q-text">${esc(q.text)}</span><span class="row-sub">${esc(q.week ? weekDate(q.week) + ' 주 답변' : '')}</span></span>
           <span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
-      </section>` : ''}
+      </section>` : '')}
       ${footer()}${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
     }
 
@@ -523,7 +654,9 @@
       let cta;
       if (ctx.mode === 'guest') {
         const why = listed ? '' : M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
-        cta = `<div class="cta-bar">${why ? `<p class="cta-note">${esc(why)}</p>` : ''}
+        cta = `<div class="cta-bar">
+          <div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 이 기기에 저장돼요.</p></div>
+          ${why ? `<p class="cta-note">${esc(why)}</p>` : ''}
           <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}">${listed ? `시작하고 ${esc(s.name)} 사기` : '가상 돈 1,000만 원으로 시작하기'}</a></div>`;
       } else {
         let note = '';
@@ -531,7 +664,17 @@
         else if (!listed) note = M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
         const canBuy = ctx.canTrade && listed && p != null;
         const canSell = ctx.canTrade && !!pos && p != null;
+        const room = p != null ? E.maxBuy(M, ctx.pf, s.id, w) : 0;
         cta = `<div class="cta-bar">
+          <div class="cta-info"><p class="cta-head">주문</p>
+            <dl class="cta-facts">
+              <div><dt>1주</dt><dd class="num">${p != null ? won(p) : '–'}</dd></div>
+              <div><dt>가진 현금</dt><dd class="num">${won(ctx.pf.cash)}</dd></div>
+              <div><dt>더 살 수 있는 금액</dt><dd class="num">${won(room)}</dd></div>
+              ${pos ? `<div><dt>가진 수량</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>` : ''}
+            </dl>
+            <p class="small muted" style="margin:0">한 종목은 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지, 수수료 ${(CFG.feeRate * 100).toFixed(1)}%</p>
+          </div>
           ${note ? `<p class="cta-note">${esc(note)}</p>` : ''}
           ${pos ? `<button class="btn fall" data-action="trade" data-side="sell" data-id="${esc(s.id)}" ${canSell ? '' : 'disabled'}>팔기</button>` : ''}
           <button class="btn rise" data-action="trade" data-side="buy" data-id="${esc(s.id)}" ${canBuy ? '' : 'disabled'}>사기</button>
@@ -539,8 +682,9 @@
       }
 
       const gBrand = genrank.brand(s);
-      return `${topbar(s.name, catHref(ctx, s.cat))}${sampleNotice()}
-      <section class="stock-head">
+      const home = ctx.mode === 'practice' ? '#/practice' : link.home();
+      return `${topbar(s.name, catHref(ctx, s.cat), [{ href: home, label: ctx.mode === 'practice' ? '연습' : '시장' }, { href: catHref(ctx, s.cat), label: c.name }])}${sampleNotice()}
+      ${cols(`<section class="stock-head">
         <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${esc(c.name)}</a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</p>
         <p class="stock-price num" id="big-price">${p != null ? won(p) : '–'}</p>
         <p class="stock-chg" id="big-chg">${ch == null ? '<span class="flat">이번 주 새로 상장</span>' : changeText(ch, 2) + '<span class="stock-when">지난주보다</span>'}</p>
@@ -577,10 +721,8 @@
             <p style="margin:8px 0 0">AI 점유율과 게임 시세는 이 게임이 계산한 값이에요. GenRank가 발표한 숫자가 아니에요.</p>
           </div>
         </details>
-      </section>
-      ${ctx.mode === 'practice' ? '<section class="sec"><p class="small muted" style="margin:0">연습 중에는 지금 기준의 AI 의견과 답변을 숨겨요. 그 주에는 몰랐던 정보라서요.</p></section>' : aiPanel(s) + reportPanel(s)}
+      </section>`, cta + (ctx.mode === 'practice' ? '<section class="sec"><p class="small muted" style="margin:0">연습 중에는 지금 기준의 AI 의견과 답변을 숨겨요. 그 주에는 몰랐던 정보라서요.</p></section>' : aiPanel(s) + reportPanel(s)))}
       ${footer()}
-      ${cta}
       ${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
     }
 
@@ -601,8 +743,17 @@
       };
       const agree = [...named].sort((a, b) => b[1] - a[1]).slice(0, 5);
       const gq = genrank.question(q.slug);
-      return `${topbar('AI에게 물은 질문', c ? link.cat(q.cat) : link.home())}${sampleNotice()}
-      <section class="sec">
+      const sourcesSec = (q.sources || []).length ? `<section class="sec">
+        <h2 class="sec-title">AI가 참고한 출처</h2>
+        <ul class="plain">${q.sources.map((x) => `<li>${esc(x.domain)} <span class="muted">답 ${x.n}개에 인용</span></li>`).join('')}</ul>
+        <p class="small muted" style="margin:12px 0 0">이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.</p>
+      </section>` : '';
+      const linksSec = `<section class="sec">
+        ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}
+        ${gq ? `<p class="small" style="margin:12px 0 0">${outLink(gq, 'GenRank.com에서 이 질문의 답변 보기')}</p>` : ''}
+      </section>`;
+      return `${topbar('AI에게 물은 질문', c ? link.cat(q.cat) : link.home(), [{ href: link.home(), label: '시장' }].concat(c ? [{ href: link.cat(q.cat), label: c.name }] : []))}${sampleNotice()}
+      ${cols(`<section class="sec">
         <p class="ask"><small>${c ? esc(c.name) + ' 업종 질문' : '질문'}</small>${esc(q.text)}</p>
         <p class="small muted" style="margin:10px 0 0">${q.week ? esc(weekDate(q.week)) + ' 주 답변' : esc(measured(LAST))}. AI ${answers.length}곳이 답했어요.</p>
       </section>
@@ -612,21 +763,12 @@
       </section>
       <section class="sec">
         <h2 class="sec-title">AI마다 꼽은 순서</h2>
-        ${answers.map((a) => `<div class="answer">
+        <div class="answers">${answers.map((a) => `<div class="answer">
           <h3 class="answer-who">${esc(MODEL_NAME.get(a.model) || a.model)}</h3>
           ${(a.brands || []).length ? `<ol class="answer-list">${a.brands.slice(0, 5).map((b) => `<li>${brandLink(b)}</li>`).join('')}</ol>` : '<p class="small muted" style="margin:0">이 답변에는 브랜드가 없었어요.</p>'}
-        </div>`).join('')}
+        </div>`).join('')}</div>
         <p class="small muted" style="margin:12px 0 0">답변에 나온 순서예요. ${esc(SRC)}</p>
-      </section>
-      ${(q.sources || []).length ? `<section class="sec">
-        <h2 class="sec-title">AI가 참고한 출처</h2>
-        <ul class="plain">${q.sources.map((x) => `<li>${esc(x.domain)} <span class="muted">답 ${x.n}개에 인용</span></li>`).join('')}</ul>
-        <p class="small muted" style="margin:12px 0 0">이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.</p>
-      </section>` : ''}` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}
-      <section class="sec">
-        ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}
-        ${gq ? `<p class="small" style="margin:12px 0 0">${outLink(gq, 'GenRank.com에서 이 질문의 답변 보기')}</p>` : ''}
-      </section>
+      </section>` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}`, sourcesSec + linksSec)}
       ${footer()}${tabbar('market')}`;
     }
 
@@ -674,12 +816,12 @@
       // 값
       LAST, IS_SAMPLE, N_AI, MODEL_NAME, ICON, link, genrank, slugOf, QUESTIONS,
       // 글자
-      esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured,
+      esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
       isStale, isClosed, nextResultText, CLOSED_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries,
-      assetCard, moversList, marketSections, catHref, stockHref,
+      assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref,
       // 화면
       viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta,
     };
