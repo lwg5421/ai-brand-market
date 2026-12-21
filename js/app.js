@@ -7,7 +7,10 @@
   'use strict';
 
   const DATA = window.MARKET_DATA;
-  const CFG = window.BALANCE;
+  // 규칙 값 + 업종 민감도(data/balance.js, 없으면 모든 업종 기본값)
+  const CFG = window.BALANCE && Object.assign({}, window.BALANCE, {
+    gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {},
+  });
   const E = window.Engine;
   const app = document.getElementById('app');
   const sheetRoot = document.getElementById('sheet-root');
@@ -566,12 +569,15 @@
         <summary>시세는 이렇게 정해져요</summary>
         <div class="explain-body">
           <p style="margin:0 0 8px">GenRank는 매주 AI ${N_AI}곳에 같은 질문을 하고, 답에 나온 브랜드에 점수를 매겨요. 이 게임은 그 점수가 업종 상위 50개 브랜드 점수 합에서 차지하는 비율(AI 점유율)로 시세를 계산해요.</p>
+          <p style="margin:0 0 8px">시세 = ${esc(num(CFG.basePrice / 10000))}만 원 × {(AI 점유율 + ${esc((CFG.shareAdd * 100).toFixed(1))}%p) × 흐름 반영}<sup>업종 민감도</sup>, 호가 단위로 반올림</p>
           <div class="formula num">
             <div><span>AI 점유율</span><strong>${share != null ? (share * 100).toFixed(2) + '%' : '–'}</strong></div>
             <div><span>최근 흐름 반영</span><strong>${esc(pct(Math.exp(drift) - 1, 1))}</strong></div>
+            <div><span>업종 민감도</span><strong>${esc(M.gammaOf(s.cat).toFixed(2))}</strong></div>
             <div><span>게임 시세</span><strong>${p != null ? won(p) : '–'}</strong></div>
           </div>
           <p style="margin:8px 0 0">GenRank 순위는 최근 4주를 합쳐 매겨요. 그래서 이미 보이는 흐름은 시세에 미리 넣었어요. 오르는 걸 보고 사면 늦어요. 아직 아무도 모르는 변화를 먼저 읽어야 벌어요.</p>
+          <p style="margin:8px 0 0">업종마다 순위가 바뀌는 정도가 달라서, 한 주 움직임이 비슷해지도록 업종 민감도를 맞췄어요. 어느 업종을 골라도 공평하게요.</p>
           <p style="margin:8px 0 0">AI 점유율과 게임 시세는 이 게임이 계산한 값이에요. GenRank가 발표한 숫자가 아니에요.</p>
         </div>
       </details>

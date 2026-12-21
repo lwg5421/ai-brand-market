@@ -1,0 +1,3 @@
+// 자동 생성 파일입니다. 직접 고치지 마세요. (node tools/simulate.js --calibrate-cats)
+// 업종마다 한 주 움직임 폭이 비슷해지도록 정한 시세 민감도입니다. 한 번 정한 값은 바꾸지 않습니다(지난 시세가 바뀌지 않게).
+window.BALANCE_BY_CAT = {"version":1,"generatedAt":"2026-12-21T05:15:41.079Z","target":0.03,"gamma":{"restaurant-brands":0.603,"video-streaming":0.709,"live-streaming":0.573,"banks":0.62,"ecommerce":0.594,"toys":0.599,"board-games":0.619,"korean-films":0.593,"trot":0.632,"attractions":0.593,"crypto":0.569,"athletes":0.681,"philosophy":0.629,"wild-animals":0.648,"spiritual":0.585,"career-theory":0.631,"psychology":0.672,"farm-animals":0.602,"horses":0.619,"nft":0.611}};

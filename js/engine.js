@@ -2,9 +2,11 @@
  * 게임 계산 엔진. 화면(app.js)과 밸런스 시뮬레이터(tools/simulate.js)가 같은 코드를 씁니다.
  * 상태를 바꾸지 않는 순수 함수만 둡니다. 저장은 app.js가 합니다.
  *
- * 시세 = 기준가 × (업종 안 AI 점유율 + 바닥값, 흐름 반영)^gamma
+ * 시세 = 기준가 × (업종 안 AI 점유율 + 바닥값, 흐름 반영)^민감도
  *   점유율 = 이 브랜드의 GenRank 점수 ÷ 그 주 업종 상위 50개 점수 합
  *   GenRank 점수는 같은 카테고리·같은 주 안에서만 비교할 수 있어서, 주마다 점유율로 바꿔 씁니다.
+ *   민감도 = 업종마다 따로 (cfg.gammaByCat, data/balance.js). 업종마다 한 주 움직임 폭이 비슷해지게 맞춘 값이고,
+ *   없으면 cfg.gamma를 씁니다.
  */
 (function (root, factory) {
   const E = factory();
@@ -24,6 +26,12 @@
       stocksByCat.get(s.cat).push(s);
     }
     const priceCache = new Map();
+
+    // 업종 민감도: 순위가 잘 안 바뀌는 업종은 크게, 자주 바뀌는 업종은 작게 해서 업종마다 움직임 폭을 맞춥니다.
+    function gammaOf(catKey) {
+      const g = cfg.gammaByCat && cfg.gammaByCat[catKey];
+      return typeof g === 'number' && g > 0 ? g : cfg.gamma;
+    }
 
     function share(stock, w) {
       const total = data.totals[stock.cat] && data.totals[stock.cat][w];
@@ -76,13 +84,21 @@
       return sh * Math.exp(expectedDrift(stock, w));
     }
 
+    // 호가 단위: 한국거래소처럼 값이 클수록 단위가 큽니다 (cfg.ticks = [[이 값 미만이면, 단위], ...]).
+    // 고정 10원 단위면 2,000원짜리 종목은 반올림만으로 0.5%가 움직이지만, 이 방식은 0.25% 안쪽입니다.
+    function roundTick(p) {
+      const t = (cfg.ticks || [[Infinity, cfg.tick || 10]]).find(([below]) => p < below);
+      const unit = t ? t[1] : 1;
+      return Math.round(p / unit) * unit;
+    }
+
     function price(stock, w) {
       const key = stock.id + '@' + w;
       if (priceCache.has(key)) return priceCache.get(key);
       const sh = fairShare(stock, w);
       let p = null;
       if (sh != null) {
-        p = Math.round((cfg.basePrice * Math.pow(sh, cfg.gamma)) / cfg.tick) * cfg.tick;
+        p = roundTick(cfg.basePrice * Math.pow(sh, gammaOf(stock.cat)));
         p = Math.max(cfg.minPrice, p);
       }
       priceCache.set(key, p);
@@ -145,7 +161,7 @@
     return {
       data, cfg, weeks, last,
       stockById, catByKey, stocksByCat,
-      share, priceShare, logStep, expectedDrift, fairShare, price, change, isOpen, isListed, listed, ranking, openCategories,
+      share, priceShare, logStep, expectedDrift, fairShare, gammaOf, price, change, isOpen, isListed, listed, ranking, openCategories,
       indexReturn, indexLevel,
     };
   }

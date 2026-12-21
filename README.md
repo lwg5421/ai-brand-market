@@ -16,9 +16,11 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 | `js/config.js` | 게임 규칙 값(시세 공식, 수수료, 한도)입니다. 밸런스는 여기서만 바꿉니다. |
 | `js/engine.js` | 시세·사고팔기·AI 지수 계산입니다. 화면과 시뮬레이터가 같은 코드를 씁니다. |
 | `data/market.js` | 시세 데이터입니다. 아래 스크립트가 만듭니다. |
+| `data/balance.js` | 업종 민감도입니다. 업종마다 한 주 움직임이 비슷해지도록 시뮬레이터가 정합니다(자동 생성). |
 | `tools/fetch_genrank.mjs` | GenRank API에서 데이터를 받아 `data/market.js`를 만듭니다. |
 | `tools/make_sample.mjs` | 키 없이 화면을 볼 수 있게 예시 데이터를 만듭니다. |
-| `tools/simulate.js` | 밸런스 기준 B1~B5를 검사합니다. 결과는 `docs/밸런스_결과.md`에 남습니다. |
+| `tools/simulate.js` | 밸런스 기준 B1~B7을 검사합니다. 전체 기간과, 앞 절반으로 맞추고 뒤 절반에서 보는 판정을 둘 다 통과해야 합니다. 결과는 `docs/밸런스_결과.md`에 남습니다. |
+| `tools/check_worlds.mjs` | 예시 세계 19개(개발용 9, 처음 보는 10)에서 같은 방법이 통하는지 봅니다. 결과는 `docs/밸런스_검증.md`에 남습니다. |
 | `tests/e2e_check.py` | 처음 온 사람의 흐름을 실제 브라우저로 끝까지 눌러 봅니다. |
 | `docs/기준.md` | 심사 기준 대응표와 게임 밸런스 기준입니다. |
 
@@ -44,6 +46,11 @@ node tools/fetch_genrank.mjs           # data/market.js 만들기
 
 # 밸런스 확인
 node tools/simulate.js
+
+# 데이터를 새로 받았으면 (흐름 계수는 출력된 값을 js/config.js에 옮겨 적습니다)
+node tools/simulate.js --calibrate                # 흐름 반영 계수 다시 계산
+node tools/simulate.js --calibrate-cats           # 새 업종의 민감도만 정함 (지난 시세는 그대로)
+node tools/check_worlds.mjs                       # 여러 예시 세계에서 다시 확인
 
 # 화면 점검 (Edge나 Chrome 필요)
 python tests/e2e_check.py

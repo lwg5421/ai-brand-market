@@ -110,6 +110,10 @@ with sync_playwright() as p:
         page.mouse.move(5, 5)
         check(page.inner_text("#big-price") == price_before, "차트에서 손을 떼면 원래 시세로 돌아옴")
     page.screenshot(path=str(OUT / "04_종목.png"), full_page=True)
+    page.click("summary:has-text('시세는 이렇게 정해져요')")
+    explain = page.locator("details:has(summary:has-text('시세는 이렇게 정해져요'))")
+    check("업종 민감도" in explain.inner_text(), "시세 설명에 업종 민감도가 보임")
+    explain.screenshot(path=str(OUT / "04b_시세설명.png"))
     no_overflow(page, "종목")
 
     print("사기")
