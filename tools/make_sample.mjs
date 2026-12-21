@@ -114,6 +114,8 @@ const TRIALS = 14; // 업종마다 AI 한 곳이 한 주에 받는 질문 수
 const categories = [];
 const stocks = [];
 const totals = {};
+const weeklyTotals = {}; // 그 주 한 주치 언급만 센 합계 (4주 합산 아님)
+const weeklyTrials = {}; // [주][AI] 그 주 답 수
 const floors = {};
 const ai = {};
 const aiTrials = {};
@@ -163,6 +165,15 @@ for (const [key, name, sector, kind, question, brands] of CATS) {
     scoreRows.push(sc);
   }
 
+  // 한 주치 점수 = 그 주 언급 × AI 가중치 (GenRank /questions/{slug}/history 의 주별 언급을 모은 것과 같은 모양)
+  const weekRows = [];
+  for (let w = WARMUP; w < WEEKS + WARMUP; w++) {
+    weekRows.push(mentions[w].map((cells) => Math.round(cells.reduce((a, c, m) => a + c * MODELS[m].weight * 10, 0) * 10) / 10));
+  }
+  const othersFrac = 0.25 + 0.2 * ((key.length * 7) % 10) / 10;
+  weeklyTotals[key] = weekRows.map((row) => Math.round(row.reduce((a, v) => a + v, 0) * (1 + othersFrac)));
+  weeklyTrials[key] = weekRows.map(() => MODELS.map(() => TRIALS)); // 그 주 AI마다 받은 답 수
+
   totals[key] = [];
   floors[key] = [];
   const ranksByBrand = brands.map(() => []);
@@ -172,7 +183,7 @@ for (const [key, name, sector, kind, question, brands] of CATS) {
     const order = sc.map((s, i) => [s, i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]);
     const named = order.reduce((a, [s]) => a + s, 0);
     // 12개 밖의 브랜드들(50위까지)이 차지하는 몫: 업종마다 25~45%
-    const others = named * (0.25 + 0.2 * ((key.length * 7) % 10) / 10);
+    const others = named * othersFrac;
     totals[key].push(Math.round(named + others));
     floors[key].push(Math.max(1, Math.round(order.length ? order[order.length - 1][0] * 0.15 : 1)));
     order.forEach(([s, i], r) => { ranksByBrand[i][w] = r + 1; scoresByBrand[i][w] = s; });
@@ -184,7 +195,7 @@ for (const [key, name, sector, kind, question, brands] of CATS) {
   aiTrials[key] = MODELS.map(() => TRIALS * 4);
   brands.forEach((b, i) => {
     const id = key + ':' + i;
-    stocks.push({ id, cat: key, name: b, ranks: ranksByBrand[i], scores: scoresByBrand[i] });
+    stocks.push({ id, cat: key, name: b, ranks: ranksByBrand[i], scores: scoresByBrand[i], weekly: weekRows.map((row) => row[i]) });
     // 마지막 4주 AI별 언급 수 (GenRank matrix 와 같은 모양)
     const lastW = WEEKS + WARMUP - 1;
     ai[id] = MODELS.map((_, m) => {
@@ -225,6 +236,8 @@ const data = {
   categories,
   themes,
   totals,
+  weeklyTotals,
+  weeklyTrials,
   floors,
   stocks,
   ai,
