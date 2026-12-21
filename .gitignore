@@ -10,3 +10,6 @@ Thumbs.db
 
 # 원본 응답 캐시(키로 받은 데이터 원문)
 tools/cache/
+
+# 점검 스크린샷
+tests/shots/
