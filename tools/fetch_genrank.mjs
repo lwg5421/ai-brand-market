@@ -40,8 +40,13 @@ function loadKey() {
   const candidates = [opt('--env'), 'C:/dev/genrank.env', join(ROOT, '..', 'genrank.env')].filter(Boolean);
   for (const f of candidates) {
     if (!existsSync(f)) continue;
-    const m = readFileSync(f, 'utf8').replace(/^\uFEFF/, '').match(/^\s*GENRANK_API_KEY\s*=\s*"?([^"\s]+)"?/m);
-    if (m) return m[1];
+    // 한 줄 안에서만 읽습니다(키 칸이 비어 있을 때 다음 줄을 키로 읽지 않게)
+    const m = readFileSync(f, 'utf8').replace(/^\uFEFF/, '').match(/^[ \t]*GENRANK_API_KEY[ \t]*=[ \t]*"?([^"\s]*)"?[ \t]*$/m);
+    if (m && m[1].startsWith('grk_')) return m[1];
+    if (m) {
+      console.error(`API 키 칸이 비어 있거나 grk_로 시작하지 않습니다: ${f} 의 GENRANK_API_KEY= 뒤에 키를 넣어 주세요.`);
+      process.exit(2);
+    }
   }
   console.error('API 키가 없습니다. C:\\dev\\genrank.env 에 GENRANK_API_KEY=grk_... 한 줄로 저장하거나 환경변수로 주세요.');
   process.exit(2);
