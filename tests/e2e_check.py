@@ -139,11 +139,16 @@ with sync_playwright() as p:
         page.click("button[data-action=practice-next]")
         page.wait_for_selector(".reveal")
         if steps == 0:
+            page.wait_for_timeout(1200)  # 시트가 올라오고 숫자가 다 올라간 뒤
+            check(not page.is_visible(".toast.show"), "결과 시트가 열리면 알림이 가려지지 않게 사라짐")
             page.screenshot(path=str(OUT / "08_연습결과공개.png"))
         page.click(".sheet button[data-action=close-sheet]")
         steps += 1
     check(steps >= 2, f"연습 모드에서 {steps}주를 넘김")
     page.wait_for_selector("text=1위만 산 사람")
+    me_txt = page.inner_text(".bar-row:first-child .bar-val").replace("%", "").replace("+", "")
+    title = page.inner_text(".intro h1")
+    check(not (float(me_txt) < 0 and "이겼어요" in title), f"돈을 잃었으면 이겼다고만 말하지 않음 ({me_txt}%, '{title}')")
     page.screenshot(path=str(OUT / "09_연습성적.png"), full_page=True)
     no_overflow(page, "연습 성적")
 
@@ -164,6 +169,14 @@ with sync_playwright() as p:
     page.click("a.row[href^='#/stock/']")
     page.wait_for_selector("button[data-side=buy]")
     check(page.is_disabled("button[data-side=buy]"), "일요일에는 사기 버튼이 잠김")
+    bg = page.eval_on_selector("button[data-side=buy]", "b => getComputedStyle(b).backgroundColor")
+    check(bg == "rgb(201, 204, 211)", f"잠긴 사기 버튼은 회색으로 보임 ({bg})")
+    note = page.eval_on_selector(".cta-note", "n => n.getBoundingClientRect().bottom")
+    btn_top = page.eval_on_selector("button[data-side=buy]", "b => b.getBoundingClientRect().top")
+    check(note <= btn_top, "휴장 안내가 버튼과 겹치지 않음")
+    t_box = page.eval_on_selector("#toast", "t => t.getBoundingClientRect().bottom")
+    bar_top = page.eval_on_selector(".cta-bar", "b => b.getBoundingClientRect().top")
+    check(t_box <= bar_top, "알림이 아래 버튼을 가리지 않음")
     page.screenshot(path=str(OUT / "10_일요일.png"))
     ctx.close()
 

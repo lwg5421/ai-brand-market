@@ -24,6 +24,7 @@
   const MODEL_NAME = new Map(DATA.models.map((x) => [x.id, x.name]));
   const SECTOR_NAME = new Map(DATA.sectors.map((x) => [x.key, x.name]));
   const STORE_KEY = 'ai-brand-market.v1';
+  const N_AI = DATA.models.length;
 
   /* ---------- 글자·숫자 ---------- */
 
@@ -42,16 +43,6 @@
     const d = new Date(wk + 'T00:00:00Z');
     return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
   }
-  // GenRank와 같은 주 번호 (월요일 기준 ISO 주)
-  function isoWeek(wk) {
-    const d = new Date(wk + 'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate() + 1);
-    const day = d.getUTCDay() || 7;
-    d.setUTCDate(d.getUTCDate() + 4 - day);
-    const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-    return Math.ceil(((d - y0) / 86400000 + 1) / 7);
-  }
-  const weekName = (w) => `${isoWeek(M.weeks[w])}주차`;
   function addDays(wk, n) {
     const d = new Date(wk + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() + n);
@@ -304,13 +295,13 @@
     return `${sampleNotice()}
     <section class="intro">
       <h1>AI가 추천하는 브랜드에 투자해요</h1>
-      <p>AI 6곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요.</p>
+      <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요.</p>
     </section>
     <section class="sec">
       <h2 class="sec-title">이렇게 해요</h2>
       <ol class="steps">
         <li><strong>월요일부터 토요일까지 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 시작해요. 금액만 정하면 돼요.</span></li>
-        <li class="measure"><strong>일요일에는 AI가 측정해요</strong><span>이날은 휴장이에요. AI 6곳의 답을 모아 순위를 다시 매겨요.</span></li>
+        <li class="measure"><strong>일요일에는 AI가 측정해요</strong><span>이날은 휴장이에요. AI ${N_AI}곳의 답을 모아 순위를 다시 매겨요.</span></li>
         <li><strong>월요일에 결과가 나와요</strong><span>다음 결과는 ${esc(nextMon)}이에요. AI 지수보다 많이 벌면 이겨요.</span></li>
       </ol>
     </section>
@@ -424,7 +415,7 @@
       : `<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>`;
     return `${sampleNotice()}
     <section class="sec">
-      <div class="week-head"><h1 class="week-name">${esc(weekName(LAST))} 장</h1><span class="week-date">${esc(weekDate(asOf))} 측정</span></div>
+      <div class="week-head"><h1 class="week-name">이번 주 장</h1><span class="week-date">${esc(weekDate(asOf))} 측정</span></div>
       ${weekStrip()}
       ${status}
     </section>
@@ -449,8 +440,8 @@
     const gLink = !IS_SAMPLE ? `<p class="small" style="margin:14px 0 0"><a href="https://www.genrank.com/ko-kr/c/${encodeURIComponent(key)}" target="_blank" rel="noopener">GenRank.com에서 이 업종 전체 순위 보기</a></p>` : '';
     return `${topbar(c.name, true)}${sampleNotice()}
     <section class="sec">
-      <p class="small muted" style="margin:0 0 10px">${esc(SECTOR_NAME.get(c.sector) || '')}${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}
-        ${ch != null ? ` 업종 평균 ${changeText(ch)}` : ''}</p>
+      <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
+        ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
       ${c.question ? `<p class="ask"><small>AI에게 이렇게 물었어요</small>${esc(c.question)}</p>` : ''}
       ${!open ? `<p class="small" style="margin:12px 0 0;color:var(--warn);font-weight:600">이번 주에는 열리지 않은 테마 시장이에요. 가진 종목은 팔 수 있어요.</p>` : ''}
     </section>
@@ -467,10 +458,10 @@
   /* ---------- 화면: 종목 ---------- */
 
   function aiOpinion(rate) {
-    if (rate >= 0.5) return '강력 추천';
+    if (rate >= 0.5) return '자주 추천';
     if (rate >= 0.25) return '추천';
     if (rate >= 0.08) return '가끔 언급';
-    return '관심 없음';
+    return '거의 언급 안 함';
   }
 
   function aiPanel(s) {
@@ -558,23 +549,24 @@
     </div>` : ''}
     ${posHtml}
     <section class="sec">
-      <h2 class="sec-title">이번 주 GenRank</h2>
+      <h2 class="sec-title">이번 주 순위</h2>
       <dl class="facts">
         <div class="fact"><dt>순위</dt><dd class="num">${esc(rankText)}</dd></div>
         <div class="fact"><dt>지난주</dt><dd class="num">${prevRank != null ? esc(prevRank + '위') : rank != null ? '<small style="margin:0">새로 진입</small>' : '–'}</dd></div>
         <div class="fact"><dt>AI 점유율</dt><dd class="num">${share != null ? (share * 100).toFixed(1) + '<small>%</small>' : '–'}</dd></div>
       </dl>
+      <p class="small muted" style="margin:10px 0 0">순위는 GenRank.com 그대로예요. AI 점유율은 GenRank 점수로 이 게임이 계산했어요.</p>
       <details class="explain">
         <summary>시세는 이렇게 정해져요</summary>
         <div class="explain-body">
-          <p style="margin:0 0 8px">GenRank가 매주 AI 6곳에 같은 질문을 하고, 답에 나온 브랜드에 점수를 매겨요. 이 게임은 그 점수가 업종 상위 50개 점수 합에서 차지하는 비율(AI 점유율)로 시세를 계산해요.</p>
+          <p style="margin:0 0 8px">GenRank는 매주 AI ${N_AI}곳에 같은 질문을 하고, 답에 나온 브랜드에 점수를 매겨요. 이 게임은 그 점수가 업종 상위 50개 브랜드 점수 합에서 차지하는 비율(AI 점유율)로 시세를 계산해요.</p>
           <div class="formula num">
             <div><span>AI 점유율</span><strong>${share != null ? (share * 100).toFixed(2) + '%' : '–'}</strong></div>
             <div><span>최근 흐름 반영</span><strong>${esc(pct(Math.exp(drift) - 1, 1))}</strong></div>
             <div><span>게임 시세</span><strong>${p != null ? won(p) : '–'}</strong></div>
           </div>
           <p style="margin:8px 0 0">GenRank 순위는 최근 4주를 합쳐 매겨요. 그래서 이미 보이는 흐름은 시세에 미리 넣었어요. 오르는 걸 보고 사면 늦어요. 아직 아무도 모르는 변화를 먼저 읽어야 벌어요.</p>
-          <p style="margin:8px 0 0">게임 시세는 이 게임이 계산한 가상의 값이에요. 순위와 점유율은 GenRank.com 데이터 그대로예요.</p>
+          <p style="margin:8px 0 0">AI 점유율과 게임 시세는 이 게임이 계산한 값이에요. GenRank가 발표한 숫자가 아니에요.</p>
         </div>
       </details>
     </section>
@@ -618,6 +610,7 @@
   }
 
   function openSheet(html, onOpen, returnFocus) {
+    toastEl.classList.remove('show');
     sheetRoot.innerHTML = `<div class="scrim" data-action="close-sheet"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div class="sheet-grip" aria-hidden="true"></div>${html}</div>`;
     const sheet = sheetRoot.querySelector('.sheet');
@@ -838,6 +831,14 @@
     return tops.reduce((a, s) => a + M.price(s, s1) / M.price(s, s0), 0) / tops.length * (1 - CFG.feeRate) * (1 - CFG.feeRate) - 1;
   }
 
+  // 이겼어도 돈을 잃었으면 "덜 잃었어요"라고 말합니다.
+  function resultTitle(me, idx, top1) {
+    if (me <= idx) return '이번에는 AI 지수에 졌어요';
+    const both = me > top1;
+    if (me >= 0) return both ? 'AI 지수와 1위만 산 사람을 이겼어요' : 'AI 지수는 이겼어요';
+    return both ? 'AI 지수와 1위만 산 사람보다 덜 잃었어요' : 'AI 지수보다는 덜 잃었어요';
+  }
+
   function viewPracticeResult() {
     const P = S.practice;
     const s0 = weekIndex(P.startWeek);
@@ -847,10 +848,9 @@
     const top1 = benchmarkTop1(s0, LAST);
     const rows = [['나', me], ['AI 지수', idx], ['1위만 산 사람', top1]];
     const maxAbs = Math.max(0.01, ...rows.map(([, x]) => Math.abs(x)));
-    const won1 = me > idx && me > top1;
     return `${topbar('연습 결과', false)}${sampleNotice()}
     <section class="intro">
-      <h1>${won1 ? 'AI 지수와 1위만 산 사람을 이겼어요' : me > idx ? 'AI 지수는 이겼어요' : '이번에는 AI 지수에 졌어요'}</h1>
+      <h1>${resultTitle(me, idx, top1)}</h1>
       <p>${LAST - s0}주 동안 ${won(CFG.startCash)}이 ${won(v)}이 됐어요.</p>
     </section>
     <section class="sec">
@@ -881,7 +881,7 @@
     const r = after / before - 1;
     const idx = indexReturn(prevW, LAST);
     openSheet(`<div class="reveal">
-        <p class="reveal-week" id="sheet-title">${esc(weekName(LAST))} 결과가 나왔어요</p>
+        <p class="reveal-week" id="sheet-title">${esc(weekDate(M.weeks[LAST]))} 측정 결과가 나왔어요</p>
         <p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
         <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
       </div>
@@ -928,7 +928,14 @@
   /* ---------- 알림 ---------- */
 
   let toastTimer = null;
+  // 아래에 고정된 버튼(없으면 탭 막대) 바로 위에 띄웁니다. 화면이 바뀌면 render()가 다시 맞춥니다.
+  function placeToast() {
+    const bar = app.querySelector('.cta-bar') || app.querySelector('.tabbar');
+    const top = bar ? bar.getBoundingClientRect().top : window.innerHeight;
+    toastEl.style.bottom = `${Math.max(16, Math.round(window.innerHeight - top + 12))}px`;
+  }
   function toast(msg) {
+    placeToast();
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
@@ -983,6 +990,7 @@
     app.innerHTML = html;
     app.classList.toggle('has-cta', hasCta);
     if (after) after();
+    placeToast();
     if (location.hash !== lastHash) {
       window.scrollTo(0, 0);
       const h1 = app.querySelector('h1');
@@ -1038,7 +1046,8 @@
       const pf = S.live;
       const r = pfValue(pf, LAST) / CFG.startCash - 1;
       const idx = indexReturn(weekIndex(pf.startWeek), LAST);
-      share(`AI 브랜드 증시 ${weekName(LAST)} 내 수익률 ${pct(r, 2)} (AI 지수 ${pct(idx, 2)}). AI가 추천하는 브랜드로 하는 주식 게임이에요.`);
+      const weeks = LAST - weekIndex(pf.startWeek);
+      share(`AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`);
     } else if (a === 'share-practice') {
       const P = S.practice;
       const s0 = weekIndex(P.startWeek);

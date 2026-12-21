@@ -65,7 +65,8 @@ a { color: inherit; }
   padding-bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));
   background: var(--bg);
 }
-.app.has-cta { padding-bottom: calc(var(--tab-h) + 96px + env(safe-area-inset-bottom)); }
+.app.has-cta { padding-bottom: calc(var(--tab-h) + 120px + env(safe-area-inset-bottom)); }
+.cat-meta { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-3); }
 .sec {
   background: var(--surface);
   padding: 22px 20px;
@@ -185,7 +186,7 @@ a { color: inherit; }
   text-decoration: none;
 }
 .btn:active { transform: scale(0.985); }
-.btn:disabled { background: #c9ccd3; color: #fff; cursor: not-allowed; transform: none; }
+.btn:disabled, .btn.rise:disabled, .btn.fall:disabled, .btn.soft:disabled { background: #c9ccd3; color: #fff; cursor: not-allowed; transform: none; }
 .btn.block { width: 100%; }
 .btn svg { width: 20px; height: 20px; flex: none; }
 .btn.soft { background: var(--bg); color: var(--ink); }
@@ -201,15 +202,16 @@ a { color: inherit; }
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
   z-index: 6;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   max-width: 480px;
   padding: 12px 20px 14px;
   transform: translateX(-50%);
-  background: linear-gradient(to top, var(--surface) 78%, rgba(255, 255, 255, 0));
+  background: linear-gradient(to top, var(--surface) calc(100% - 12px), rgba(255, 255, 255, 0));
 }
 .cta-bar .btn { flex: 1; }
-.cta-note { position: absolute; left: 20px; right: 20px; top: -14px; text-align: center; font-size: var(--fs-sm); color: var(--warn); font-weight: 600; }
+.cta-note { flex-basis: 100%; margin: 0; text-align: center; font-size: var(--fs-sm); color: var(--warn); font-weight: 600; }
 
 /* ---------- 목록 ---------- */
 .list { margin: 0; padding: 0; list-style: none; }
@@ -525,7 +527,6 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   transition: opacity 180ms, transform 180ms;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
-.app.has-cta ~ .toast { bottom: calc(var(--tab-h) + 96px + env(safe-area-inset-bottom)); }
 
 .empty { padding: 8px 0; color: var(--ink-3); }
 
