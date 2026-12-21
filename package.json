@@ -1,0 +1,17 @@
+{
+  "name": "ai-brand-market",
+  "private": true,
+  "description": "AI 브랜드 증시 — GenRank.com 데이터로 움직이는 가상 브랜드 증시 게임",
+  "type": "commonjs",
+  "scripts": {
+    "build": "node tools/build_site.mjs --server && node tools/build_server_data.mjs",
+    "build:static": "node tools/build_site.mjs",
+    "db:local": "wrangler d1 migrations apply ai-brand-market --local",
+    "dev": "npm run build && npm run db:local && wrangler dev --port 8787",
+    "test:server": "node --test server/test/core.test.mjs",
+    "deploy": "npm run build && wrangler d1 migrations apply ai-brand-market --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

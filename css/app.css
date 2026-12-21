@@ -416,6 +416,56 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .card-preview { display: block; width: auto; max-width: 100%; height: auto; max-height: 52dvh; margin: 0 auto 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
 .sheet-actions { display: grid; gap: 8px; justify-items: center; }
 
+/* 기기 연결 코드 */
+.pair-code { margin: 4px 0 2px; text-align: center; font-size: 30px; font-weight: 800; letter-spacing: 0.12em; }
+.pair-exp { margin: 0 0 16px; text-align: center; }
+
+/* 켜고 끄기 */
+.plain + .switch-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0; cursor: pointer; }
+.switch-row span { display: grid; gap: 2px; font-weight: 600; }
+.switch-row small { color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; }
+.switch-row input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border-radius: 14px;
+  background: #c9ccd3;
+  cursor: pointer;
+  transition: background 150ms;
+}
+.switch-row input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 150ms;
+}
+.switch-row input:checked { background: var(--ai); }
+.switch-row input:checked::after { transform: translateX(20px); }
+.switch-row input:disabled { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .switch-row input, .switch-row input::after { transition: none; } }
+
+/* 주간 순위 */
+.rank-me { margin: 14px 0 6px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-md); }
+.rank-list { margin: 8px 0 0; padding: 0; list-style: none; }
+.rank-row { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; margin: 0 -10px; }
+.rank-row + .rank-row { border-top: 1px solid var(--line); }
+.rank-row.me { background: var(--ai-bg); border-top-color: transparent; border-radius: var(--r-sm); }
+.rank-row.me + .rank-row { border-top-color: transparent; }
+.rank-no { font-size: var(--fs-lg); font-weight: 800; text-align: center; }
+.rank-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rank-r { display: grid; justify-items: end; font-weight: 700; }
+.rank-r small { color: var(--ink-3); font-size: var(--fs-xs); font-weight: 500; }
+
 /* 기록 옮기기 */
 .qr-box { display: grid; justify-items: center; gap: 8px; margin: 0 0 16px; }
 .qr-box #qr { width: 216px; height: 216px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); }
@@ -542,7 +592,8 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;   /* 메뉴 3개(서버 없음) 또는 4개(순위 포함) */
   width: 100%;
   max-width: 480px;
   height: calc(var(--tab-h) + env(safe-area-inset-bottom));

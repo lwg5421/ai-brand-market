@@ -6,12 +6,15 @@
 //   node tools/fetch_genrank.mjs --list      # 요청 1번: 카테고리 목록을 보여 줌 (업종 고르기용)
 //   node tools/fetch_genrank.mjs             # 데이터 받기 → data/market.js
 //   node tools/fetch_genrank.mjs --fresh     # 저장해 둔 응답을 쓰지 않고 새로 받기
+//   node tools/fetch_genrank.mjs --if-new    # 새 측정 결과가 있을 때만 받기 (매주 자동 갱신용)
 //
 // 키: 환경변수 GENRANK_API_KEY, 또는 C:\dev\genrank.env 의 GENRANK_API_KEY=grk_... 한 줄.
 // 키는 화면에 출력하지 않고 저장소에 넣지 않습니다. 받은 응답은 tools/cache/ 에 저장합니다(.gitignore).
-// 업종 선택은 tools/categories.json 이 있으면 그것을 따릅니다.
+// 업종 선택은 tools/categories.json 이 있으면 그것을 따릅니다. 이 파일로 업종을 고정해 두어야
+// 매주 새로 받아도 참가자가 가진 종목이 데이터에서 빠지지 않습니다. 예전에 있던 종목이 빠지면
+// data/market.js 를 바꾸지 않고 멈춥니다(일부러 빼려면 --allow-drop).
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -65,14 +68,14 @@ function cacheFile(url) {
   return join(CACHE_DIR, createHash('sha1').update(url).digest('hex').slice(0, 20) + '.json');
 }
 
-async function api(path, params = {}) {
+async function api(path, params = {}, { fresh = false } = {}) {
   const q = new URLSearchParams({ language: LANG, ...params });
   const url = `${BASE}${path}?${q}`;
   const file = cacheFile(url);
   let cached = null;
   if (existsSync(file)) {
     cached = JSON.parse(readFileSync(file, 'utf8'));
-    if (Date.now() - cached.savedAt < CACHE_HOURS * 3600e3) { stats.cached++; return cached.body; }
+    if (!fresh && Date.now() - cached.savedAt < CACHE_HOURS * 3600e3) { stats.cached++; return cached.body; }
   }
   for (let attempt = 0; attempt < 6; attempt++) {
     // 분당 한도에 맞춰 간격을 둡니다
@@ -241,7 +244,34 @@ async function list() {
   console.log(`\n잎 카테고리 ${rows.length}개 / 전체 ${categories.length}개. 한도: ${quotaLine()}`);
 }
 
+// GitHub Actions에 결과를 알려 줍니다 (다른 곳에서는 아무 일도 하지 않음)
+function setOutput(name, value) {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+}
+
+// 지금 data/market.js 의 마지막 측정 주와 종목 목록
+function currentData() {
+  const f = join(ROOT, 'data', 'market.js');
+  if (!existsSync(f)) return null;
+  const m = readFileSync(f, 'utf8').match(/window\.MARKET_DATA = (\{.*\});\s*$/s);
+  if (!m) return null;
+  const d = JSON.parse(m[1]);
+  return { asOf: d.asOf, ids: new Set(d.stocks.map((s) => s.id)) };
+}
+
 async function main() {
+  const before = currentData();
+  if (flag('--if-new')) {
+    const runs = await api('/runs', { weeks: 2 }, { fresh: true });
+    const done = ((runs && runs.runs) || []).filter((r) => r.scope === 'national' && r.status === 'completed').map((r) => r.week_start).sort();
+    const latest = done[done.length - 1];
+    if (!latest || (before && latest <= before.asOf)) {
+      console.log(`새 측정 결과가 없어요. 지금 데이터 ${before ? before.asOf : '없음'}, GenRank.com 최신 완료 ${latest || '없음'}`);
+      setOutput('changed', 'false');
+      return;
+    }
+    console.log(`새 측정 결과: ${latest} (지금 데이터 ${before ? before.asOf : '없음'})`);
+  }
   console.log('GenRank.com 데이터 받기 시작');
   const modelsRes = await api('/models');
   const models = (modelsRes.models || []).slice().sort((a, b) => b.weight - a.weight)
@@ -463,6 +493,11 @@ async function main() {
   };
 
   if (!categories.length || !stocks.length) throw new Error(`받은 데이터가 비었습니다(업종 ${categories.length}개, 종목 ${stocks.length}개). data/market.js는 그대로 둡니다.`);
+  if (before && !flag('--allow-drop')) {
+    const now = new Set(stocks.map((s) => s.id));
+    const gone = [...before.ids].filter((id) => !now.has(id));
+    if (gone.length) throw new Error(`예전 데이터에 있던 종목 ${gone.length}개가 빠집니다(예: ${gone.slice(0, 3).join(', ')}). 참가자가 가진 종목일 수 있어 data/market.js는 그대로 둡니다. tools/categories.json 을 확인하거나, 일부러 빼려면 --allow-drop 을 붙이세요.`);
+  }
   const out = join(ROOT, 'data', 'market.js');
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out,
@@ -472,6 +507,8 @@ async function main() {
   console.log(`\n완료: 업종 ${categories.length}개(기본 ${categories.filter((c) => c.kind === 'core').length}, 테마 ${pool.length}), 종목 ${stocks.length}개, ${weeks[0]} ~ ${last} (${weeks.length}주), 리포트 ${Object.keys(reports).length}개, 질문 페이지 ${questions.length}개`);
   console.log(`요청: 새로 ${stats.network}번(그중 변경 없음 ${stats.notModified}), 저장분 사용 ${stats.cached}번. 한도: ${quotaLine()}`);
   console.log(`→ ${resolve(out)}`);
+  setOutput('changed', before && before.asOf === last ? 'false' : 'true');
+  setOutput('week', last);
 }
 
 const run = flag('--probe') ? probe : flag('--list') ? list : main;

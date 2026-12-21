@@ -1,7 +1,8 @@
 // 정적 사이트 만들기: _site/ 에 페이지마다 HTML을 미리 그려 둡니다.
 //
 //   node tools/build_site.mjs                       # _site/
-//   node tools/build_site.mjs --site https://예시/   # 배포 주소를 바꿔서 (기본: js/config.js의 siteUrl)
+//   node tools/build_site.mjs --site https://예시/   # 배포 주소를 바꿔서 (기본: 환경 변수 SITE_URL, 없으면 js/config.js의 siteUrl)
+//   node tools/build_site.mjs --server              # 서버(Cloudflare Worker)와 같이 배포할 사이트: 기록을 서버에 두고 주간 순위를 엶
 //   python tools/make_og.py --pages                 # 그다음 페이지마다 공유 미리보기 그림(_site/og/…)
 //
 // 만드는 것
@@ -36,13 +37,14 @@ const Views = require('../js/views.js');
 const DATA = load('data/market.js', 'MARKET_DATA');
 const BAL = fs.existsSync(path.join(ROOT, 'data/balance.js')) ? load('data/balance.js', 'BALANCE_BY_CAT') : null;
 const CFG = Object.assign({}, CFG0, { gammaByCat: (BAL && BAL.gamma) || {} });
-let SITE = opt('--site') || CFG.siteUrl;
+let SITE = opt('--site') || process.env.SITE_URL || CFG.siteUrl;
+const SERVER_MODE = process.argv.includes('--server');
 if (!SITE.endsWith('/')) SITE += '/';
 
 const M = Engine.createMarket(DATA, CFG);
 const viewsAt = new Map();
 const V = (depth) => {
-  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './' }));
+  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './', server: SERVER_MODE }));
   return viewsAt.get(depth);
 };
 const V0 = V(0);
@@ -113,7 +115,7 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <div id="sheet-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><p class="notice" style="margin:0">사고팔기와 내 자산은 자바스크립트를 켜야 쓸 수 있어요.</p></noscript>
-  <script>window.PAGE = ${jsonScript({ kind, key, id, slug, root })};</script>
+  <script>window.PAGE = ${jsonScript({ kind, key, id, slug, root })}; window.SITE = ${jsonScript({ api: SERVER_MODE })};</script>
   <script src="${root}js/config.js"></script>
   <script src="${root}data/market.js"></script>
   ${BAL ? `<script src="${root}data/balance.js"></script>` : ''}

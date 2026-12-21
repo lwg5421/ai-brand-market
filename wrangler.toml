@@ -1,0 +1,22 @@
+# Cloudflare Worker 설정. 화면(_site/)과 API(/api/*)를 한 주소에서 줍니다.
+# 로컬: npm run dev  (계정 없이 이 컴퓨터에서 Cloudflare와 같은 환경으로 돌림, 저장소는 .wrangler/ 안의 SQLite)
+# 배포: README의 "서버 배포" 순서대로 (Cloudflare 계정 필요)
+name = "ai-brand-market"
+main = "server/worker.mjs"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./_site"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-brand-market"
+# 배포 전에 `npx wrangler d1 create ai-brand-market`이 알려 주는 database_id로 바꿉니다. 로컬 실행은 이 값 그대로 됩니다.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "server/migrations"
+
+[observability]
+enabled = true

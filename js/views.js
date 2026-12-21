@@ -18,6 +18,8 @@
     const ROOT = env.root || './';
     const FILE = !!env.fileMode;
     const now = env.now || (() => new Date());
+    // 서버와 함께 배포한 사이트인지 (window.SITE.api). 서버가 있으면 기록을 서버에 두고, 주간 순위표를 엽니다.
+    const SERVER = !!env.server;
     const LAST = M.last;
     const IS_SAMPLE = DATA.source !== 'genrank';
     // 출처 문구. 예시 데이터를 GenRank.com의 결과처럼 보이게 하지 않습니다.
@@ -63,6 +65,7 @@
       home: () => dir(''),
       me: () => dir('') + '#/me',
       practice: () => dir('') + '#/practice',
+      rank: () => dir('') + '#/rank',
       cat: (key) => dir(`c/${encodeURIComponent(key)}/`),
       stock: (s) => dir(`c/${encodeURIComponent(s.cat)}/${encodeURIComponent(slugOf(s))}/`),
       question: (slug) => dir(`q/${encodeURIComponent(slug)}/`),
@@ -98,6 +101,9 @@
     }
     const isClosed = () => E.isClosed(CFG, now());
     const CLOSED_REASON = '일요일은 AI가 측정하는 날이라 휴장이에요. 월요일에 결과가 나와요.';
+    // 서버가 있으면(순위가 있으면) 새 결과가 늦을 때 거래를 멈춥니다. GenRank.com에서 새 순위를 먼저 보고 지난 시세로 사지 못하게.
+    const STALE_REASON = '이번 주 측정 결과를 받는 중이라 거래를 잠시 멈췄어요. 결과가 들어오면 바로 열려요.';
+    const tradeStopped = () => isClosed() || (SERVER && isStale());
 
     // 기록 없이 둘러보는 사람: 최신 주, 살 수는 없고 시작하기로 안내
     function guestCtx() {
@@ -111,6 +117,7 @@
       market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/></svg>',
       wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M16 12.5h2"/><path d="M6 6l9-3 1.5 3"/></svg>',
       practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>',
+      rank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20h17"/><path d="M5 20v-6h4.5v6"/><path d="M9.5 20V8h5v12"/><path d="M14.5 20v-9H19v9"/></svg>',
       logo: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#15171c"/><path d="M7 21l6-6 4 4 8-9" fill="none" stroke="#e0323c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
     };
@@ -134,7 +141,7 @@
       const src = IS_SAMPLE
         ? '<p class="tab-src">화면 확인용 예시 데이터</p>'
         : `<p class="tab-src">출처 <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a><br>${esc(measured(LAST))}</p>`;
-      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${tab(link.practice(), 'practice', '연습')}
+      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${SERVER ? tab(link.rank(), 'rank', '순위') : ''}${tab(link.practice(), 'practice', '연습')}
         <div class="tab-foot"><div data-slot="side-asset"></div>${src}</div></nav>`;
     }
 
@@ -165,7 +172,7 @@
         : `<p>출처: <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a> (${esc(measured(LAST))})</p>`;
       return `<footer class="foot">${src}
         <p>게임 시세와 수익률은 GenRank.com의 순위와 점수로 이 게임이 계산한 가상의 값이에요. GenRank.com이 발표한 숫자가 아니고, GenRank.com은 이 게임이나 어떤 브랜드와도 제휴하거나 보증하지 않아요.</p>
-        <p>가상 돈으로만 하는 무료 게임이에요. 현금이나 상품으로 바꿀 수 없고, 투자 권유가 아니에요. 기록은 이 기기에만 저장되고, 내 자산에서 다른 기기로 옮길 수 있어요.</p>
+        <p>가상 돈으로만 하는 무료 게임이에요. 현금이나 상품으로 바꿀 수 없고, 투자 권유가 아니에요. ${SERVER ? '기록은 닉네임과 함께 서버에 저장돼요. 이메일이나 전화번호는 받지 않아요.' : '기록은 이 기기에만 저장되고, 내 자산에서 다른 기기로 옮길 수 있어요.'}</p>
         ${CFG.repoUrl ? `<p>시세 규칙과 밸런스 검증: <a href="${esc(CFG.repoUrl)}" target="_blank" rel="noopener">GitHub 저장소</a></p>` : ''}
       </footer>`;
     }
@@ -463,9 +470,9 @@
 
     function statusLine() {
       const asOf = M.weeks[LAST];
-      return !isClosed()
-        ? `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`
-        : '<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>';
+      if (isClosed()) return '<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>';
+      if (SERVER && isStale()) return `<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>거래를 잠시 멈췄어요.</strong> 이번 주 측정 결과를 받는 중이에요. 들어오면 바로 열려요.</p>`;
+      return `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`;
     }
 
     // 처음 온 사람: 무엇을 하는 서비스인지, 누가 언제 여는지, 시작하기, 그리고 이번 주 시장
@@ -492,8 +499,12 @@
             <input id="nick" name="nick" maxlength="12" autocomplete="nickname" placeholder="예: 순위탐험대" required>
           </div>
           <button class="btn block" type="submit">1,000만 원 받고 시작하기</button>
+          <p class="form-error" id="start-err" role="alert"></p>
         </form>
-        <p class="small muted" style="margin:12px 0 0">가입 없이 이 기기에 저장돼요.${opts.next ? ' 시작하면 보던 종목으로 돌아가요.' : ''}</p>
+        <p class="small muted" style="margin:12px 0 0">${SERVER
+          ? '가입 없이 닉네임만으로 시작해요. 기록은 서버에 저장되고, 닉네임은 주간 순위표에 보여요(내 자산에서 숨길 수 있어요).'
+          : '가입 없이 이 기기에 저장돼요.'}${opts.next ? ' 시작하면 보던 종목으로 돌아가요.' : ''}</p>
+        ${SERVER ? '<p class="small" style="margin:10px 0 0">다른 기기에서 하던 기록이 있나요? <button class="link-btn small" type="button" data-action="pair-in">연결 코드로 이어 하기</button></p>' : ''}
       </section>`, `<section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${statusLine()}
@@ -513,7 +524,7 @@
         <ul class="plain">
           <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 이길 수 없게 시세를 맞췄어요. 증시 연구에서 시험된 공식 40가지로 매주 검사해요.</li>
           <li>업종마다 한 주 움직임이 비슷하도록 맞춰서, 어느 업종을 골라도 공평해요.</li>
-          <li>돈을 걸지 않아요. 거래를 많이 하라고 부추기는 배지나 순위는 넣지 않았어요.</li>
+          <li>돈을 걸지 않아요. 순위는 그 주 수익률로만 매기고 거래 횟수는 보지 않아서, 거래를 많이 하라고 부추기지 않아요.</li>
         </ul>
       </section>`;
     }
@@ -655,7 +666,7 @@
       if (ctx.mode === 'guest') {
         const why = listed ? '' : M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
         cta = `<div class="cta-bar">
-          <div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 이 기기에 저장돼요.</p></div>
+          <div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 닉네임만 정하면 돼요.</p></div>
           ${why ? `<p class="cta-note">${esc(why)}</p>` : ''}
           <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}">${listed ? `시작하고 ${esc(s.name)} 사기` : '가상 돈 1,000만 원으로 시작하기'}</a></div>`;
       } else {
@@ -818,7 +829,7 @@
       // 글자
       esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
-      isStale, isClosed, nextResultText, CLOSED_REASON, guestCtx, pfValue, weekIndex, indexReturn,
+      SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref,

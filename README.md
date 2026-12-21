@@ -16,7 +16,7 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 
 | 경로 | 하는 일 |
 |---|---|
-| `index.html`, `css/app.css`, `js/app.js` | 게임 화면입니다. 서버 없이 파일만으로 돌아갑니다. `index.html`은 개발용 첫 화면입니다. |
+| `index.html`, `css/app.css`, `js/app.js` | 게임 화면입니다. 서버가 있으면 서버에 저장하고, 없으면 파일만으로 이 기기에 저장해 돌아갑니다. `index.html`은 개발용 첫 화면입니다. |
 | `js/views.js` | 화면 그리기입니다. 브라우저와 정적 페이지 생성이 같은 코드를 씁니다. |
 | `tools/build_site.mjs` | 배포할 사이트를 `_site/`에 만듭니다. 업종·종목·질문마다 내용이 든 HTML, 제목·설명·공유 그림, `sitemap.xml`, `robots.txt`. |
 | `tools/make_og.py` | 링크 공유 그림을 만듭니다. `--pages`를 붙이면 페이지마다 한 장씩. |
@@ -30,13 +30,23 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 | `tools/check_worlds.mjs` | 예시 세계 41개(규칙을 고르는 데 쓴 21개, 고른 뒤 한 번만 본 20개)에서 같은 방법이 통하는지 봅니다. 결과와 지난 시도 이력은 `docs/밸런스_검증.md`에 남습니다. |
 | `tests/e2e_check.py` | 처음 온 사람의 흐름을 실제 브라우저로 끝까지 눌러 봅니다. 휴대폰 크기와 PC 크기, 기록 옮기기(PC → 휴대폰)까지 봅니다. |
 | `js/vendor/qrcode.js` | 기록 옮기기 QR 코드를 그리는 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 (MIT, Kazuhiko Arase). 옮기기 창을 열 때만 불러옵니다. 라이선스: `js/vendor/LICENSE-qrcode-generator.txt` |
+| `server/worker.mjs` | 서버(Cloudflare Workers)입니다. `/api/…` 요청을 받고, 나머지 주소는 `_site/`의 정적 페이지를 그대로 돌려줍니다. |
+| `server/core.mjs` | 서버의 게임 규칙입니다. 사고팔기, 기기에서 올린 기록 검사, 주간 순위. 화면과 같은 `js/engine.js`로 계산합니다. |
+| `server/migrations/` | 서버 저장소(Cloudflare D1, SQLite) 표 정의입니다. |
+| `wrangler.toml`, `package.json` | 서버 설정과 명령(`npm run dev`, `npm run deploy`)입니다. |
+| `tools/build_server_data.mjs` | `data/market.js`를 서버가 읽는 모양(`server/gen/market.mjs`, 자동 생성)으로 바꿉니다. |
+| `tools/categories.json` | 매주 받을 업종을 고정합니다. 바뀌면 참가자가 가진 종목이 빠질 수 있어서입니다. |
+| `.github/workflows/weekly.yml` | 일요일마다 새 측정 결과를 받아 검사하고 서버에 올립니다. 키가 없으면 아무것도 하지 않습니다. |
+| `tests/api_check.mjs`, `tests/server_e2e.py` | 로컬 서버로 API 30가지와, PC·휴대폰 두 브라우저를 연결해 같이 쓰는 흐름을 확인합니다. `tests/seed_rank.mjs`는 순위표 확인용 가짜 참가자를 로컬 저장소에만 넣습니다. |
+| `server/test/core.test.mjs` | 서버 규칙 단위 시험입니다(`npm run test:server`). |
 | `docs/기준.md` | 심사 기준 대응표와 게임 밸런스 기준입니다. |
 | `docs/근거_논문.md` | 시세 규칙과 밸런스 기준의 근거 논문, 보상 설계에 참고한 연구입니다. |
 
 ## 데이터 흐름
 
 ```
-GenRank.com API ──(tools/fetch_genrank.mjs, 키는 PC에만)──▶ data/market.js ──▶ 브라우저(js/engine.js가 시세 계산)
+GenRank.com API ──(tools/fetch_genrank.mjs, 키는 PC나 GitHub 비밀값에만)──▶ data/market.js ──▶ 브라우저(js/engine.js가 시세 계산)
+                                                                              └──▶ 서버(같은 js/engine.js로 사고팔기 계산)
 ```
 
 API 키는 브라우저에 들어가지 않습니다. GenRank API는 브라우저에서 부를 수 없게 되어 있어서(CORS 없음), 받은 데이터를 파일로 만들어 화면이 읽습니다.
@@ -68,7 +78,8 @@ node tools/make_sample.mjs
 # 키가 있으면 실제 데이터를 받습니다
 node tools/fetch_genrank.mjs --probe   # 키와 한도 확인 (요청 1번)
 node tools/fetch_genrank.mjs --plan    # 고를 업종과 쓸 요청 수만 보기
-node tools/fetch_genrank.mjs --weeks 52  # data/market.js 만들기 (기본 업종 12개 + 테마 8개, --core, --themes로 바꿈)
+node tools/fetch_genrank.mjs            # data/market.js 만들기 (업종은 tools/categories.json에 고정: 기본 14개 + 테마 16개)
+node tools/fetch_genrank.mjs --if-new   # 새 측정 결과가 있을 때만 받기 (매주 자동 갱신이 씀)
 
 # 밸런스 확인
 node tools/simulate.js
@@ -90,6 +101,18 @@ python tests/e2e_check.py
 
 빨리 보기만 하려면 `index.html`을 더블클릭해도 됩니다.
 
+서버까지 이 컴퓨터에서 켜 보려면 (Cloudflare 계정 없이 됩니다):
+
+```bash
+npm install                 # 처음 한 번 (wrangler)
+npm run dev                 # 사이트·서버 데이터 만들기 → 로컬 저장소 표 만들기 → http://localhost:8787
+npm run test:server         # 서버 규칙 단위 시험
+node tests/api_check.mjs    # 켜 둔 로컬 서버에 API 30가지 확인
+python tests/server_e2e.py  # PC·휴대폰 두 브라우저로 연결, 사고팔기, 순위표 확인
+```
+
+시험에서 요일을 고정하려면 `npx wrangler dev --var NOW_OVERRIDE:2026-12-22T12:00:00+09:00`처럼 켭니다. 이 값은 로컬 시험에만 씁니다.
+
 ## 페이지 주소
 
 검색엔진이 페이지마다 따로 읽을 수 있게, 내용이 든 HTML을 미리 만들어 둡니다. 사고팔기와 내 자산은 이 기기에만 저장되고, 같은 페이지 위에서 자바스크립트가 내 기록에 맞춰 다시 그립니다.
@@ -100,7 +123,8 @@ python tests/e2e_check.py
 | `/c/{업종}/` | 업종의 종목 시세와 순위, 이 업종에서 AI에게 묻는 질문 |
 | `/c/{업종}/{브랜드}/` | 종목 시세 차트, GenRank 순위, AI별 언급, AI가 한 말 |
 | `/q/{질문}/` | 그 질문에 AI마다 꼽은 브랜드와 순서 |
-| `/#/me`, `/#/practice` | 내 자산, 연습 모드 (이 기기에만 있는 내용이라 검색에 올리지 않음) |
+| `/#/me`, `/#/practice` | 내 자산, 연습 모드 (사람마다 다른 내용이라 검색에 올리지 않음) |
+| `/#/rank` | 주간 순위 (서버가 있을 때만) |
 
 ## 휴대폰과 PC
 
@@ -109,11 +133,54 @@ python tests/e2e_check.py
 - 휴대폰(1023px 이하): 아래 탭, 한 줄 배치, 아래에 고정된 사기·팔기 버튼, 아래에서 올라오는 주문 창
 - PC(1024px 이상): 왼쪽 메뉴(내 자산 요약, 출처와 측정 주), 두 칸 배치, 오른쪽 칸의 주문 판(가진 현금, 더 살 수 있는 금액), 화면 가운데 주문 창, 제목 위 경로, 넓은 화면(1360px 이상)에서는 업종 등락 막대
 
-기록은 서버 없이 각 기기의 브라우저(localStorage)에 저장됩니다. 다른 기기에서 이어 하려면 **내 자산 → 기록 옮기기**에서 QR 코드를 휴대폰 카메라로 찍거나 링크를 복사해 엽니다.
+서버가 있으면 **기기를 연결**해서 어느 기기에서 사고팔아도 같은 기록을 봅니다(아래 "서버"). 서버가 없으면(파일로 열었거나 정적 사이트만 올렸을 때) 기록은 각 기기의 브라우저(localStorage)에 저장되고, **내 자산 → 기록 옮기기**로 한 번 옮길 수 있습니다.
 
-- 기록은 주소의 `#move=` 뒤에 압축(deflate)해서 담습니다. `#` 뒤는 서버로 보내지지 않고, 링크를 열면 주소창에서 바로 지웁니다.
-- 가져오기 전에 닉네임·자산·거래 수를 보여 주고, 그 기기에 이미 기록이 있으면 지워진다고 먼저 알립니다. 링크로 들어온 값은 모양을 확인하고, 지금 데이터에 없는 종목이 있으면 받지 않습니다.
-- 옮긴 뒤에는 두 기기의 기록이 따로 움직입니다. 자동으로 맞추려면 서버와 저장소가 필요해서 다음 단계로 남겨 두었습니다.
+- 기기 연결: 내 자산 → 다른 기기 연결하기 → QR을 휴대폰 카메라로 찍거나, 첫 화면의 "연결 코드로 이어 하기"에 8자리 코드를 넣습니다. 코드는 10분 동안 한 번만 쓸 수 있고, 연결 전에 누구의 기록인지 먼저 보여 줍니다.
+- 기록 옮기기(서버 없을 때): 기록을 주소의 `#move=` 뒤에 압축(deflate)해서 담습니다. `#` 뒤는 서버로 보내지지 않고, 링크를 열면 주소창에서 바로 지웁니다. 가져오기 전에 닉네임·자산·거래 수를 보여 주고, 그 기기에 이미 기록이 있으면 지워진다고 먼저 알립니다. 지금 데이터에 없는 종목이 있으면 받지 않습니다. 옮긴 뒤에는 두 기기의 기록이 따로 움직입니다.
+
+## 서버
+
+가입 없이 닉네임만으로 시작하고, 기록은 서버에 둡니다. Cloudflare Workers(서버)와 D1(SQLite 저장소) 하나로, 정적 페이지와 API를 같은 주소에서 냅니다.
+
+```
+브라우저 ──/c/…, /q/… ──▶ Worker ──▶ _site/ 정적 페이지 (검색·공유용 HTML 그대로)
+        ──/api/…     ──▶ Worker ──▶ server/core.mjs (js/engine.js) ──▶ D1
+```
+
+**사고팔기는 서버가 계산합니다.** 기기는 "어떤 종목을 얼마어치"만 보내고, 서버가 같은 `js/engine.js`와 같은 데이터로 체결합니다. 기기에서 현금이나 수량을 고쳐도 서버 기록과 순위는 바뀌지 않습니다. 서버가 생기기 전 이 기기에만 있던 기록은 처음 한 번 서버로 올리는데, 이때 거래를 처음부터 다시 계산해서 시세·수수료·현금이 맞지 않으면 받지 않습니다.
+
+**주간 순위**는 그 주 수익률로만 매깁니다. 지난 측정 뒤에 가진 종목이 이번 측정에서 얼마나 오르고 내렸는지만 보고, 거래 횟수는 보지 않습니다. 측정 결과가 나온 뒤에 시작했거나 처음부터 다시 한 사람은 그다음 결과부터 들어갑니다(결과를 보고 지난 거래를 만들 수 없게). 순위표에서 닉네임을 숨길 수 있습니다.
+
+**새 데이터가 늦으면 거래를 멈춥니다.** 월요일이 됐는데 서버 데이터가 아직 지난주면, 이미 공개된 새 순위를 보고 옛 가격으로 살 수 있으므로 새 데이터가 올라올 때까지 사고팔기를 막고 이유를 보여 줍니다.
+
+| API | 하는 일 |
+| --- | --- |
+| `POST /api/players` | 닉네임으로 시작 (기기 열쇠를 받음). 이 기기의 예전 기록이 있으면 검사 후 함께 올림 |
+| `GET /api/me`, `PATCH /api/me` | 내 기록 받기, 닉네임·순위표 공개 바꾸기 |
+| `POST /api/trade` | 사고팔기 (서버가 체결). 두 기기에서 동시에 해도 한쪽이 덮어쓰지 않음 |
+| `PUT /api/practice` | 연습 기록 저장 (더 최근 것이 이김) |
+| `POST /api/reset` | 처음부터 다시 하기 |
+| `POST /api/pair`, `/api/pair/peek`, `/api/pair/claim` | 다른 기기 연결 코드 만들기, 확인, 쓰기 |
+| `GET /api/devices`, `POST /api/devices/forget-others` | 연결된 기기 보기, 이 기기만 남기고 끊기 |
+| `GET /api/rank` | 이번 주 순위 (5분마다 다시 계산) |
+
+**저장하는 것과 하지 않는 것**
+
+- 저장: 닉네임, 순위표 공개 여부, 거래 기록, 연습 기록, 기기 종류('휴대폰' 또는 'PC' 한 단어)
+- 저장하지 않음: 이메일, 전화번호, 비밀번호, IP 주소, 브라우저 정보 원문
+- 기기 열쇠와 연결 코드는 원문이 아니라 SHA-256 값만 저장합니다. 요청 횟수 제한(시작 하루 20번, 연결 코드 넣기 10분에 30번 등)은 IP 주소를 소금값과 섞은 해시로만 셉니다.
+- 열쇠를 잃어버린 기기는 다른 기기의 "이 기기만 남기고 연결 끊기"로 끊습니다.
+
+**올리기 (Cloudflare 계정이 있어야 합니다. 무료 요금제로 됩니다)**
+
+```bash
+npx wrangler login
+npx wrangler d1 create ai-brand-market        # 나온 database_id를 wrangler.toml에 적기
+npx wrangler secret put LIMIT_SALT            # 아무 긴 문자열 (요청 횟수 해시용)
+SITE_URL=https://<올린 주소>/ npm run deploy   # 사이트·데이터 만들기 → 저장소 표 → 올리기
+```
+
+`SITE_URL`은 검색엔진용 대표 주소, 공유 미리보기, `sitemap.xml`에 들어갑니다. 매주 자동으로 올리려면 GitHub 저장소 설정에 `GENRANK_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` 비밀값과 `SITE_URL` 변수를 넣습니다(`.github/workflows/weekly.yml`).
 
 데이터를 보여 주는 페이지마다 GenRank.com의 원래 페이지(업종, 브랜드, 질문)로 가는 링크와 측정 주를 붙입니다. 예시 데이터로 만든 사이트는 지어낸 순위가 검색에 오르지 않도록 `noindex`를 붙이고 GenRank.com 링크를 숨깁니다.
 

@@ -1,0 +1,103 @@
+// 서버 규칙 시험: npm run test:server   (먼저 node tools/build_server_data.mjs)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../core.mjs';
+import * as D from '../gen/market.mjs';
+
+const g = C.makeGame(D);
+const TUE = new Date('2026-12-22T12:00:00+09:00'); // 최근 측정 주(12/20) 다음 화요일
+const SUN = new Date('2026-12-27T12:00:00+09:00');
+const LATE_MON = new Date('2026-12-28T12:00:00+09:00'); // 12/27 결과가 아직 안 들어온 월요일
+const firstListed = (w) => g.M.listed(w)[0];
+
+test('장: 평일은 열고, 일요일과 결과가 늦은 날은 닫음', () => {
+  assert.equal(C.marketState(g, TUE).open, true);
+  assert.equal(C.marketState(g, SUN).open, false);
+  const late = C.marketState(g, LATE_MON);
+  assert.equal(late.open, false);
+  assert.equal(late.stale, true);
+});
+
+test('사기: 서버가 시세·수수료를 계산하고, 휴장일과 한도를 지킴', () => {
+  const pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+  const s = firstListed(g.LAST);
+  const ok = C.trade(g, pf, { id: s.id, side: 'buy', amount: 1_000_000 }, TUE);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.fill.week, g.weeks[g.LAST]);
+  assert.equal(ok.fill.price, g.M.price(s, g.LAST));
+  assert.equal(ok.state.cash, 10_000_000 - 1_000_000 - Math.round(1_000_000 * g.CFG.feeRate));
+  assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', amount: 1_000_000 }, SUN).ok, false);
+  const over = C.trade(g, pf, { id: s.id, side: 'buy', amount: 5_000_000 }, TUE);
+  assert.equal(over.ok, false);
+  assert.match(over.reason, /30%/);
+  assert.equal(C.trade(g, pf, { id: 'nope', side: 'buy', amount: 1000 }, TUE).ok, false);
+  assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', amount: -5 }, TUE).ok, false);
+  assert.equal(C.trade(g, pf, { id: s.id, side: 'steal', amount: 5 }, TUE).ok, false);
+  const sold = C.trade(g, ok.state, { id: s.id, side: 'sell', all: true }, TUE);
+  assert.equal(sold.ok, true);
+  assert.equal(Object.keys(sold.state.pos).length, 0);
+});
+
+test('옮겨 온 기록 검사: 진짜 거래는 받고, 고친 값은 받지 않음', () => {
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST - 3]);
+  for (const w of [g.LAST - 3, g.LAST - 2, g.LAST - 1]) {
+    const s = firstListed(w);
+    const r = g.E.buy(g.M, pf, s.id, 500_000, w, 1);
+    assert.equal(r.ok, true);
+    r.fill.week = g.weeks[w];
+    delete r.fill.w;
+    pf = r.state;
+  }
+  assert.equal(C.checkPortfolio(g, pf), null);
+  const richer = structuredClone(pf);
+  richer.cash += 1_000_000;
+  assert.equal(C.checkPortfolio(g, richer), 'cash');
+  const cheap = structuredClone(pf);
+  cheap.tx[0].price = Math.round(cheap.tx[0].price / 2);
+  assert.equal(C.checkPortfolio(g, cheap), 'txPrice');
+  const more = structuredClone(pf);
+  const id = Object.keys(more.pos)[0];
+  more.pos[id].qty *= 2;
+  assert.equal(C.checkPortfolio(g, more), 'posQty');
+  const future = structuredClone(pf);
+  future.tx[0].week = '2099-01-01';
+  assert.equal(C.checkPortfolio(g, future), 'txWeek');
+  assert.equal(C.checkPortfolio(g, { cash: 1 }), 'shape');
+});
+
+test('닉네임: 보이지 않는 글자를 지우고 12자까지', () => {
+  assert.equal(C.cleanNick('  순위​탐험대  '), '순위탐험대');
+  assert.equal(C.cleanNick('가나다라마바사아자차카타파하'), '가나다라마바사아자차카타');
+  assert.equal(C.cleanNick('‮evil'), 'evil');
+  assert.equal(C.cleanNick(null), '');
+});
+
+test('주간 순위: 그 주 수익률로만, 결과가 나온 뒤 들어온 사람은 그 주에서 뺌', () => {
+  const w = g.LAST;
+  const s = firstListed(w - 1);
+  const mk = (startW, amount) => {
+    let pf = g.E.newPortfolio(g.CFG, g.weeks[startW]);
+    if (amount) {
+      const r = g.E.buy(g.M, pf, s.id, amount, w - 1, 1);
+      r.fill.week = g.weeks[w - 1];
+      delete r.fill.w;
+      pf = r.state;
+    }
+    return JSON.stringify(pf);
+  };
+  const rows = [
+    { id: 'a', nick: '큰손', public: 1, joined_week: g.weeks[w - 1], live: mk(w - 1, 3_000_000) },
+    { id: 'b', nick: '작은손', public: 0, joined_week: g.weeks[w - 1], live: mk(w - 1, 1_000_000) },
+    { id: 'c', nick: '현금만', public: 1, joined_week: g.weeks[w - 1], live: mk(w - 1, 0) },
+    { id: 'd', nick: '늦게옴', public: 1, joined_week: g.weeks[w], live: mk(w - 1, 3_000_000) },
+  ];
+  const R = C.weekRanking(g, rows, w);
+  assert.deepEqual(R.list.map((e) => e.id).sort(), ['a', 'b']);
+  const pr = g.M.price(s, w) / g.M.price(s, w - 1) - 1;
+  const fee = Math.round(3_000_000 * g.CFG.feeRate);
+  const a = R.list.find((e) => e.id === 'a');
+  const expect = (10_000_000 - fee + 3_000_000 * pr) / (10_000_000 - fee) - 1;
+  assert.ok(Math.abs(a.r - expect) < 1e-9, `${a.r} vs ${expect}`);
+  if (pr > 0) assert.equal(R.list[0].id, 'a');
+  assert.equal(R.index, g.M.indexReturn(w));
+});

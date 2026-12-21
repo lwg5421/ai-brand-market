@@ -1,0 +1,37 @@
+{
+  "설명": "매주 같은 업종을 받도록 고정합니다. 바꾸면 참가자가 가진 종목이 빠질 수 있어요. (tools/fetch_genrank.mjs)",
+  "core": [
+    "services-restaurant-brands",
+    "software-entertainment-videostreaming",
+    "software-entertainment-live",
+    "services-financial-banks",
+    "services-financial-creditcards",
+    "software-ecommerce-platforms",
+    "products-pets-toys",
+    "products-baby-boardgames",
+    "content-film-korean",
+    "content-music-trot",
+    "places-travel-attractions",
+    "digital-crypto",
+    "people-sports",
+    "products-vehicles-cars"
+  ],
+  "theme": [
+    "events-cultural",
+    "events-professional",
+    "orgs-communities",
+    "orgs-education",
+    "animals-dogs",
+    "events-entertainment",
+    "orgs-companies",
+    "events-sports",
+    "orgs-brands",
+    "orgs-media",
+    "orgs-nonprofit",
+    "orgs-sports",
+    "animals-cats",
+    "animals-plants",
+    "events-gaming",
+    "orgs-government"
+  ]
+}

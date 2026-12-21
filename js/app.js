@@ -1,6 +1,8 @@
 /*
  * AI 브랜드 증시 — 화면 동작
- * 서버 없이 이 기기(localStorage)에만 저장합니다. 계산은 engine.js, 규칙 값은 config.js, 그리기는 views.js.
+ * 서버와 같이 배포한 사이트(window.SITE.api)에서는 기록을 서버에 두고 이 기기에는 사본과 열쇠만 둡니다.
+ * 서버가 없는 사이트(GitHub Pages, 파일로 열기)에서는 이 기기(localStorage)에만 저장합니다.
+ * 계산은 engine.js, 규칙 값은 config.js, 그리기는 views.js, 서버는 server/worker.mjs.
  *
  * 페이지마다 window.PAGE가 있습니다 (tools/build_site.mjs가 넣음).
  *   { kind: 'home' | 'cat' | 'stock' | 'question', key, id, slug, root }
@@ -29,8 +31,9 @@
 
   const PAGE = window.PAGE || { kind: 'home', root: './' };
   const FILE_MODE = location.protocol === 'file:';
+  const SERVER = !!(window.SITE && window.SITE.api) && !FILE_MODE;
   const M = E.createMarket(DATA, CFG);
-  const V = window.Views.create({ DATA, CFG, E, M, root: PAGE.root || './', fileMode: FILE_MODE });
+  const V = window.Views.create({ DATA, CFG, E, M, root: PAGE.root || './', fileMode: FILE_MODE, server: SERVER });
   const { esc, won, num, sign, pct, qtyFmt, weekDate, ICON, link } = V;
   const LAST = M.last;
   const IS_SAMPLE = V.IS_SAMPLE;
@@ -46,8 +49,129 @@
     return null;
   }
   let S = load();
-  function save() {
+  let practiceSent = S ? JSON.stringify(S.practice || null) : 'null'; // 서버에 마지막으로 보낸 연습 기록
+  function save(sync = true) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { toast('이 브라우저에서는 저장할 수 없어요. 시크릿 창이면 일반 창에서 열어 주세요.'); }
+    if (sync && serverPlay() && JSON.stringify(S.practice || null) !== practiceSent) queuePractice();
+  }
+
+  /* ---------- 서버 ---------- */
+
+  const API = (PAGE.root || './') + 'api/';
+  class ApiError extends Error {
+    constructor(message, status, data) { super(message); this.status = status; this.data = data || {}; }
+  }
+  async function api(path, method = 'GET', body) {
+    const headers = { 'content-type': 'application/json' };
+    if (S && S.server && S.server.token) headers.authorization = 'Bearer ' + S.server.token;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let res;
+    try {
+      res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl.signal, cache: 'no-store' });
+    } catch (e) {
+      throw new ApiError('서버에 닿지 않아요. 인터넷 연결을 확인하고 다시 해 주세요.', 0);
+    } finally {
+      clearTimeout(timer);
+    }
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* 빈 응답 */ }
+    if (!res.ok) throw new ApiError(data.error || `서버에서 문제가 생겼어요 (${res.status}). 잠시 뒤 다시 해 주세요.`, res.status, data);
+    return data;
+  }
+  const linked = () => !!(S && S.server && S.server.token);
+  const serverPlay = () => SERVER && linked();
+
+  // 서버가 보낸 내 기록을 이 기기 사본에 반영. 연습 기록은 더 새로운 쪽을 씁니다.
+  function applyMe(me) {
+    S.nick = me.nick;
+    S.live = me.live;
+    S.public = me.public;
+    S.joinedWeek = me.joinedWeek;
+    if ((me.practiceAt || 0) > (S.practiceAt || 0)) {
+      S.practice = me.practice;
+      S.practiceAt = me.practiceAt;
+      practiceSent = JSON.stringify(S.practice || null);
+    }
+    save(false);
+  }
+
+  // 다른 기기에서 연결을 끊었거나 기록이 없어졌을 때: 이 기기의 사본을 지우고 첫 화면으로
+  function handleUnlinked(e) {
+    S = null;
+    practiceSent = 'null';
+    try { localStorage.removeItem(STORE_KEY); } catch (x) { /* 저장소를 못 쓰는 브라우저 */ }
+    closeSheet();
+    render();
+    toast(e.message);
+  }
+
+  let practiceTimer = null;
+  function queuePractice() {
+    if (!S.practicePending) { S.practicePending = true; save(false); } // 보내기 전에 창을 닫아도 다음에 보냄
+    clearTimeout(practiceTimer);
+    practiceTimer = setTimeout(pushPractice, 600);
+  }
+  async function pushPractice() {
+    if (!serverPlay()) return;
+    const body = S.practice || null;
+    const sent = JSON.stringify(body);
+    try {
+      const r = await api('practice', 'PUT', { practice: body, baseAt: S.practiceAt || 0 });
+      S.practiceAt = r.practiceAt;
+      practiceSent = sent;
+      if (JSON.stringify(S.practice || null) === sent) delete S.practicePending;
+      save(false);
+    } catch (e) {
+      if (e.status === 409 && e.data.code === 'stale') {
+        delete S.practicePending;
+        S.practice = e.data.practice;
+        S.practiceAt = e.data.practiceAt;
+        practiceSent = JSON.stringify(S.practice || null);
+        save(false);
+        toast('다른 기기에서 한 연습 기록으로 맞췄어요.');
+        if (!sheetRoot.querySelector('.sheet')) render();
+      } else if (e.status === 401) handleUnlinked(e);
+      // 서버에 닿지 않으면 다음에 저장할 때 다시 보냅니다.
+    }
+  }
+
+  // 화면을 열 때, 다시 볼 때: 서버의 내 기록으로 맞춥니다.
+  // 서버가 생기기 전에 이 기기에서만 하던 기록이면 서버로 옮깁니다(서버가 거래를 다시 계산해 확인).
+  let lastSync = -Infinity;
+  let toldOffline = false;
+  let syncing = false;
+  async function syncFromServer() {
+    if (!SERVER || !S || (S.server && S.server.local) || syncing) return;
+    syncing = true;
+    try { await syncOnce(); } finally { syncing = false; }
+  }
+  async function syncOnce() {
+    lastSync = performance.now();
+    const before = JSON.stringify([S.nick, S.live, S.practice, S.public]);
+    try {
+      if (!linked()) {
+        const r = await api('players', 'POST', { nick: S.nick, live: S.live, practice: S.practice });
+        S.server = { token: r.token };
+        applyMe(r.me);
+        toast('이 기기의 기록을 서버에 올렸어요. 이제 다른 기기와 연결할 수 있어요.');
+      } else {
+        const r = await api('me');
+        applyMe(r.me);
+        if (S.practicePending) queuePractice();
+      }
+    } catch (e) {
+      if (e.status === 401 && (e.data.code === 'unlinked' || e.data.code === 'noToken')) { handleUnlinked(e); return; }
+      if (e.data && e.data.code === 'badState') {
+        S.server = { local: true };
+        save(false);
+        toast('이 기기의 기록이 지금 시세와 맞지 않아 서버로 옮기지 못했어요. 이 기기에서만 이어 가요.');
+        return;
+      }
+      if (!toldOffline) { toldOffline = true; toast('서버에 닿지 않아 이 기기에 저장된 기록을 보여 드려요.'); }
+      return;
+    }
+    if (JSON.stringify([S.nick, S.live, S.practice, S.public]) !== before && !sheetRoot.querySelector('.sheet')) render();
   }
   const weekIndex = V.weekIndex;
 
@@ -56,13 +180,14 @@
   // 실전: 최신 측정 주, 일요일(한국 시간)은 휴장
   function liveCtx() {
     const closed = V.isClosed();
+    const stopped = V.tradeStopped();
     return {
       mode: 'live',
       w: LAST,
       pf: S.live,
       nick: S.nick,
-      canTrade: !closed,
-      closedReason: closed ? V.CLOSED_REASON : '',
+      canTrade: !stopped,
+      closedReason: closed ? V.CLOSED_REASON : stopped ? V.STALE_REASON : '',
       setPf(pf) { S.live = pf; save(); },
     };
   }
@@ -254,20 +379,255 @@
         input.value = String(a);
         update();
       });
-      sheet.querySelector('form').addEventListener('submit', (ev) => {
+      let busy = false;
+      sheet.querySelector('form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (busy) return;
         const a = read();
         const res = isBuy ? E.buy(M, ctx.pf, id, a, w, Date.now()) : E.sell(M, ctx.pf, id, sellAll ? null : a, w, Date.now());
         if (!res.ok) { err.textContent = res.reason; return; }
-        res.fill.week = M.weeks[w];
-        delete res.fill.w;
-        ctx.setPf(res.state);
+        let amount = res.fill.amount;
+        if (ctx.mode === 'live' && serverPlay()) {
+          // 실전은 서버가 같은 규칙으로 다시 계산해 체결합니다 (순위표가 있으니 기기 계산을 그대로 믿지 않음).
+          busy = true;
+          go.disabled = true;
+          try {
+            const r = await api('trade', 'POST', { id, side: isBuy ? 'buy' : 'sell', amount: a, all: !isBuy && sellAll });
+            applyMe(r.me);
+            amount = r.fill.amount;
+          } catch (e) {
+            busy = false;
+            go.disabled = false;
+            err.textContent = e.message;
+            if (e.status === 401) handleUnlinked(e);
+            return;
+          }
+        } else {
+          res.fill.week = M.weeks[w];
+          delete res.fill.w;
+          ctx.setPf(res.state);
+        }
         closeSheet();
-        toast(`${s.name} ${won(res.fill.amount)}어치 ${isBuy ? '샀어요' : '팔았어요'}`);
+        toast(`${s.name} ${won(amount)}어치 ${isBuy ? '샀어요' : '팔았어요'}`);
         render();
       });
       setTimeout(() => input.focus(), 50);
     }, opener);
+  }
+
+  /* ---------- 휴대폰과 PC 연결 (서버) ---------- */
+
+  const publicSwitch = () => `<label class="switch-row"><span>순위표에 내 닉네임 보이기<small>끄면 '이름 숨김'으로 보여요.</small></span>
+    <input type="checkbox" role="switch" data-toggle="public" ${S && S.public === false ? '' : 'checked'}></label>`;
+
+  function pairSection() {
+    if (!linked()) {
+      return `<section class="sec"><h2 class="sec-title">휴대폰과 PC 연결</h2>
+        <p class="sec-sub" style="margin:0">이 기기의 기록은 서버로 옮기지 못해 이 기기에만 있어요. 처음부터 다시 하면 서버에 새로 저장되고 다른 기기와 연결할 수 있어요.</p></section>`;
+    }
+    return `<section class="sec">
+      <h2 class="sec-title">휴대폰과 PC 연결</h2>
+      <p class="sec-sub" style="margin:0 0 14px">연결하면 어느 기기에서 사고팔아도 기록이 같이 바뀌어요. 가입 없이 10분짜리 1회용 코드로 연결해요.</p>
+      <button class="btn block soft" data-action="pair-out">다른 기기 연결하기</button>
+      <p class="small" style="margin:12px 0 0"><button class="link-btn small" type="button" data-action="pair-in">다른 기기에서 받은 코드 넣기</button></p>
+      <div id="devices" class="devices small"></div>
+    </section>
+    <section class="sec">
+      <h2 class="sec-title">주간 순위표</h2>
+      ${publicSwitch()}
+    </section>`;
+  }
+
+  async function loadDevices() {
+    const box = document.getElementById('devices');
+    if (!box || !serverPlay()) return;
+    try {
+      const { devices } = await api('devices');
+      if (!box.isConnected) return;
+      const names = devices.map((d) => d.label + (d.current ? '(이 기기)' : '')).join(', ');
+      box.innerHTML = `<p style="margin:14px 0 0;color:var(--ink-2)">연결된 기기 ${devices.length}대: ${esc(names)}</p>
+        ${devices.length > 1 ? '<p style="margin:4px 0 0"><button class="link-btn small" type="button" data-action="forget-others">이 기기만 남기고 연결 끊기</button></p>' : ''}`;
+    } catch (e) {
+      if (e.status === 401) handleUnlinked(e);
+    }
+  }
+
+  async function drawQrInto(box, url) {
+    if (!box) return;
+    try {
+      const qr = (await loadQr())(0, 'L');
+      qr.addData(url);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    } catch (e) {
+      const fig = box.closest('.qr-box');
+      if (fig) fig.remove();
+    }
+  }
+
+  const pairLeft = (at) => {
+    const m = Math.ceil((at - Date.now()) / 60000);
+    return m > 0 ? `${m}분 동안, 한 번만 쓸 수 있어요.` : '시간이 지났어요. 닫고 새 코드를 받아 주세요.';
+  };
+
+  async function openPairOut(opener) {
+    let r;
+    try { r = await api('pair', 'POST'); } catch (e) { toast(e.message); if (e.status === 401) handleUnlinked(e); return; }
+    const url = homeUrl() + '#pair=' + r.code;
+    openSheet(`<h2 id="sheet-title">다른 기기 연결하기</h2>
+      <p class="sheet-sub">연결할 기기에서 이 QR을 찍거나, 첫 화면의 "연결 코드로 이어 하기"에 코드를 넣으세요.</p>
+      ${FILE_MODE ? '' : '<figure class="qr-box"><div id="qr" role="img" aria-label="기기 연결 QR 코드"></div><figcaption>휴대폰 카메라로 찍으면 바로 열려요.</figcaption></figure>'}
+      <p class="pair-code num" aria-label="연결 코드 ${esc(r.code.split('').join(' '))}">${esc(r.code.slice(0, 4))} ${esc(r.code.slice(4))}</p>
+      <p class="small muted pair-exp" id="pair-exp">${esc(pairLeft(r.expiresAt))}</p>
+      <div class="move-actions">
+        <button class="btn soft" type="button" data-action="pair-copy">링크 복사</button>
+        <button class="btn" type="button" data-action="close-sheet">다 했어요</button>
+      </div>
+      <ul class="plain small move-notes">
+        <li>연결한 뒤에는 두 기기 어디서 사고팔아도 같은 기록이에요.</li>
+        <li>코드를 다른 사람에게 보여 주지 마세요. 코드를 넣은 기기가 이 기록으로 사고팔 수 있어요.</li>
+        <li>잃어버린 기기는 내 자산의 "이 기기만 남기고 연결 끊기"로 끊을 수 있어요.</li>
+      </ul>`, (sheet) => {
+      sheet.dataset.url = url;
+      sheet.querySelector('.move-actions .btn').focus();
+      const timer = setInterval(() => {
+        const el = sheet.querySelector('#pair-exp');
+        if (!el || !el.isConnected) { clearInterval(timer); return; }
+        el.textContent = pairLeft(r.expiresAt);
+      }, 15000);
+      drawQrInto(sheet.querySelector('#qr'), url);
+    }, opener, () => { loadDevices(); });
+  }
+
+  function openPairIn(opener) {
+    openSheet(`<h2 id="sheet-title">연결 코드로 이어 하기</h2>
+      <p class="sheet-sub">하던 기기의 내 자산 → "다른 기기 연결하기"에 나온 8자리 코드를 넣으세요.</p>
+      <form data-form="pair-in" novalidate>
+        <div class="field">
+          <label for="pair-code">연결 코드</label>
+          <input id="pair-code" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="11" placeholder="예: K7Q2 M9XD">
+        </div>
+        <p class="form-error" id="pair-err" role="alert"></p>
+        <button class="btn block" type="submit">확인</button>
+      </form>`, (sheet) => {
+      const input = sheet.querySelector('#pair-code');
+      const err = sheet.querySelector('#pair-err');
+      setTimeout(() => input.focus(), 50);
+      sheet.querySelector('form').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const code = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '');
+        if (code.length !== 8) { err.textContent = '코드 8자리를 넣어 주세요.'; return; }
+        askPair(code, err);
+      });
+    }, opener);
+  }
+
+  // 코드로 누구의 기록인지 먼저 보여 주고, 연결할지 묻습니다.
+  let pendingPair = null;
+  async function askPair(code, errEl) {
+    let info;
+    try { info = await api('pair/peek', 'POST', { code }); } catch (e) {
+      if (errEl && errEl.isConnected) errEl.textContent = e.message; else toast(e.message);
+      return;
+    }
+    const mine = S ? `<p class="move-warn">이 기기에서 하던 ${esc(S.nick)}님의 기록(${won(V.pfValue(S.live, LAST))})은 이 기기에서 빠져요.${linked() ? ' 다른 기기에 연결해 두지 않았다면 다시 열 수 없어요.' : ''}</p>` : '';
+    openSheet(`<h2 id="sheet-title">이 기기를 연결할까요?</h2>
+      <p class="sheet-sub">연결하면 두 기기의 기록이 같이 움직여요.</p>
+      <ul class="info-rows">
+        <li><span>닉네임</span><strong>${esc(info.nick)}</strong></li>
+        <li><span>자산</span><strong class="num">${won(info.value)}</strong></li>
+        <li><span>거래</span><strong class="num">${Number(info.trades) || 0}건</strong></li>
+      </ul>
+      ${mine}
+      <div class="move-actions">
+        <button class="btn soft" type="button" data-action="close-sheet">연결하지 않기</button>
+        <button class="btn" type="button" data-action="pair-claim">연결하기</button>
+      </div>`, (sheet) => sheet.querySelector('.move-actions .btn').focus(), null, () => { pendingPair = null; });
+    pendingPair = code;
+  }
+
+  function goMe() {
+    if (PAGE.kind && PAGE.kind !== 'home') render();
+    else if (location.hash === '#/me') render();
+    else location.hash = '#/me';
+  }
+
+  async function claimPair(btn) {
+    const code = pendingPair;
+    if (!code) return;
+    btn.disabled = true;
+    let r;
+    try {
+      r = await api('pair/claim', 'POST', { code });
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message);
+      return;
+    }
+    // 연결에 성공한 뒤에만 이 기기의 사본을 바꿉니다.
+    S = { v: 1, nick: r.me.nick, createdAt: new Date().toISOString(), live: r.me.live, practice: null, practiceAt: 0, seenWeek: M.weeks[LAST], server: { token: r.token } };
+    applyMe(r.me);
+    practiceSent = JSON.stringify(S.practice || null);
+    pendingPair = null;
+    closeSheet();
+    goMe();
+    toast(`${S.nick}님 기록에 연결했어요. 이제 두 기기의 기록이 같이 움직여요.`);
+  }
+
+  function handlePairHash() {
+    const code = location.hash.slice('#pair='.length).toUpperCase().replace(/[^0-9A-Z]/g, '');
+    history.replaceState(null, '', location.pathname + location.search);
+    lastHash = location.hash;
+    render();
+    if (!SERVER) { toast('이 주소에서는 기기 연결을 쓸 수 없어요.'); return; }
+    if (code.length === 8) askPair(code, null); else toast('연결 코드가 잘못됐어요. 하던 기기에서 새 코드를 받아 주세요.');
+  }
+
+  /* ---------- 화면: 주간 순위 (서버) ---------- */
+
+  function viewRank() {
+    return `${V.topbar('주간 순위', null)}${V.sampleNotice()}
+    ${V.cols(`<section class="sec" id="rank-box" aria-live="polite"><p class="empty">순위를 불러오는 중이에요.</p></section>`,
+    `<section class="sec">
+      <h2 class="sec-title">순위는 이렇게 매겨요</h2>
+      <ul class="plain small">
+        <li>지난 측정 뒤에 가진 종목이 이번 측정에서 얼마나 오르고 내렸는지, 그 주 수익률로만 매겨요. 거래 횟수는 보지 않아요.</li>
+        <li>측정 결과가 나온 뒤에 시작했거나 처음부터 다시 한 사람은 그다음 결과부터 들어가요. 결과를 보고 지난 거래를 만들 수 없게요.</li>
+        <li>그 주에 종목을 하나도 안 가졌으면 순위에 넣지 않아요.</li>
+        <li>사고팔기는 서버가 같은 규칙으로 계산해요. 기기에서 숫자를 고쳐도 순위는 바뀌지 않아요.</li>
+      </ul>
+      ${linked() ? publicSwitch() : ''}
+    </section>`)}
+    ${V.footer()}${V.tabbar('rank')}`;
+  }
+
+  function rankHtml(R) {
+    const next = weekDate(new Date(Date.parse(M.weeks[LAST] + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10));
+    let mine;
+    if (!R.me) mine = `<p class="rank-me">시작하면 다음 결과부터 순위에 들어요. <a href="${esc(link.start(''))}">1,000만 원 받고 시작하기</a></p>`;
+    else if (R.me.in) mine = `<p class="rank-me"><strong>내 순위 ${R.me.rank}위</strong> / ${R.players}명, 그 주 수익률 ${V.changeText(R.me.r, 2)}</p>`;
+    else if (R.me.why === 'new') mine = `<p class="rank-me">${esc(next)} 측정 결과부터 순위에 들어요. 그 전에 종목을 사 두세요.</p>`;
+    else mine = '<p class="rank-me">지난 측정 뒤에 가진 종목이 없어서 이번 순위에는 없어요.</p>';
+    const rows = R.top.map((e) => `<li class="rank-row${e.me ? ' me' : ''}">
+        <span class="rank-no num">${e.rank}</span>
+        <span class="rank-name">${e.nick ? esc(e.nick) : '<span class="muted">이름 숨김</span>'}${e.me ? ' <span class="badge">나</span>' : ''}</span>
+        <span class="rank-r">${V.changeText(e.r, 2)}<small class="num">AI 지수보다 ${esc(V.pp(e.alpha, 2))}</small></span>
+      </li>`).join('');
+    return `<div class="week-head"><h2 class="week-name">${R.prevWeek ? `${esc(weekDate(R.prevWeek))} → ` : ''}${esc(weekDate(R.week))} 측정</h2><span class="week-date">${R.players}명</span></div>
+      <p class="small" style="margin:6px 0 0;color:var(--ink-2)">같은 주 AI 지수 ${V.changeText(R.index, 2)}</p>
+      ${mine}
+      ${rows ? `<ol class="rank-list">${rows}</ol>` : '<p class="empty">아직 이번 주 순위에 든 사람이 없어요. 지난 측정 전에 시작해서 종목을 가진 사람부터 들어가요.</p>'}`;
+  }
+
+  async function loadRank() {
+    const box = document.getElementById('rank-box');
+    if (!box) return;
+    try {
+      const R = await api('rank');
+      if (box.isConnected) box.innerHTML = rankHtml(R);
+    } catch (e) {
+      if (box.isConnected) box.innerHTML = `<p class="empty">${esc(e.message)}</p><button class="btn soft block" type="button" data-action="rank-retry">다시 불러오기</button>`;
+    }
   }
 
   /* ---------- 화면: 내 자산 ---------- */
@@ -310,11 +670,11 @@
     </section>`, `<section class="sec">
       <button class="btn block soft" data-action="share-live">${ICON.share}<span>내 수익률 공유하기</span></button>
     </section>
-    <section class="sec">
+    ${SERVER ? pairSection() : `<section class="sec">
       <h2 class="sec-title">다른 기기에서 이어 하기</h2>
       <p class="sec-sub" style="margin:0 0 14px">휴대폰과 PC에서 같은 기록으로 하려면 기록을 옮기세요. 가입 없이 링크 하나에 담아 옮겨요.</p>
       <button class="btn block soft" data-action="move-out">기록 옮기기</button>
-    </section>
+    </section>`}
     <section class="sec">
       <h2 class="sec-title">거래 내역</h2>
       ${txs.length ? `<ul class="list">${txs.map((t) => {
@@ -595,6 +955,9 @@
       html = V.viewQuestion(PAGE.slug);
     } else if (redirectOld(parts)) {
       return;
+    } else if (parts[0] === 'rank' && SERVER) {
+      html = viewRank();
+      after = loadRank;
     } else if (!S) {
       html = V.viewHomeGuest({ tab: moversTab, next: nextPath() });
     } else if (parts[0] === 'practice') {
@@ -610,8 +973,11 @@
       }
     } else if (parts[0] === 'me') {
       html = viewMe();
-      after = () => bindChart(app.querySelector('[data-chart="asset"]'),
-        valueHistory(S.live, weekIndex(S.live.startWeek), LAST).map((p) => ({ label: weekDate(M.weeks[p.w]), v: p.v })), () => {});
+      after = () => {
+        bindChart(app.querySelector('[data-chart="asset"]'),
+          valueHistory(S.live, weekIndex(S.live.startWeek), LAST).map((p) => ({ label: weekDate(M.weeks[p.w]), v: p.v })), () => {});
+        loadDevices();
+      };
     } else {
       html = V.viewMarket(liveCtx(), moversTab);
     }
@@ -822,6 +1188,7 @@
     S = pendingMove;
     pendingMove = null;
     save();
+    if (SERVER) syncFromServer(); // 서버가 있는 사이트면 가져온 기록을 서버에 새로 저장
     closeSheet();
     const nick = S.nick;
     if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/me';
@@ -831,13 +1198,31 @@
 
   /* ---------- 동작 ---------- */
 
-  app.addEventListener('submit', (ev) => {
+  app.addEventListener('submit', async (ev) => {
     const f = ev.target.closest('form[data-form="start"]');
     if (!f) return;
     ev.preventDefault();
     const nick = f.nick.value.trim().slice(0, 12) || '투자자';
-    S = { v: 1, nick, createdAt: new Date().toISOString(), live: E.newPortfolio(CFG, M.weeks[LAST]), practice: null, seenWeek: M.weeks[LAST] };
-    save();
+    const fresh = { v: 1, nick, createdAt: new Date().toISOString(), live: E.newPortfolio(CFG, M.weeks[LAST]), practice: null, seenWeek: M.weeks[LAST] };
+    if (SERVER) {
+      const btn = f.querySelector('button[type=submit]');
+      const err = f.querySelector('#start-err');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const r = await api('players', 'POST', { nick });
+        S = Object.assign(fresh, { server: { token: r.token } }); // 서버에 만든 뒤에만 이 기기에 둠
+        applyMe(r.me);
+        practiceSent = 'null';
+      } catch (e) {
+        btn.disabled = false;
+        if (err) err.textContent = e.message; else toast(e.message);
+        return;
+      }
+    } else {
+      S = fresh;
+      save();
+    }
     const next = nextPath();
     if (next) { location.href = (PAGE.root || './') + next + (FILE_MODE ? 'index.html' : ''); return; }
     toast(`${nick}님, 1,000만 원을 받았어요`);
@@ -859,6 +1244,16 @@
       openTrade(route()[0] === 'practice' ? practiceCtx() : liveCtx(), el.dataset.id, el.dataset.side, el);
     } else if (a === 'close-sheet') closeSheet();
     else if (a === 'move-out') { if (S) openMoveOut(el); }
+    else if (a === 'pair-out') { if (serverPlay()) openPairOut(el); }
+    else if (a === 'pair-in') openPairIn(el);
+    else if (a === 'pair-claim') claimPair(el);
+    else if (a === 'pair-copy') copyMoveLink();
+    else if (a === 'rank-retry') loadRank();
+    else if (a === 'forget-others') {
+      if (window.confirm('이 기기만 남기고 다른 기기의 연결을 모두 끊을까요? 끊긴 기기는 새 코드로 다시 연결해야 해요.')) {
+        api('devices/forget-others', 'POST').then((r) => { toast(`다른 기기 ${r.removed}대의 연결을 끊었어요.`); loadDevices(); }, (e) => toast(e.message));
+      }
+    }
     else if (a === 'move-copy') copyMoveLink();
     else if (a === 'move-share') shareMoveLink();
     else if (a === 'move-in') acceptMove();
@@ -912,16 +1307,47 @@
       }, `AI 브랜드 증시 ${LAST - s0}주 연습: 내 수익률 ${pct(me, 2)}, AI 지수 ${pct(idx, 2)}, 1위만 산 사람 ${pct(top1, 2)}. 너도 해 봐.`, el);
     } else if (a === 'reset-live') {
       if (window.confirm('처음부터 다시 할까요? 가진 종목과 거래 내역이 지워지고 1,000만 원으로 다시 시작해요.')) {
-        S.live = E.newPortfolio(CFG, M.weeks[LAST]);
-        save();
-        toast('1,000만 원으로 다시 시작해요');
-        render();
+        const done = () => { toast('1,000만 원으로 다시 시작해요'); render(); };
+        if (serverPlay()) {
+          api('reset', 'POST').then((r) => { applyMe(r.me); done(); }, (e) => toast(e.message));
+        } else if (SERVER) {
+          // 서버로 옮기지 못했던 기기: 새로 시작하면서 서버에 저장
+          api('players', 'POST', { nick: S.nick }).then((r) => { S.server = { token: r.token }; applyMe(r.me); done(); }, (e) => toast(e.message));
+        } else {
+          S.live = E.newPortfolio(CFG, M.weeks[LAST]);
+          save();
+          done();
+        }
       }
     }
   });
 
+  // 순위표에 닉네임 보이기
+  app.addEventListener('change', async (ev) => {
+    const t = ev.target.closest('input[data-toggle="public"]');
+    if (!t || !serverPlay()) return;
+    t.disabled = true;
+    try {
+      const r = await api('me', 'PATCH', { public: t.checked });
+      applyMe(r.me);
+      toast(t.checked ? '순위표에 닉네임이 보여요.' : '순위표에서 닉네임을 숨겼어요.');
+      if (route()[0] === 'rank') loadRank();
+    } catch (e) {
+      t.checked = !t.checked;
+      toast(e.message);
+    } finally {
+      t.disabled = false;
+    }
+  });
+
+  // 다른 기기에서 사고판 것이 있으면 이 화면으로 돌아올 때 맞춥니다.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && performance.now() - lastSync > 15000) syncFromServer();
+  });
+
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#move=')) { closeSheet(); handleMove(); return; }
+    if (location.hash.startsWith('#pair=')) { closeSheet(); handlePairHash(); return; }
     if (PAGE.kind && PAGE.kind !== 'home') return;
     closeSheet();
     render();
@@ -940,8 +1366,10 @@
   });
 
   if (location.hash.startsWith('#move=')) handleMove();
+  else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {
     render();
     maybeReveal();
   }
+  if (SERVER && S) syncFromServer();
 })();
