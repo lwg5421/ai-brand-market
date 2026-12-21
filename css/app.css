@@ -383,6 +383,9 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .sheet-grip { width: 40px; height: 4px; margin: 0 auto 14px; border-radius: 2px; background: var(--line); }
 .sheet h2 { margin: 0 0 4px; font-size: var(--fs-xl); font-weight: 800; }
 .sheet .sheet-sub { margin: 0 0 18px; color: var(--ink-3); }
+.card-preview { display: block; width: auto; max-width: 100%; height: auto; max-height: 52dvh; margin: 0 auto 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.sheet-actions { display: grid; gap: 8px; justify-items: center; }
+.sheet-actions .btn { text-decoration: none; }
 .amount {
   display: flex;
   align-items: baseline;

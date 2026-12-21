@@ -7,7 +7,11 @@
   콘솔 오류 0개, 가로 넘침 없음, 일요일에는 사기 버튼이 잠김.
 필요: pip install playwright (Edge 또는 Chrome이 설치돼 있으면 따로 내려받지 않습니다)
 """
+import base64
+import datetime
+import json
 import pathlib
+import re
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -31,6 +35,15 @@ def no_overflow(page, where):
     check(w <= 0, f"{where}: 가로 넘침 없음 ({w}px)")
 
 
+def save_card(page, name):
+    """시트에 뜬 결과 카드 이미지를 원래 크기 그대로 저장"""
+    data = page.evaluate("""async () => {
+      const b = await (await fetch(document.querySelector('.card-preview').src)).blob();
+      return await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+    }""")
+    (OUT / name).write_bytes(base64.b64decode(data.split(",", 1)[1]))
+
+
 def launch(p):
     for channel in ("msedge", "chrome", None):
         try:
@@ -40,21 +53,30 @@ def launch(p):
     raise SystemExit("Edge나 Chrome을 찾지 못했어요.")
 
 
-# 일요일(한국 시간) 흉내: Date를 2026-12-27 12:00 KST로 고정
-SUNDAY = """
+def fixed_now(iso):
+    """브라우저의 지금 시각을 iso로 고정하는 스크립트"""
+    return """
 (() => {
-  const fixed = Date.UTC(2026, 11, 27, 3, 0, 0);
+  const fixed = Date.parse(%s);
   const R = Date;
   class D extends R { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } }
   window.Date = D;
 })();
-"""
+""" % json.dumps(iso)
+
+
+# 데이터의 마지막 측정 주(일요일)를 기준으로 날짜를 정해, 데이터가 바뀌어도 같은 상황을 재현합니다.
+_src = (ROOT / "data" / "market.js").read_text(encoding="utf-8")
+LAST_WEEK = datetime.date.fromisoformat(re.findall(r'"(\d{4}-\d{2}-\d{2})"', re.search(r'"weeks":\[([^\]]*)\]', _src).group(1))[-1])
+at = lambda days: fixed_now(f"{LAST_WEEK + datetime.timedelta(days=days)}T12:00:00+09:00")
+TUESDAY, SUNDAY, LATE = at(2), at(7), at(16)
 
 with sync_playwright() as p:
     browser = launch(p)
 
     # ---------- 휴대폰 크기, 처음 온 사람 ----------
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
+    ctx.add_init_script(TUESDAY)
     page = ctx.new_page()
     errors = []
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -118,7 +140,15 @@ with sync_playwright() as p:
     page.evaluate("navigator.clipboard && (navigator.clipboard.writeText = async () => {})")
     page.evaluate("window.prompt = () => null; navigator.share = undefined")
     page.click("button[data-action=share-live]")
-    page.wait_for_timeout(300)
+    page.wait_for_selector(".sheet img.card-preview")
+    page.wait_for_function("document.querySelector('.card-preview').complete")
+    check(page.eval_on_selector(".card-preview", "i => i.naturalWidth") == 1080, "공유하면 결과 카드 이미지(1080×1350)가 만들어짐")
+    save_card(page, "12_결과카드_실전.png")
+    page.screenshot(path=str(OUT / "06b_결과카드시트.png"))
+    page.click(".sheet [data-card=text]")
+    page.wait_for_selector(".toast.show")
+    check(page.eval_on_selector("#toast", "t => t.getBoundingClientRect().top") < 100, "시트가 열린 동안 알림은 위쪽에 뜸")
+    page.keyboard.press("Escape")
 
     print("연습 모드")
     page.goto(URL + "#/practice")
@@ -146,6 +176,11 @@ with sync_playwright() as p:
         steps += 1
     check(steps >= 2, f"연습 모드에서 {steps}주를 넘김")
     page.wait_for_selector("text=1위만 산 사람")
+    page.click("button[data-action=share-practice]")
+    page.wait_for_selector(".sheet img.card-preview")
+    page.wait_for_function("document.querySelector('.card-preview').complete")
+    save_card(page, "13_결과카드_연습.png")
+    page.keyboard.press("Escape")
     me_txt = page.inner_text(".bar-row:first-child .bar-val").replace("%", "").replace("+", "")
     title = page.inner_text(".intro h1")
     check(not (float(me_txt) < 0 and "이겼어요" in title), f"돈을 잃었으면 이겼다고만 말하지 않음 ({me_txt}%, '{title}')")
@@ -180,8 +215,24 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / "10_일요일.png"))
     ctx.close()
 
+    # ---------- 데이터가 늦게 들어온 경우 ----------
+    print("데이터 지연")
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+    ctx.add_init_script(LATE)
+    page = ctx.new_page()
+    page.goto(URL)
+    page.fill("#nick", "지연")
+    page.click("button[type=submit]")
+    page.wait_for_selector(".week-strip")
+    body = page.inner_text("body")
+    check("아직 들어오지 않아" in body, "측정 결과가 늦으면 늦었다고 알려 줌")
+    nm = LAST_WEEK + datetime.timedelta(days=8)
+    check(f"{nm.month}월 {nm.day}일 월요일" not in body, "지난 날짜를 다음 결과 날짜로 말하지 않음")
+    ctx.close()
+
     # ---------- PC 크기 ----------
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="ko-KR")
+    ctx.add_init_script(TUESDAY)
     page = ctx.new_page()
     page.goto(URL)
     page.fill("#nick", "PC")

@@ -70,6 +70,14 @@
 
   /* ---------- 지금이 어떤 장인가 ---------- */
 
+  // 새 측정 결과가 제때 안 들어왔는지 (데이터를 받는 작업이 늦어진 경우)
+  const isStale = () => M.weeks[LAST] < E.expectedWeek(CFG, new Date());
+  // "다음 결과는 언제" 문장. 데이터가 늦었으면 날짜를 약속하지 않습니다.
+  function nextResultText() {
+    if (isStale()) return '새 결과는 들어오는 대로 보여 드려요.';
+    return `다음 결과는 ${md(addDays(M.weeks[LAST], 8))} 월요일에 나와요.`;
+  }
+
   // 실전: 최신 측정 주, 일요일(한국 시간)은 휴장
   function liveCtx() {
     const closed = E.isClosed(CFG, new Date());
@@ -291,7 +299,6 @@
   /* ---------- 화면: 첫 방문 ---------- */
 
   function viewWelcome() {
-    const nextMon = md(addDays(M.weeks[LAST], 8));
     return `${sampleNotice()}
     <section class="intro">
       <h1>AI가 추천하는 브랜드에 투자해요</h1>
@@ -302,7 +309,7 @@
       <ol class="steps">
         <li><strong>월요일부터 토요일까지 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 시작해요. 금액만 정하면 돼요.</span></li>
         <li class="measure"><strong>일요일에는 AI가 측정해요</strong><span>이날은 휴장이에요. AI ${N_AI}곳의 답을 모아 순위를 다시 매겨요.</span></li>
-        <li><strong>월요일에 결과가 나와요</strong><span>다음 결과는 ${esc(nextMon)}이에요. AI 지수보다 많이 벌면 이겨요.</span></li>
+        <li><strong>월요일에 결과가 나와요</strong><span>${esc(nextResultText())} AI 지수보다 많이 벌면 이겨요.</span></li>
       </ol>
     </section>
     <section class="sec">
@@ -408,10 +415,9 @@
   function viewMarket() {
     const ctx = liveCtx();
     const asOf = M.weeks[LAST];
-    const nextMon = md(addDays(asOf, 8));
     const hasPos = Object.keys(S.live.pos).length > 0;
     const status = ctx.canTrade
-      ? `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> 다음 결과는 ${esc(nextMon)} 월요일에 나와요.</p>`
+      ? `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`
       : `<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>`;
     return `${sampleNotice()}
     <section class="sec">
@@ -607,9 +613,11 @@
   function closeSheet() {
     sheetRoot.innerHTML = '';
     if (sheetCleanup) { sheetCleanup(); sheetCleanup = null; }
+    placeToast();
   }
 
-  function openSheet(html, onOpen, returnFocus) {
+  function openSheet(html, onOpen, returnFocus, onClose) {
+    if (sheetCleanup) closeSheet();
     toastEl.classList.remove('show');
     sheetRoot.innerHTML = `<div class="scrim" data-action="close-sheet"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div class="sheet-grip" aria-hidden="true"></div>${html}</div>`;
@@ -625,7 +633,11 @@
       }
     };
     document.addEventListener('keydown', onKey);
-    sheetCleanup = () => { document.removeEventListener('keydown', onKey); if (returnFocus && returnFocus.isConnected) returnFocus.focus(); };
+    sheetCleanup = () => {
+      document.removeEventListener('keydown', onKey);
+      if (onClose) onClose();
+      if (returnFocus && returnFocus.isConnected) returnFocus.focus();
+    };
     if (onOpen) onOpen(sheet);
   }
 
@@ -706,16 +718,20 @@
 
   /* ---------- 화면: 내 자산 ---------- */
 
-  function holdingsList(ctx) {
-    const ids = Object.keys(ctx.pf.pos);
-    if (!ids.length) return '<p class="empty">아직 가진 종목이 없어요.</p>';
-    const rows = ids.map((id) => {
+  // 가진 종목: 평가 금액이 큰 순서
+  function holdingRows(ctx) {
+    return Object.keys(ctx.pf.pos).map((id) => {
       const s = M.stockById.get(id);
       const pos = ctx.pf.pos[id];
       const p = s ? M.price(s, ctx.w) : null;
       const val = p ? pos.qty * p : 0;
       return { s, pos, val, r: pos.cost ? val / pos.cost - 1 : 0 };
     }).filter((x) => x.s).sort((a, b) => b.val - a.val);
+  }
+
+  function holdingsList(ctx) {
+    const rows = holdingRows(ctx);
+    if (!rows.length) return '<p class="empty">아직 가진 종목이 없어요.</p>';
     return `<ul class="list">${rows.map(({ s, val, r }) => `<li><a class="row" href="${ctx.base}stock/${encodeURIComponent(s.id)}">
       <span class="avatar" aria-hidden="true">${esc(s.name.trim().charAt(0))}</span>
       <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(M.catByKey.get(s.cat).name)}</span></span>
@@ -925,11 +941,43 @@
     }
   }
 
+  // 결과 카드를 보여 주고, 이미지 보내기·저장·글로 보내기 중에서 고르게 합니다.
+  // (바로 공유 창을 띄우지 않는 까닭: 카드를 그리는 동안 브라우저가 '사용자가 누른 직후'로 보지 않을 수 있어서)
+  async function shareWithCard(card, text, opener) {
+    let blob = null;
+    if (window.ResultCard) {
+      try { blob = await window.ResultCard.toBlob(await window.ResultCard.draw(card)); } catch (e) { blob = null; }
+    }
+    if (!blob) { share(text); return; }
+    const file = typeof File === 'function' ? new File([blob], 'ai-brand-market.png', { type: 'image/png' }) : null;
+    const canFile = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+    const href = URL.createObjectURL(blob);
+    openSheet(`<h2 id="sheet-title">결과 이미지</h2>
+      <p class="sheet-sub">${canFile ? '이미지로 보내거나 저장할 수 있어요.' : '이미지를 저장해서 보내 보세요.'}</p>
+      <img class="card-preview" src="${href}" width="${window.ResultCard.W}" height="${window.ResultCard.H}" alt="${esc(text)}">
+      <div class="sheet-actions">
+        ${canFile ? '<button class="btn block" type="button" data-card="file">이미지 보내기</button>' : ''}
+        <a class="btn block${canFile ? ' soft' : ''}" href="${href}" download="ai-brand-market.png">이미지 저장하기</a>
+        <button class="link-btn" type="button" data-card="text">글로 보내기</button>
+      </div>`, (sheet) => {
+      sheet.addEventListener('click', async (ev) => {
+        const b = ev.target.closest('[data-card]');
+        if (!b) return;
+        if (b.dataset.card === 'text') { share(text); return; }
+        const url = shareUrl();
+        try { await navigator.share({ files: [file], text: url ? `${text}\n${url}` : text }); }
+        catch (e) { if (!e || e.name !== 'AbortError') toast('이미지를 보내지 못했어요. 저장해서 보내 주세요.'); }
+      });
+    }, opener, () => URL.revokeObjectURL(href));
+  }
+
   /* ---------- 알림 ---------- */
 
   let toastTimer = null;
   // 아래에 고정된 버튼(없으면 탭 막대) 바로 위에 띄웁니다. 화면이 바뀌면 render()가 다시 맞춥니다.
   function placeToast() {
+    if (sheetRoot.querySelector('.sheet')) { toastEl.style.top = '16px'; toastEl.style.bottom = 'auto'; return; }
+    toastEl.style.top = '';
     const bar = app.querySelector('.cta-bar') || app.querySelector('.tabbar');
     const top = bar ? bar.getBoundingClientRect().top : window.innerHeight;
     toastEl.style.bottom = `${Math.max(16, Math.round(window.innerHeight - top + 12))}px`;
@@ -1044,15 +1092,37 @@
     } else if (a === 'go-live') { location.hash = '#/'; }
     else if (a === 'share-live') {
       const pf = S.live;
-      const r = pfValue(pf, LAST) / CFG.startCash - 1;
-      const idx = indexReturn(weekIndex(pf.startWeek), LAST);
-      const weeks = LAST - weekIndex(pf.startWeek);
-      share(`AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`);
+      const s0 = weekIndex(pf.startWeek);
+      const v = pfValue(pf, LAST);
+      const r = v / CFG.startCash - 1;
+      const idx = indexReturn(s0, LAST);
+      const weeks = LAST - s0;
+      const gap = r - idx;
+      shareWithCard({
+        kicker: `${S.nick}님의 ${weeks > 0 ? `${weeks}주 ` : ''}수익률`,
+        big: r, bigText: pct(r, 2),
+        money: `${won(CFG.startCash)} → ${won(v)}`,
+        title: Math.abs(gap) < 0.00005 ? 'AI 지수와 같아요' : `AI 지수보다 ${(Math.abs(gap) * 100).toFixed(2)}%p ${gap > 0 ? '앞서요' : '뒤져요'}`,
+        bars: [['나', r, pct(r, 2)], ['AI 지수', idx, pct(idx, 2)]],
+        holdings: holdingRows(liveCtx()).slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: h.r, text: pct(h.r, 2) })),
+        date: `${weekDate(M.weeks[LAST])} 측정 기준`, url: shareUrl(), sample: IS_SAMPLE,
+      }, `AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`, el);
     } else if (a === 'share-practice') {
       const P = S.practice;
       const s0 = weekIndex(P.startWeek);
-      const me = pfValue(P.pf, LAST) / CFG.startCash - 1;
-      share(`AI 브랜드 증시 ${LAST - s0}주 연습: 내 수익률 ${pct(me, 2)}, AI 지수 ${pct(indexReturn(s0, LAST), 2)}, 1위만 산 사람 ${pct(benchmarkTop1(s0, LAST), 2)}. 너도 해 봐.`);
+      const v = pfValue(P.pf, LAST);
+      const me = v / CFG.startCash - 1;
+      const idx = indexReturn(s0, LAST);
+      const top1 = benchmarkTop1(s0, LAST);
+      shareWithCard({
+        kicker: `${S.nick}님의 ${LAST - s0}주 연습 성적`,
+        big: me, bigText: pct(me, 2),
+        money: `${won(CFG.startCash)} → ${won(v)}`,
+        title: resultTitle(me, idx, top1),
+        bars: [['나', me, pct(me, 2)], ['AI 지수', idx, pct(idx, 2)], ['1위만 산 사람', top1, pct(top1, 2)]],
+        holdings: [],
+        date: `${weekDate(M.weeks[s0])}부터 ${weekDate(M.weeks[LAST])}까지`, url: shareUrl(), sample: IS_SAMPLE,
+      }, `AI 브랜드 증시 ${LAST - s0}주 연습: 내 수익률 ${pct(me, 2)}, AI 지수 ${pct(idx, 2)}, 1위만 산 사람 ${pct(top1, 2)}. 너도 해 봐.`, el);
     } else if (a === 'reset-live') {
       if (window.confirm('처음부터 다시 할까요? 가진 종목과 거래 내역이 지워지고 1,000만 원으로 다시 시작해요.')) {
         S.live = E.newPortfolio(CFG, M.weeks[LAST]);

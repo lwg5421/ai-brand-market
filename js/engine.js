@@ -250,5 +250,13 @@
     return kstWeekday(date) === cfg.closedWeekday;
   }
 
-  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buy, sell, kstWeekday, isClosed };
+  // 지금쯤 나와 있어야 할 가장 최근 측정 주(일요일, YYYY-MM-DD, 한국 시간).
+  // 일요일 당일에 측정한 결과는 다음 날 나오므로, 일요일에는 한 주 전을 돌려줍니다.
+  function expectedWeek(cfg, date) {
+    const dow = kstWeekday(date);
+    const back = dow === cfg.closedWeekday ? 7 : (dow - cfg.closedWeekday + 7) % 7;
+    return new Date(date.getTime() + 9 * 3600 * 1000 - back * 86400000).toISOString().slice(0, 10);
+  }
+
+  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buy, sell, kstWeekday, isClosed, expectedWeek };
 });
