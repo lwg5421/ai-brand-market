@@ -555,7 +555,7 @@
       <section class="sec">
         <h2 class="sec-title">이번 주 순위</h2>
         <dl class="facts">
-          <div class="fact"><dt>순위</dt><dd class="num">${esc(rankText)}</dd></div>
+          <div class="fact"><dt>이번 주</dt><dd class="num">${esc(rankText)}</dd></div>
           <div class="fact"><dt>지난주</dt><dd class="num">${prevRank != null ? esc(prevRank + '위') : rank != null ? '<small style="margin:0">새로 진입</small>' : '–'}</dd></div>
           <div class="fact"><dt>AI 점유율</dt><dd class="num">${share != null ? (share * 100).toFixed(1) + '<small>%</small>' : '–'}</dd></div>
         </dl>
@@ -617,7 +617,12 @@
           ${(a.brands || []).length ? `<ol class="answer-list">${a.brands.slice(0, 5).map((b) => `<li>${brandLink(b)}</li>`).join('')}</ol>` : '<p class="small muted" style="margin:0">이 답변에는 브랜드가 없었어요.</p>'}
         </div>`).join('')}
         <p class="small muted" style="margin:12px 0 0">답변에 나온 순서예요. ${esc(SRC)}</p>
-      </section>` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}
+      </section>
+      ${(q.sources || []).length ? `<section class="sec">
+        <h2 class="sec-title">AI가 참고한 출처</h2>
+        <ul class="plain">${q.sources.map((x) => `<li>${esc(x.domain)} <span class="muted">답 ${x.n}개에 인용</span></li>`).join('')}</ul>
+        <p class="small muted" style="margin:12px 0 0">이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.</p>
+      </section>` : ''}` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}
       <section class="sec">
         ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}
         ${gq ? `<p class="small" style="margin:12px 0 0">${outLink(gq, 'GenRank.com에서 이 질문의 답변 보기')}</p>` : ''}

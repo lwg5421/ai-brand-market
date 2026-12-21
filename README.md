@@ -8,6 +8,8 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 
 출처: GenRank.com ([genrank.com](https://www.genrank.com))
 
+지금 들어 있는 데이터: GenRank.com API로 받은 2026-10-25 ~ 2026-12-20 (9주), 업종 30개, 종목 799개, 질문 181개. 매주 일요일 측정이 끝나면 다시 받습니다.
+
 게임 시세와 수익률은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이고, GenRank.com의 발표가 아닙니다. GenRank.com은 이 게임이나 어떤 브랜드와도 제휴하거나 보증하지 않습니다. 가상 돈으로만 하는 무료 게임이고, 현금이나 상품으로 바꿀 수 있는 것은 없습니다.
 
 ## 구조
@@ -50,7 +52,9 @@ API 키는 브라우저에 들어가지 않습니다. GenRank API는 브라우�
 | `GET /categories/{key}/history` | 주간 점수와 순위 → 시세와 차트 |
 | `GET /categories/{key}/matrix` | AI별 언급 수 → 종목 화면 "AI 큰손 의견" |
 | `GET /categories/{key}/questions` | 업종의 질문 목록 |
-| `GET /questions/results` | AI 답변 원문 → 종목 리포트, 질문 페이지(AI마다 꼽은 브랜드와 순서) |
+| `GET /questions/results` | AI 답변 원문 → 종목 리포트, 질문 페이지(AI마다 꼽은 브랜드와 순서, AI가 인용한 출처) |
+
+요청 한도: 사이트에서 받은 키는 분당 10번, 하루 100번입니다(공모전 개발 트랙 참가 계정은 분당 30번, 하루 1,000번). 업종 하나에 3번, `/questions/results`는 질문 하나에 1번으로 셉니다. 스크립트는 분당 한도에 맞춰 간격을 두고, 시작 전에 오늘 남은 한도를 확인하고, 받은 응답을 `tools/cache/`에 저장해 같은 응답을 다시 받지 않습니다(ETag로 바뀐 것만).
 
 API 키는 저장소에 넣지 않습니다. 키는 `C:\dev\genrank.env` 에 `GENRANK_API_KEY=grk_...` 한 줄로 두거나, 환경변수 `GENRANK_API_KEY`로 줍니다.
 
@@ -62,7 +66,8 @@ node tools/make_sample.mjs
 
 # 키가 있으면 실제 데이터를 받습니다
 node tools/fetch_genrank.mjs --probe   # 키와 한도 확인 (요청 1번)
-node tools/fetch_genrank.mjs           # data/market.js 만들기
+node tools/fetch_genrank.mjs --plan    # 고를 업종과 쓸 요청 수만 보기
+node tools/fetch_genrank.mjs --weeks 52  # data/market.js 만들기 (기본 업종 12개 + 테마 8개, --core, --themes로 바꿈)
 
 # 밸런스 확인
 node tools/simulate.js

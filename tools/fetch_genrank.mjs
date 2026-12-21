@@ -27,11 +27,11 @@ const opt = (f, d) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] :
 
 const WEEKS = Number(opt('--weeks', 26));     // 받을 주 수 (최대 104)
 const STOCK_TOP = 15;                          // 이 순위 안에 한 번이라도 든 브랜드를 종목으로 둡니다
-const CORE_MAX = 14;                           // 기본 업종 수
-const THEME_POOL = 16;                         // 테마 업종 후보 수
+const CORE_MAX = Number(opt('--core', 12));    // 기본 업종 수 (예시 데이터와 같게)
+const THEME_POOL = Number(opt('--themes', 8)); // 테마 업종 후보 수 (예시 데이터와 같게)
 const THEME_COUNT = 4;                         // 매주 여는 테마 수 (js/config.js themeCount 와 같게)
 const MIN_BRANDS = 12;                         // 상장(10위)하려면 브랜드가 이만큼은 있어야
-const Q_PER_CAT = 5;                           // 업종마다 질문 페이지를 만들 전국 질문 수 (검색량 점수가 높은 순)
+const Q_PER_CAT = Number(opt('--questions', 8)); // 업종마다 질문 페이지를 만들 전국 질문 수 (검색량 점수가 높은 순)
 const CACHE_HOURS = flag('--fresh') ? 0 : Number(opt('--cache-hours', 20));
 
 /* ---------- 키 ---------- */
@@ -173,7 +173,7 @@ function excerpt(text, names) {
 const CORE_NAMES = [
   '외식 프랜차이즈', '영상 스트리밍', '라이브 스트리밍', '은행', '신용카드', '이커머스',
   '장난감', '보드게임', '한국 영화', '트로트', '관광 명소', '암호화폐', '운동선수',
-  '자동차', '커피', '치킨', '편의점', '배달', '항공', '스마트폰', '화장품', '웹사이트 빌더',
+  '승용차', '커피', '치킨', '편의점', '배달', '항공', '스마트폰', '화장품', '웹사이트 빌더',
 ];
 // 테마 업종: 아무도 답을 모르는 쪽의 섹터
 const THEME_SECTORS = ['개념 및 지식', '동물 및 자연', '활동 및 실천', '이벤트 및 경험', '조직'];
@@ -196,7 +196,8 @@ function chooseCategories(cats, tree) {
     console.log('업종 선택: tools/categories.json 을 따릅니다.');
     return { core: j.core.filter((k) => tree.byKey.has(k)), theme: j.theme.filter((k) => tree.byKey.has(k)) };
   }
-  const usable = cats.filter((c) => tree.isLeaf(c) && (c.brands || 0) >= MIN_BRANDS && (c.questions || 0) > 0 && c.geo_mode === 'country');
+  // questions는 그 업종의 전국 질문 수입니다. geo_mode는 language=ko 목록에서 비어 있을 때가 있어서, 도시·광역 업종만 뺍니다.
+  const usable = cats.filter((c) => tree.isLeaf(c) && (c.brands || 0) >= MIN_BRANDS && (c.questions || 0) > 0 && c.geo_mode !== 'city' && c.geo_mode !== 'metro');
   const core = [];
   for (const name of CORE_NAMES) {
     if (core.length >= CORE_MAX) break;
@@ -252,6 +253,21 @@ async function main() {
   const pick = chooseCategories(allCats, tree);
   console.log(`기본 업종 ${pick.core.length}개, 테마 후보 ${pick.theme.length}개`);
   const chosen = [...pick.core.map((k) => [k, 'core']), ...pick.theme.map((k) => [k, 'theme'])];
+  if (flag('--plan')) {
+    for (const [k, kind] of chosen) { const c = tree.byKey.get(k); console.log(`  ${kind === 'core' ? '기본' : '테마'}\t${tree.rootOf(c).name_ko}\t${c.name_ko}\t(${k}) 브랜드 ${c.brands}, 질문 ${c.questions}`); }
+    console.log(`요청 예상: ${chosen.length * 4}번. 한도: ${quotaLine()}`);
+    return;
+  }
+
+  if (!chosen.length) throw new Error('고를 수 있는 업종이 없습니다. /categories 응답 모양을 확인해 주세요. (data/market.js는 그대로 둡니다)');
+  // 요청 수 미리 세기: 업종마다 3번(이력, AI별 언급, 질문 목록) + 대표 질문 답변(질문 하나가 1번으로 셈).
+  // 질문을 더 받는 몫은 남은 한도 안에서만 씁니다. 오늘 한도가 모자라면 시작하지 않습니다.
+  const need = chosen.length * 4;
+  const left = Number(lastHeaders['x-quota-remaining']);
+  console.log(`이번에 쓸 요청: 최대 ${need}번 (저장해 둔 응답은 다시 받지 않음). 한도: ${quotaLine()}`);
+  if (Number.isFinite(left) && left < need && !flag('--force')) {
+    throw new Error(`오늘 남은 요청(${left}번)이 모자랄 수 있습니다. 업종 수를 줄이거나(--core, --themes) 내일 다시 실행해 주세요. 저장해 둔 응답은 이어서 씁니다.`);
+  }
 
   // 업종별 이력·AI별 언급·질문
   const perCat = {};
@@ -271,7 +287,10 @@ async function main() {
   for (const { history } of Object.values(perCat)) {
     for (const w of (history && history.weeks) || []) { weekSet.add(w.week_start); methodology[w.week_start] = w.methodology_version; }
   }
-  const weeks = [...weekSet].sort().slice(-WEEKS);
+  // 측정 방식 버전이 없는 주는 측정을 시작하던 덜 찬 주라서 뺍니다(2026-10-18: 점수 합이 다른 주의 절반, 다음 주 순위가 평균 16칸 바뀜).
+  const dropped = [...weekSet].filter((w) => !methodology[w]).sort();
+  if (dropped.length) console.log(`측정 방식 버전이 없는 주 ${dropped.length}개는 뺍니다: ${dropped.join(', ')}`);
+  const weeks = [...weekSet].filter((w) => methodology[w]).sort().slice(-WEEKS);
   const wIndex = new Map(weeks.map((w, i) => [w, i]));
   const empty = () => weeks.map(() => null);
 
@@ -345,7 +364,19 @@ async function main() {
   // 종목 리포트: 대표 질문의 AI 답변 원문에서 브랜드가 나온 문장
   // 같은 요청으로 질문 페이지(AI마다 꼽은 브랜드와 순서)에 쓸 답도 받습니다. 50개씩 한 번에.
   const reports = {};
-  const slugs = [...new Set(Object.values(questionsOf).flat().map((q) => q.slug).concat(Object.values(questionOf).map((q) => q.slug)))];
+  // /questions/results는 질문 하나를 요청 1번으로 셉니다. 대표 질문을 먼저 넣고, 남은 한도(5번 남김) 안에서 업종마다 돌아가며 더 넣습니다.
+  const rep = Object.values(questionOf).map((q) => q.slug);
+  const leftNow = Number(lastHeaders['x-quota-remaining']);
+  // 한도를 모르면(모두 저장분에서 읽은 경우) 다 넣습니다. 넘치면 GenRank가 통째로 거절하고 그 요청은 세지 않습니다.
+  const qBudget = Number.isFinite(leftNow) ? Math.max(0, leftNow - 5) : Infinity;
+  const slugs = rep.slice(0, qBudget);
+  for (let k = 1; k < Q_PER_CAT && slugs.length < qBudget; k++) {
+    for (const list of Object.values(questionsOf)) {
+      if (slugs.length >= qBudget) break;
+      if (list[k] && !slugs.includes(list[k].slug)) slugs.push(list[k].slug);
+    }
+  }
+  console.log(`질문 답변: ${slugs.length}개 (대표 ${Math.min(rep.length, qBudget)}개 + 추가 ${Math.max(0, slugs.length - rep.length)}개, 남은 한도 ${Number.isFinite(leftNow) ? leftNow : '?'})`);
   const results = [];
   for (let i = 0; i < slugs.length; i += 50) {
     const r = await api('/questions/results', { slugs: slugs.slice(i, i + 50).join(',') });
@@ -379,8 +410,10 @@ async function main() {
       const res = resultBySlug.get(q.slug);
       if (!res) continue;
       const answers = [];
+      const domains = new Map(); // 출처 도메인 → 그 도메인을 인용한 답 수
       for (const r of res.responses || []) {
         if (r.status !== 'ok') continue;
+        for (const d of new Set((r.citations || []).map((c) => c.domain).filter(Boolean))) domains.set(d, (domains.get(d) || 0) + 1);
         const brands = (r.entities || []).slice().sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map((e) => {
           const st = stockByEid.get(e.id);
           const name = (st && st.name) || e.name_ko || e.name;
@@ -390,7 +423,8 @@ async function main() {
       }
       if (!answers.length) continue;
       const week = answers.map((a) => a.week).filter(Boolean).sort().pop() || null;
-      questions.push({ slug: q.slug, cat: c.key, text: res.question.text || q.text, intent: q.intent || null, week, answers: answers.map(({ model, brands }) => ({ model, brands })) });
+      const sources = [...domains].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6).map(([domain, n]) => ({ domain, n }));
+      questions.push({ slug: q.slug, cat: c.key, text: res.question.text || q.text, intent: q.intent || null, week, answers: answers.map(({ model, brands }) => ({ model, brands })), sources });
     }
   }
 
@@ -428,6 +462,7 @@ async function main() {
     questions,
   };
 
+  if (!categories.length || !stocks.length) throw new Error(`받은 데이터가 비었습니다(업종 ${categories.length}개, 종목 ${stocks.length}개). data/market.js는 그대로 둡니다.`);
   const out = join(ROOT, 'data', 'market.js');
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out,

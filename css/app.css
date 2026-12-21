@@ -317,11 +317,13 @@ a { color: inherit; }
 .data-table th, .data-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
 .data-table th:first-child, .data-table td:first-child { text-align: left; }
 
-.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 14px; }
-.fact { padding: 12px; border-radius: var(--r-md); background: var(--bg); }
-.fact dt { color: var(--ink-3); font-size: var(--fs-xs); font-weight: 600; }
-.fact dd { margin: 2px 0 0; font-size: var(--fs-lg); font-weight: 700; }
-.fact dd small { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-3); margin-left: 2px; }
+/* 이름과 값을 한 줄씩 (숫자 상자를 나란히 두지 않음) */
+.facts { margin: 0 0 14px; }
+.fact { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+.fact:first-child { border-top: 0; padding-top: 2px; }
+.fact dt { color: var(--ink-2); font-size: var(--fs-md); }
+.fact dd { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+.fact dd small { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-3); margin-left: 2px; }
 
 details.explain { border-radius: var(--r-md); background: var(--bg); }
 details.explain summary { cursor: pointer; padding: 12px 14px; font-weight: 600; font-size: var(--fs-md); list-style: none; }

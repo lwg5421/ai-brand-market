@@ -632,6 +632,8 @@ const TIMING = [
 ];
 const LAGS = 4;           // 자기상관을 볼 지연 (GenRank가 4주를 합쳐 계산하므로 4주까지)
 const RHO_MAX = 0.1;      // B9 문턱: 상관 0.1이면 위 5개 고르기 공략법의 이득이 B2 문턱(1%p) 크기가 됩니다
+const MIN_N = 8;          // 판정에 필요한 최소 주 수(공략법 결과, B9 지연마다). 이보다 짧으면 값은 참고로만 보이고 판정은 보류합니다
+const MIN_WF_WEEKS = 16;  // 앞뒤 나누기는 맞추기 8주 + 판정 8주가 될 때부터 합니다
 const SPA_REPS = 2000;    // B10 부트스트랩 횟수
 const SPA_BLOCK = 4;      // B10 평균 블록 길이(주)
 
@@ -683,6 +685,7 @@ function evaluate(c0, from, to) {
   const catWeeks = new Map(data.categories.map((c) => [c.key, 0]));
   const catBest = new Map(data.categories.map((c) => [c.key, {}]));
   const lagPairs = Array.from({ length: LAGS }, () => []); // 지연 k: (k주 전 수익, 이번 주 수익), 주마다 평균을 뺀 값
+  const lagWeeks = new Array(LAGS).fill(0); // 지연 k의 상관에 들어간 주 수
   const rndLuck = rng(11);
 
   for (let w = w0; w + 1 < to; w++) {
@@ -748,6 +751,7 @@ function evaluate(c0, from, to) {
       const ma = mean(a);
       const mb = mean(b);
       for (let i = 0; i < both.length; i++) lagPairs[k - 1].push([a[i] - ma, b[i] - mb]);
+      lagWeeks[k - 1]++;
     }
     // 운의 크기: 무작위 5종목(20%씩)의 이번 주 초과수익
     if (L.length >= 5) {
@@ -786,18 +790,22 @@ function evaluate(c0, from, to) {
     return {
       scope: x.scope, name: x.name, src: x.src, xs: x.xs, n: vals.length,
       ex: mean(vals), win: vals.filter((v) => v > 0).length / vals.length, t, p: pUpper(t, vals.length - 1),
+      judged: vals.length >= MIN_N,
     };
   }).filter((x) => x.n >= 3);
-  const rej = holm(tests.map((x) => x.p), 0.05);
-  tests.forEach((x, i) => {
+  // 판정은 결과가 MIN_N주 이상인 공략법만 합니다(홀름 보정도 그 묶음 안에서). 짧은 것은 값만 참고로 보입니다.
+  const judged = tests.filter((x) => x.judged);
+  const rej = holm(judged.map((x) => x.p), 0.05);
+  tests.forEach((x) => { x.sig = false; x.edge = false; });
+  judged.forEach((x, i) => {
     x.sig = rej[i];
     // 이기는 공식: 평균 +1%p를 넘으면서 뚜렷함(홀름 보정 5%), 또는 뚜렷함과 상관없이 평균 +3%p를 넘음
     // (13주 표본에서는 표준오차가 1~1.5%p라 +2%p는 우연으로도 나옵니다. +3%p는 몇 주만 해 봐도 누구나 느낄 크기입니다)
     x.edge = (x.ex > 0.01 && x.sig) || x.ex > 0.03;
   });
-  // SPA: 신호가 없던 주는 0 (그 주는 AI 지수를 그대로 들고 있는 것과 같음)
-  const spaR = spa(tests.map((x) => x.xs.map((v) => (v == null ? 0 : v))), SPA_REPS, SPA_BLOCK);
-  const spaBest = spaR.best >= 0 ? tests[spaR.best] : null;
+  // SPA: 신호가 없던 주는 0 (그 주는 AI 지수를 그대로 들고 있는 것과 같음). 판정하는 공략법만 넣습니다.
+  const spaR = judged.length ? spa(judged.map((x) => x.xs.map((v) => (v == null ? 0 : v))), SPA_REPS, SPA_BLOCK) : { p: NaN, best: -1 };
+  const spaBest = spaR.best >= 0 ? judged[spaR.best] : null;
 
   const top1 = tests.find((x) => x.scope === '시장 전체' && x.name === '업종 1위만');
   const mk = tests.filter((x) => x.scope === '시장 전체' && x.name !== '업종 1위만');
@@ -807,6 +815,14 @@ function evaluate(c0, from, to) {
   const strongText = (xs) => {
     const s = strongest(xs);
     return s ? `가장 뚜렷한 것: ${s.name} ${pct(s.ex, 2)}%p, t ${s.t.toFixed(1)}` : '–';
+  };
+  // 공략법 묶음 판정: 결과가 MIN_N주 이상인 것만 판정하고, 하나도 없으면 보류
+  const group = (xs) => {
+    const j = xs.filter((x) => x.judged);
+    const held = j.length === 0;
+    const k = xs.length - j.length;
+    const note = held ? ` (참고: 결과가 ${MIN_N}주 미만)` : k ? ` (결과 ${MIN_N}주 미만 ${k}개는 보류)` : '';
+    return { pass: j.every((x) => !x.edge), held, value: strongText(held ? xs : j) + note };
   };
 
   const cats = data.categories.map((c) => {
@@ -830,8 +846,8 @@ function evaluate(c0, from, to) {
   const p5 = quantile(random4w, 0.05);
   const orc = mean(oracle);
   const checks = {
-    B1: { pass: !!top1 && Math.abs(top1.ex) <= 0.01, value: top1 ? `${pct(top1.ex, 2)}%p` : '–' },
-    B2: { pass: mk.every((x) => !x.edge), value: strongText(mk) },
+    B1: { pass: !!top1 && Math.abs(top1.ex) <= 0.01, held: !top1 || !top1.judged, value: top1 ? `${pct(top1.ex, 2)}%p${top1.judged ? '' : ` (참고: 결과 ${top1.n}주)`}` : '–' },
+    B2: group(mk),
     B3: { pass: medMove >= 0.02 && medMove <= 0.12, value: `${pct(medMove, 2)}%` },
     B4: { pass: p5 > -0.25, value: `${pct(p5, 1)}%` },
     B5: { pass: orc >= 0.1, value: `${pct(orc, 1)}%p` },
@@ -839,20 +855,24 @@ function evaluate(c0, from, to) {
       pass: moving.length > 0 && moving.every((x) => x.move >= 0.015 && x.move <= 0.12) && hi.move / lo.move <= 2.5,
       value: moving.length ? `${pct(lo.move, 1)}%(${lo.c.name}) ~ ${pct(hi.move, 1)}%(${hi.c.name}), ${(hi.move / lo.move).toFixed(2)}배` : '–',
     },
-    B7: { pass: ic.every((x) => !x.edge), value: strongText(ic) },
-    B8: { pass: tm.every((x) => !x.edge), value: strongText(tm) },
+    B7: group(ic),
+    B8: group(tm),
     B9: {
-      pass: rhos.every((r) => isFinite(r) && Math.abs(r) <= RHO_MAX),
-      value: rhos.map((r, i) => `${i + 1}주 ${fix(r, 3)}`).join(', '),
+      // 지연마다 상관에 들어간 주가 MIN_N주 이상일 때만 판정합니다
+      pass: rhos.every((r, i) => lagWeeks[i] < MIN_N || (isFinite(r) && Math.abs(r) <= RHO_MAX)),
+      held: lagWeeks.every((n) => n < MIN_N),
+      value: rhos.map((r, i) => `${i + 1}주 ${fix(r, 3)}${lagWeeks[i] < MIN_N ? `(${lagWeeks[i]}주, 보류)` : ''}`).join(', '),
     },
     B10: {
       pass: !spaBest || !(spaR.p < 0.05) || spaBest.ex <= 0.01,
-      value: spaBest ? `p ${fix(spaR.p, 3)} (가장 뚜렷한 것: ${spaBest.name}, ${spaBest.scope}, ${pct(spaBest.ex, 2)}%p)` : '–',
+      held: !judged.length,
+      value: spaBest ? `p ${fix(spaR.p, 3)} (가장 뚜렷한 것: ${spaBest.name}, ${spaBest.scope}, ${pct(spaBest.ex, 2)}%p)` : judged.length ? '–' : `– (결과가 ${MIN_N}주 이상인 공략법 없음)`,
     },
   };
   return {
-    from, to, checks, tests, cats, rhos, rhoMoney, sigma, avgListed, vr, spa: spaR, spaBest,
-    pass: Object.values(checks).every((x) => x.pass),
+    from, to, checks, tests, cats, rhos, rhoMoney, sigma, avgListed, vr, spa: spaR, spaBest, lagWeeks,
+    pass: Object.values(checks).every((x) => x.held || x.pass),
+    held: Object.keys(checks).filter((k) => checks[k].held),
     marketMean: mean(marketRets), random4wMed: median(random4w), luckSd: sd(luck), weeks: marketRets.length,
   };
 }
@@ -913,7 +933,7 @@ const full = evaluate(cfg, 0, W);
 // 앞뒤 나누기: 앞 절반으로 흐름 계수와 업종 민감도를 다시 맞추고 뒤 절반에서 판정
 let wf = null;
 let wfCfg = null;
-if (SPLIT > 0) {
+if (SPLIT > 0 && W >= MIN_WF_WEEKS) {
   const cut = Math.floor(W * SPLIT);
   wfCfg = Object.assign({}, cfg);
   if (MODEL === 'weekly') {
@@ -955,7 +975,8 @@ const CRIT = {
 if (JSON_OUT) {
   const brief = (r) => r && {
     pass: r.pass,
-    checks: Object.fromEntries(Object.entries(r.checks).map(([k, v]) => [k, v.pass])),
+    checks: Object.fromEntries(Object.entries(r.checks).map(([k, v]) => [k, v.held || v.pass])),
+    held: r.held,
     values: Object.fromEntries(Object.entries(r.checks).map(([k, v]) => [k, v.value])),
     maxT: Math.max(...r.tests.filter((x) => x.name !== '업종 1위만' && isFinite(x.t)).map((x) => x.t)),
     maxEx: Math.max(...r.tests.filter((x) => x.name !== '업종 1위만').map((x) => x.ex)),
@@ -969,7 +990,8 @@ if (JSON_OUT) {
   const out = [];
   out.push('# 밸런스 결과');
   out.push('');
-  out.push(`**${PASS ? '모든 기준 통과' : '통과하지 못한 기준이 있음'}**`);
+  const heldAll = [...new Set([...full.held, ...((wf && wf.held) || [])])];
+  out.push(`**${!PASS ? '통과하지 못한 기준이 있음' : heldAll.length ? `판정할 수 있는 기준은 모두 통과 (보류 ${heldAll.length}개: ${heldAll.join(', ')}, 기록이 짧음)` : '모든 기준 통과'}**`);
   out.push('');
   out.push(`- 데이터: ${data.source === 'genrank' ? 'GenRank.com' : '**예시 데이터 (실제 GenRank 아님)**'}, ${data.weeks[0]} ~ ${data.weeks[W - 1]} (${W}주), 업종 ${data.categories.length}개, 종목 ${data.stocks.length}개`);
   out.push(`- 실행: \`node tools/simulate.js${overrides.length ? ' ' + overrides.join(' ') : ''}\` (${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC)`);
@@ -983,15 +1005,20 @@ if (JSON_OUT) {
   const g = Object.values(cfg.gammaByCat || {});
   out.push(`- 업종 민감도: ${g.length ? `${g.length}개 업종 ${Math.min(...g)} ~ ${Math.max(...g)} (목표 한 주 움직임 ${pct(cfg.catMove, 1)}%), 없는 업종은 ${cfg.gamma}` : `모든 업종 ${cfg.gamma}`}`);
   if (wf) out.push(`- 앞뒤 나누기: ${data.weeks[0]} ~ ${data.weeks[wf.from - 1]}로 다시 맞추고 (${model(wfCfg)}), ${data.weeks[wf.from]} ~ ${data.weeks[W - 1]}에서 판정`);
+  else if (SPLIT > 0) out.push(`- 앞뒤 나누기: 기록이 ${W}주라 하지 않음 (맞추기 8주 + 판정 8주, ${MIN_WF_WEEKS}주부터)`);
+  out.push(`- 최소 표본: 공략법은 결과가 ${MIN_N}주 이상, B9는 지연마다 ${MIN_N}주 이상일 때 판정합니다. 짧으면 값은 참고로 보이고 ⏸ 보류로 둡니다.`);
   out.push('');
   out.push('## 판정');
   out.push('');
-  out.push(line(['', '기준', '전체 기간', wf ? '앞 절반으로 맞추고 뒤 절반에서' : '', '통과 조건']));
-  out.push(line(['---', '---', '---', '---', '---']));
+  out.push(line(['', '기준', '전체 기간', ...(wf ? ['앞 절반으로 맞추고 뒤 절반에서'] : []), '통과 조건']));
+  out.push(line(wf ? ['---', '---', '---', '---', '---'] : ['---', '---', '---', '---']));
   for (const id of Object.keys(CRIT)) {
     const a = full.checks[id];
     const b = wf && wf.checks[id];
-    out.push(line([`${mark(a.pass && (!b || b.pass))} ${id}`, CRIT[id][0], `${mark(a.pass)} ${a.value}`, b ? `${mark(b.pass)} ${b.value}` : '', CRIT[id][1]]));
+    const cell = (x) => (x.held ? '⏸' : mark(x.pass));
+    const ok = (x) => !x || x.held || x.pass;
+    const rowMark = !ok(a) || !ok(b) ? '❌' : a.held && (!b || b.held) ? '⏸' : '✅';
+    out.push(line([`${rowMark} ${id}`, CRIT[id][0], `${cell(a)} ${a.value}`, ...(wf ? [b ? `${cell(b)} ${b.value}` : '–'] : []), CRIT[id][1]]));
   }
   out.push('');
   out.push(`B9 문턱의 뜻: 상관이 ${RHO_MAX}이면 지난 움직임 위 5개를 고르는 공략법의 기대 이득이 약 ${pct(full.rhoMoney, 2)}%p입니다 (${RHO_MAX} × 한 주 수익 표준편차 ${pct(full.sigma, 1)}% × 상장 ${Math.round(full.avgListed)}개 중 위 5개가 평균보다 ${fix(topMeanZ(full.avgListed, 5), 2)} 표준편차 위). B2의 +1%p 문턱과 같은 크기입니다.`);
@@ -1000,7 +1027,7 @@ if (JSON_OUT) {
   out.push('');
   out.push('매주 같은 금액씩 사서 한 주 뒤 결과를 봅니다. 거래 비용을 빼고, 같은 주의 비교 대상(시장 전체는 AI 지수, 업종 안은 그 업종 평균, 시장 타이밍은 AI 지수를 계속 들고 있기)과의 차이를 냅니다. "업종 안"은 모든 업종에 같은 공식을 적용해 업종마다 그 업종 평균과 비교한 뒤 평균을 냅니다. t는 뉴이-웨스트 표준오차, p는 스튜던트 t분포 한쪽 값이고, 뚜렷함은 모든 공략법을 한 묶음으로 홀름 보정해 5%에서 판정합니다. 근거는 같은 생각을 주식시장에서 시험한 논문입니다(docs/근거_논문.md).');
   out.push('');
-  const verdict = (x) => (!x ? '–' : x.name === '업종 1위만' ? 'B1로 판정' : x.edge ? '❌ 이기는 공식' : x.sig ? '뚜렷하지만 작음' : '이득 없음');
+  const verdict = (x) => (!x ? '–' : !x.judged ? '⏸ 보류(결과 ' + x.n + '주)' : x.name === '업종 1위만' ? 'B1로 판정' : x.edge ? '❌ 이기는 공식' : x.sig ? '뚜렷하지만 작음' : '이득 없음');
   const cols = ['범위', '공략법', '근거', '전체: 주 수', '평균 초과수익', '이긴 주', 't', 'p', '판정'];
   if (wf) cols.push('뒤 절반: 평균 초과수익', 't', '판정');
   out.push(line(cols));
