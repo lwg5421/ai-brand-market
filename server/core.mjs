@@ -28,6 +28,19 @@ export function cleanNick(s) {
   return Array.from(t).slice(0, 12).join('');
 }
 
+/* ---------- 잦은 요청 막기 ---------- */
+
+// IPv6는 앞 64비트(/64)로 묶습니다. 한 집·한 기기가 보통 /64 하나를 통째로 받아서, 주소를 바꿔 가며 제한을 피하지 못하게.
+export function ipBucket(ip) {
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1); // IPv4 (::ffff:1.2.3.4 꼴 포함)
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::');
+  const h = head ? head.split(':') : [];
+  const tl = tail != null ? (tail ? tail.split(':') : []) : null;
+  const full = tl ? [...h, ...Array(Math.max(0, 8 - h.length - tl.length)).fill('0'), ...tl] : h;
+  return full.slice(0, 4).map((x) => (x || '0').toLowerCase().replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
 /* ---------- 장이 열렸는지 ---------- */
 
 // 일요일(한국 시간)은 측정하는 날이라 휴장. 새 측정 결과가 늦게 들어오면 그동안도 멈춥니다.
@@ -43,6 +56,15 @@ export function marketState(game, now) {
 
 /* ---------- 사고팔기 ---------- */
 
+export const MAX_TX = 2000; // 한 사람의 거래 기록 한도 (기록이 너무 커지면 서버가 느려짐)
+
+// 순위 계산에 쓰는 가벼운 보유 내역: { c: 현금, q: { 종목: 수량 } }
+export function holdOf(pf) {
+  const q = {};
+  for (const [id, p] of Object.entries(pf.pos)) if (p.qty > 1e-9) q[id] = p.qty;
+  return { c: pf.cash, q };
+}
+
 /** req: { id, side: 'buy'|'sell', amount, all } → { ok, state, fill } | { ok: false, reason, status } */
 export function trade(game, pf, req, now) {
   const st = marketState(game, now);
@@ -54,100 +76,98 @@ export function trade(game, pf, req, now) {
   const all = side === 'sell' && req.all === true;
   const amount = Number(req.amount);
   if (!all && !(Number.isFinite(amount) && amount > 0 && amount <= 1e12)) return { ok: false, reason: '금액을 확인해 주세요.', status: 400 };
+  if (pf.tx.length >= MAX_TX) return { ok: false, reason: `거래 기록이 ${MAX_TX.toLocaleString('ko-KR')}건이 됐어요. 더 거래하려면 내 자산에서 처음부터 다시 해 주세요.`, status: 400 };
+  // 거래 기록은 빼고 계산합니다(엔진이 상태를 통째로 복사하므로, 긴 기록을 매번 복사하지 않게)
+  const light = { cash: pf.cash, pos: pf.pos, tx: [], startWeek: pf.startWeek };
   const res = side === 'buy'
-    ? En.buy(M, pf, id, amount, LAST, now.getTime())
-    : En.sell(M, pf, id, all ? null : amount, LAST, now.getTime());
+    ? En.buy(M, light, id, amount, LAST, now.getTime())
+    : En.sell(M, light, id, all ? null : amount, LAST, now.getTime());
   if (!res.ok) return { ok: false, reason: res.reason, status: 400 };
   res.fill.week = weeks[LAST]; // 화면과 같은 모양: 주는 날짜 문자열로
   delete res.fill.w;
-  return { ok: true, state: res.state, fill: res.fill };
+  const state = { cash: res.state.cash, pos: res.state.pos, tx: pf.tx.concat([res.fill]), startWeek: pf.startWeek };
+  return { ok: true, state, fill: res.fill };
 }
 
 /* ---------- 들어온 기록 검사 ---------- */
 
 const num = (x) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
-// 기기에서 올린 기록(처음 서버로 옮길 때, 연습 기록)을 믿지 않고 다시 계산해 봅니다.
-// - 모양, 종목이 지금 데이터에 있는지
-// - 거래마다 그 주의 실제 시세와 수수료로 체결됐는지
-// - 거래를 처음부터 다시 해 보면 지금의 현금과 수량이 나오는지
-export function checkPortfolio(game, pf, opts = {}) {
-  const { M, CFG, weeks, weekIdx } = game;
+// 기기에서 올린 기록(처음 서버로 옮길 때, 연습 기록)은 믿지 않고, 거래를 처음부터 서버에서 다시 해 봅니다.
+// 사고팔기와 똑같은 엔진 함수로 다시 하므로, 그때 상장된 종목인지, 한 종목 비중 한도, 현금, 시세, 수수료를
+// 모두 같은 규칙으로 봅니다. 결과가 기기의 기록과 맞으면 서버가 다시 계산한 값을 저장합니다.
+// 결과: { err } 또는 { live, hold, holdPrev, tradeWeek }
+export function replay(game, pf, opts = {}) {
+  const { M, E: En, CFG, weekIdx } = game;
   const lastW = opts.lastWeek != null ? opts.lastWeek : game.LAST;
-  if (!pf || typeof pf !== 'object' || !num(pf.cash) || !pf.pos || typeof pf.pos !== 'object' || Array.isArray(pf.pos) || !Array.isArray(pf.tx)) return 'shape';
-  if (!weekIdx.has(pf.startWeek) || weekIdx.get(pf.startWeek) > lastW) return 'startWeek';
-  if (pf.tx.length > 5000) return 'tooMany';
-  let cash = CFG.startCash;
-  const qty = {};
+  if (!pf || typeof pf !== 'object' || !num(pf.cash) || !pf.pos || typeof pf.pos !== 'object' || Array.isArray(pf.pos) || !Array.isArray(pf.tx)) return { err: 'shape' };
+  if (!weekIdx.has(pf.startWeek) || weekIdx.get(pf.startWeek) > lastW) return { err: 'startWeek' };
+  if (pf.tx.length > MAX_TX) return { err: 'tooMany' };
+  let st = En.newPortfolio(CFG, pf.startWeek);
   let prevW = weekIdx.get(pf.startWeek);
+  let tradeWeek = null;
+  let holdPrev = null;
+  const tx = [];
   for (const t of pf.tx) {
-    if (!t || typeof t.id !== 'string' || (t.side !== 'buy' && t.side !== 'sell') || !num(t.amount) || !num(t.price) || !num(t.qty) || !num(t.fee)) return 'txShape';
+    if (!t || typeof t.id !== 'string' || (t.side !== 'buy' && t.side !== 'sell') || !num(t.amount) || !num(t.price) || !num(t.qty) || !num(t.fee)) return { err: 'txShape' };
     const w = weekIdx.get(t.week);
-    if (w == null || w < prevW || w > lastW) return 'txWeek';
+    if (w == null || w < prevW || w > lastW) return { err: 'txWeek' };
     prevW = w;
-    const s = M.stockById.get(t.id);
-    if (!s) return 'txStock';
-    const pr = M.price(s, w);
-    if (!pr || Math.abs(pr - t.price) > 0.5) return 'txPrice';
-    if (t.side === 'buy') {
-      if (Math.abs(t.qty * pr - t.amount) > 1 || t.fee !== Math.round(t.amount * CFG.feeRate)) return 'txMath';
-      cash -= t.amount + t.fee;
-      qty[t.id] = (qty[t.id] || 0) + t.qty;
-    } else {
-      if (Math.abs(Math.round(t.qty * pr) - t.amount) > 1 || Math.abs(t.fee - Math.round(t.qty * pr * CFG.feeRate)) > 1) return 'txMath';
-      if ((qty[t.id] || 0) + 1e-6 < t.qty) return 'txOversell';
-      cash += t.qty * pr - t.fee;
-      qty[t.id] = (qty[t.id] || 0) - t.qty;
-    }
-    if (cash < -1) return 'txCash';
+    if (!M.stockById.has(t.id)) return { err: 'txStock' };
+    if (t.week !== tradeWeek) { tradeWeek = t.week; holdPrev = holdOf(st); }
+    const at = num(t.at) ? t.at : null;
+    const r = t.side === 'buy' ? En.buy(M, st, t.id, t.amount, w, at) : En.sell(M, st, t.id, t.amount, w, at);
+    if (!r.ok) return { err: 'txRule', detail: r.reason };
+    const f = r.fill;
+    if (!near(f.price, t.price, 0.5) || !near(f.amount, t.amount, 1) || !near(f.fee, t.fee, 1) || !near(f.qty, t.qty, 1e-6 * Math.max(1, f.qty))) return { err: 'txMath' };
+    f.week = t.week;
+    delete f.w;
+    tx.push(f);
+    st = r.state;
+    st.tx = []; // 기록은 위 tx에 따로 모음 (엔진이 매번 상태를 복사하므로)
   }
-  if (Math.abs(cash - pf.cash) > 2) return 'cash';
-  const ids = new Set([...Object.keys(qty).filter((id) => qty[id] > 1e-9), ...Object.keys(pf.pos)]);
+  if (!near(st.cash, pf.cash, 2)) return { err: 'cash' };
+  const ids = new Set([...Object.keys(st.pos), ...Object.keys(pf.pos)]);
   for (const id of ids) {
+    const want = st.pos[id] ? st.pos[id].qty : 0;
     const p = pf.pos[id];
-    const want = qty[id] || 0;
-    if (want <= 1e-9 && !p) continue;
-    if (!p || !num(p.qty) || !num(p.cost) || !M.stockById.has(id)) return 'pos';
-    if (Math.abs(p.qty - want) > 1e-6 * Math.max(1, want)) return 'posQty';
+    if (!p) { if (want > 1e-9) return { err: 'pos' }; continue; }
+    if (!num(p.qty) || !near(p.qty, want, 1e-6 * Math.max(1, want))) return { err: 'posQty' };
   }
-  return null;
+  const live = { cash: st.cash, pos: st.pos, tx, startWeek: pf.startWeek };
+  return { live, hold: holdOf(live), holdPrev, tradeWeek };
 }
 
-export function checkPractice(game, pr) {
-  if (pr == null) return null;
+export function checkPortfolio(game, pf, opts = {}) {
+  return replay(game, pf, opts).err || null;
+}
+
+// 연습 기록: 같은 방법으로 다시 해 보고, 맞으면 서버가 계산한 값으로 바꿔 돌려줍니다. 결과: { err } 또는 { practice }
+export function practiceOf(game, pr) {
   const { weekIdx } = game;
-  if (typeof pr !== 'object' || !weekIdx.has(pr.startWeek) || !weekIdx.has(pr.week)) return 'shape';
-  if (weekIdx.get(pr.week) < weekIdx.get(pr.startWeek)) return 'week';
-  return checkPortfolio(game, pr.pf, { lastWeek: weekIdx.get(pr.week) });
-}
-
-export function cleanPractice(pr) {
-  return pr == null ? null : { startWeek: pr.startWeek, week: pr.week, pf: pr.pf, done: !!pr.done };
+  if (pr == null) return { practice: null };
+  if (typeof pr !== 'object' || !weekIdx.has(pr.startWeek) || !weekIdx.has(pr.week)) return { err: 'shape' };
+  if (weekIdx.get(pr.week) < weekIdx.get(pr.startWeek)) return { err: 'week' };
+  const r = replay(game, pr.pf, { lastWeek: weekIdx.get(pr.week) });
+  if (r.err) return { err: r.err };
+  return { practice: { startWeek: pr.startWeek, week: pr.week, pf: r.live, done: !!pr.done } };
 }
 
 /* ---------- 주간 순위 ---------- */
 
-// w주 결과의 수익률: w-1주 측정 뒤 거래가 끝났을 때 가진 것(거래 기록 중 w-1주까지)의 값이 w주 시세로 얼마나 바뀌었나.
+// w주 결과의 수익률: w-1주가 끝날 때 가진 것(현금 + 종목)의 값이 w주 시세로 얼마나 바뀌었나.
 // 그 주에 종목을 하나도 안 가졌으면 null (순위에 넣지 않음). 거래 횟수는 보지 않습니다.
-export function weekReturn(game, pf, w) {
-  const { M, CFG, weekIdx } = game;
-  if (w < 1) return null;
-  let cash = CFG.startCash;
-  const pos = {};
-  for (const t of pf.tx) {
-    const tw = weekIdx.get(t.week);
-    if (tw == null) continue; // 데이터에서 빠진 아주 오래된 주
-    if (tw > w - 1) break;    // 거래 기록은 주 순서대로 쌓입니다
-    if (t.side === 'buy') { cash -= t.amount + t.fee; pos[t.id] = (pos[t.id] || 0) + t.qty; }
-    else { cash += t.amount - t.fee; pos[t.id] = (pos[t.id] || 0) - t.qty; }
-  }
-  let before = cash, after = cash, held = 0;
-  for (const [id, q] of Object.entries(pos)) {
-    if (q <= 1e-9) continue;
+export function holdReturn(game, h, w) {
+  const { M } = game;
+  if (w < 1 || !h || !num(h.c) || !h.q) return null;
+  let before = h.c, after = h.c, held = 0;
+  for (const [id, q] of Object.entries(h.q)) {
+    if (!(q > 1e-9)) continue;
     const s = M.stockById.get(id);
     const p0 = s ? M.price(s, w - 1) : null;
-    const p1 = s ? M.price(s, w) : null;
     if (!p0) continue;
+    const p1 = M.price(s, w);
     before += q * p0;
     after += q * (p1 || 0);
     held += q * p0;
@@ -156,28 +176,33 @@ export function weekReturn(game, pf, w) {
   return after / before - 1;
 }
 
+// 사람마다 w-1주가 끝날 때 가진 것: 가장 최근 거래가 w주(지금 주)면 그 주 첫 거래 직전 것(hold_prev), 아니면 지금 것(hold)
+export function holdAt(game, row, w) {
+  const pick = row.trade_week === game.weeks[w] ? row.hold_prev : row.hold;
+  if (pick == null) return null;
+  try { return typeof pick === 'string' ? JSON.parse(pick) : pick; } catch (e) { return null; }
+}
+
 /**
- * rows: [{ id, nick, public, joined_week, live(JSON 문자열) }]
+ * rows: [{ id, joined_week, hold, hold_prev, trade_week }]
  * w주 순위에 드는 사람: w-1주(또는 그 전)에 들어와서, w-1주가 끝날 때 종목을 가진 사람.
  * (w주 결과가 나온 뒤에 들어온 사람은 그 주 순위에 넣지 않습니다. 결과를 보고 지난 거래를 만들어 넣을 수 없게)
+ * 닉네임은 여기 넣지 않습니다. 보여 줄 때 그때그때 읽어서, 숨기기를 바로 반영합니다.
  */
 export function weekRanking(game, rows, w) {
-  const { weekIdx, M } = game;
+  const { M, weeks } = game;
   const out = [];
   for (const r of rows) {
-    const jw = weekIdx.get(r.joined_week);
-    if (jw == null || jw > w - 1) continue;
-    let pf;
-    try { pf = typeof r.live === 'string' ? JSON.parse(r.live) : r.live; } catch (e) { continue; }
-    const ret = weekReturn(game, pf, w);
+    if (!(typeof r.joined_week === 'string' && r.joined_week <= weeks[w - 1])) continue; // 데이터 창보다 오래전에 들어온 사람도 포함
+    const ret = holdReturn(game, holdAt(game, r, w), w);
     if (ret == null) continue;
-    out.push({ id: r.id, nick: r.nick, public: !!r.public, r: ret });
+    out.push({ id: r.id, r: ret });
   }
-  out.sort((a, b) => b.r - a.r);
+  out.sort((a, b) => b.r - a.r || (a.id < b.id ? -1 : 1));
   let rank = 0;
   out.forEach((e, i) => {
     if (i === 0 || Math.abs(e.r - out[i - 1].r) > 1e-12) rank = i + 1;
     e.rank = rank;
   });
-  return { week: game.weeks[w], index: M.indexReturn(w), players: out.length, list: out };
+  return { week: weeks[w], index: M.indexReturn(w), players: out.length, list: out };
 }

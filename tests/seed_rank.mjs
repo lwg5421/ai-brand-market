@@ -37,7 +37,8 @@ nicks.forEach((nick, i) => {
   }
   const id = 'seed-' + String(i + 1).padStart(2, '0');
   const pub = i === 4 ? 0 : 1; // 한 명은 닉네임을 숨김
-  out.push(`INSERT OR REPLACE INTO players (id, nick, public, joined_week, live, rev, practice, practice_at, created_at, updated_at) VALUES (${q(id)}, ${q(nick)}, ${pub}, ${q(weeks[prev])}, ${q(JSON.stringify(pf))}, 0, NULL, 0, ${now}, ${now});`);
+  const hold = JSON.stringify(C.holdOf(pf));
+  out.push(`INSERT OR REPLACE INTO players (id, nick, public, joined_week, live, hold, hold_prev, trade_week, rev, practice, practice_at, created_at, updated_at) VALUES (${q(id)}, ${q(nick)}, ${pub}, ${q(weeks[prev])}, ${q(JSON.stringify(pf))}, ${q(hold)}, NULL, ${q(weeks[prev])}, 0, NULL, 0, ${now}, ${now});`);
   if (i === 2) {
     myToken = randomBytes(32).toString('base64url');
     const h = createHash('sha256').update(myToken).digest('hex');

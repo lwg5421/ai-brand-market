@@ -6,8 +6,11 @@ const BASE = (process.argv[2] || 'http://127.0.0.1:8787').replace(/\/$/, '');
 let problems = 0;
 const check = (cond, msg) => { console.log(`  ${cond ? '통과' : '실패'}  ${msg}`); if (!cond) problems++; };
 
-async function call(method, path, body, token, ua) {
-  const headers = { 'content-type': 'application/json' };
+// 실행마다 다른 접속 주소인 척 합니다(로컬 서버는 이 머리글을 그대로 씀). 여러 번 돌려도 하루 시작 한도에 걸리지 않게.
+const rnd = () => 1 + Math.floor(Math.random() * 250);
+const RUN_IP = `10.${rnd()}.${rnd()}.${rnd()}`;
+async function call(method, path, body, token, ua, ip = RUN_IP) {
+  const headers = { 'content-type': 'application/json', 'cf-connecting-ip': ip };
   if (token) headers.authorization = 'Bearer ' + token;
   if (ua) headers['user-agent'] = ua;
   const res = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -75,6 +78,23 @@ const f = await call('POST', '/api/players', { nick: '조작', live: forged });
 check(f.status === 400 && f.data.code === 'badState', '숫자를 고친 기록으로는 시작할 수 없음');
 const honest = await call('POST', '/api/players', { nick: '옮김', live: meA.data.me.live });
 check(honest.status === 201 && honest.data.me.live.tx.length === 2, '진짜 기록은 그대로 옮겨짐');
+// 사고팔기 규칙을 거치지 않고 만든 기록: 한 종목에 90%
+const w1 = g.LAST - 1;
+const s1 = g.M.listed(w1)[0];
+const pr1 = g.M.price(s1, w1);
+const amt = 9_000_000;
+const heavy = { cash: 10_000_000 - amt - Math.round(amt * g.CFG.feeRate), pos: { [s1.id]: { qty: amt / pr1, cost: amt } }, startWeek: g.weeks[w1],
+  tx: [{ week: g.weeks[w1], id: s1.id, side: 'buy', amount: amt, qty: amt / pr1, price: pr1, fee: Math.round(amt * g.CFG.feeRate), at: 1 }] };
+const hv = await call('POST', '/api/players', { nick: '몰빵', live: heavy });
+check(hv.status === 400 && hv.data.code === 'badState' && hv.data.detail === 'txRule', '한 종목 30% 한도를 넘는 기록은 옮길 수 없음 (사고팔기와 같은 규칙)');
+
+// 응답을 못 받아 다시 보내도 두 번 만들지 않음
+const key = 'k' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + 'xyz';
+const k1 = await call('POST', '/api/players', { nick: '한번만', createKey: key });
+const k2 = await call('POST', '/api/players', { nick: '한번만', createKey: key });
+check(k1.status === 201 && k2.status === 200 && k2.data.again === true && k2.data.token !== k1.data.token, '같은 시작 요청을 다시 보내면 같은 기록에 새 열쇠를 줌');
+const kd = await call('GET', '/api/devices', null, k2.data.token);
+check(kd.data.devices.length === 2, '두 번째 요청은 기록을 새로 만들지 않고 기기만 더함');
 
 // 순위표, 이름 숨기기
 const r = await call('GET', '/api/rank', null, A);
@@ -97,6 +117,16 @@ check((await call('GET', '/api/nope')).status === 404, '없는 API 주소는 404
 check((await call('GET', '/api/trade')).status === 405, '방법이 틀리면 405');
 const big = await fetch(BASE + '/api/players', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nick: 'x', pad: 'x'.repeat(70000) }) });
 check(big.status === 413, '너무 큰 요청은 거절');
+const chunks = new ReadableStream({ start(c) { for (let i = 0; i < 10; i++) c.enqueue(new TextEncoder().encode('x'.repeat(10000))); c.close(); } });
+const big2 = await fetch(BASE + '/api/players', { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': RUN_IP }, body: chunks, duplex: 'half' });
+check(big2.status === 413, '크기를 알리지 않고 나눠 보낸 큰 요청도 끝까지 읽지 않고 거절');
+const form = await fetch(BASE + '/api/players', { method: 'POST', headers: { 'content-type': 'text/plain', 'cf-connecting-ip': RUN_IP }, body: JSON.stringify({ nick: '몰래' }) });
+check(form.status === 415, '다른 사이트가 폼처럼 몰래 보내는 요청(JSON이 아닌 것)은 거절');
+// 한꺼번에 몰려온 요청도 한도(10분에 30번)를 넘지 못함
+const burstIp = `10.${rnd()}.${rnd()}.${rnd()}`;
+const burst = await Promise.all(Array.from({ length: 45 }, () => call('POST', '/api/pair/peek', { code: 'AAAA2222' }, null, null, burstIp)));
+const blocked = burst.filter((x) => x.status === 429).length;
+check(blocked === 15, `동시에 45번 보내면 30번만 받고 15번은 막음 (막음 ${blocked})`);
 const page = await fetch(BASE + '/');
 check(page.status === 200 && (await page.text()).includes('window.SITE'), '첫 화면은 정적 페이지 그대로, 서버 사용 표시 포함');
 

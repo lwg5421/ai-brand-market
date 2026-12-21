@@ -54,7 +54,7 @@ test('옮겨 온 기록 검사: 진짜 거래는 받고, 고친 값은 받지 �
   assert.equal(C.checkPortfolio(g, richer), 'cash');
   const cheap = structuredClone(pf);
   cheap.tx[0].price = Math.round(cheap.tx[0].price / 2);
-  assert.equal(C.checkPortfolio(g, cheap), 'txPrice');
+  assert.equal(C.checkPortfolio(g, cheap), 'txMath');
   const more = structuredClone(pf);
   const id = Object.keys(more.pos)[0];
   more.pos[id].qty *= 2;
@@ -63,6 +63,55 @@ test('옮겨 온 기록 검사: 진짜 거래는 받고, 고친 값은 받지 �
   future.tx[0].week = '2099-01-01';
   assert.equal(C.checkPortfolio(g, future), 'txWeek');
   assert.equal(C.checkPortfolio(g, { cash: 1 }), 'shape');
+  // 서버가 다시 계산한 값을 저장 (기기가 보낸 다른 칸은 버림)
+  const junk = structuredClone(pf);
+  junk.tx[0].note = '<script>';
+  const r = C.replay(g, junk);
+  assert.equal(r.err, undefined);
+  assert.equal(r.live.tx[0].note, undefined);
+  assert.equal(r.tradeWeek, g.weeks[g.LAST - 1]);
+  assert.ok(Math.abs(r.hold.c - pf.cash) < 1e-6);
+});
+
+// 거래 기록을 사고팔기 규칙을 거치지 않고 직접 만들어 봄 (공격자가 올리는 기록)
+function forge(startW, buys) {
+  const pf = { cash: g.CFG.startCash, pos: {}, tx: [], startWeek: g.weeks[startW] };
+  for (const [w, s, amount] of buys) {
+    const price = g.M.price(s, w);
+    const fee = Math.round(amount * g.CFG.feeRate);
+    const qty = amount / price;
+    pf.tx.push({ week: g.weeks[w], id: s.id, side: 'buy', amount, qty, price, fee, at: 1 });
+    pf.cash -= amount + fee;
+    const p = pf.pos[s.id] || { qty: 0, cost: 0 };
+    p.qty += qty; p.cost += amount;
+    pf.pos[s.id] = p;
+  }
+  return pf;
+}
+
+test('옮겨 온 기록 검사: 사고팔기 규칙(한 종목 30%, 상장 종목만)도 똑같이 봄', () => {
+  const w = g.LAST - 1;
+  const s = firstListed(w);
+  assert.equal(C.checkPortfolio(g, forge(w, [[w, s, 2_000_000]])), null);
+  assert.equal(C.checkPortfolio(g, forge(w, [[w, s, 9_000_000]])), 'txRule'); // 한 종목에 90%
+  const unlisted = g.DATA.stocks.find((x) => g.M.price(x, w) && !g.M.isListed(x, w));
+  assert.ok(unlisted, '상장 밖 종목이 데이터에 있어야 시험할 수 있음');
+  assert.equal(C.checkPortfolio(g, forge(w, [[w, unlisted, 1_000_000]])), 'txRule');
+});
+
+test('거래 기록 한도', () => {
+  const pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+  pf.tx = new Array(C.MAX_TX).fill({});
+  const r = C.trade(g, pf, { id: firstListed(g.LAST).id, side: 'buy', amount: 1000 }, TUE);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /처음부터 다시/);
+});
+
+test('잦은 요청 막기: IPv6는 /64로 묶음', () => {
+  assert.equal(C.ipBucket('1.2.3.4'), '1.2.3.4');
+  assert.equal(C.ipBucket('::ffff:1.2.3.4'), '1.2.3.4');
+  assert.equal(C.ipBucket('2001:db8:abcd:12:1:2:3:4'), C.ipBucket('2001:db8:abcd:12::ffff'));
+  assert.notEqual(C.ipBucket('2001:db8:abcd:12::1'), C.ipBucket('2001:db8:abcd:13::1'));
 });
 
 test('닉네임: 보이지 않는 글자를 지우고 12자까지', () => {
@@ -77,27 +126,27 @@ test('주간 순위: 그 주 수익률로만, 결과가 나온 뒤 들어온 사
   const s = firstListed(w - 1);
   const mk = (startW, amount) => {
     let pf = g.E.newPortfolio(g.CFG, g.weeks[startW]);
-    if (amount) {
-      const r = g.E.buy(g.M, pf, s.id, amount, w - 1, 1);
-      r.fill.week = g.weeks[w - 1];
-      delete r.fill.w;
-      pf = r.state;
-    }
-    return JSON.stringify(pf);
+    if (amount) pf = g.E.buy(g.M, pf, s.id, amount, w - 1, 1).state;
+    return JSON.stringify(C.holdOf(pf));
   };
+  const cashOnly = JSON.stringify(C.holdOf(g.E.newPortfolio(g.CFG, g.weeks[w - 1])));
   const rows = [
-    { id: 'a', nick: '큰손', public: 1, joined_week: g.weeks[w - 1], live: mk(w - 1, 3_000_000) },
-    { id: 'b', nick: '작은손', public: 0, joined_week: g.weeks[w - 1], live: mk(w - 1, 1_000_000) },
-    { id: 'c', nick: '현금만', public: 1, joined_week: g.weeks[w - 1], live: mk(w - 1, 0) },
-    { id: 'd', nick: '늦게옴', public: 1, joined_week: g.weeks[w], live: mk(w - 1, 3_000_000) },
+    { id: 'a', joined_week: g.weeks[w - 1], hold: mk(w - 1, 3_000_000), hold_prev: null, trade_week: g.weeks[w - 1] },
+    { id: 'b', joined_week: g.weeks[w - 1], hold: mk(w - 1, 1_000_000), hold_prev: null, trade_week: g.weeks[w - 1] },
+    { id: 'c', joined_week: g.weeks[w - 1], hold: cashOnly, hold_prev: null, trade_week: null },
+    { id: 'd', joined_week: g.weeks[w], hold: mk(w - 1, 3_000_000), hold_prev: null, trade_week: g.weeks[w - 1] },
+    // 이번 주에 다 팔았어도, 지난주 끝에 가진 것(hold_prev)으로 매김
+    { id: 'e', joined_week: '2020-01-05', hold: cashOnly, hold_prev: mk(w - 1, 3_000_000), trade_week: g.weeks[w] },
   ];
   const R = C.weekRanking(g, rows, w);
-  assert.deepEqual(R.list.map((e) => e.id).sort(), ['a', 'b']);
+  assert.deepEqual(R.list.map((e) => e.id).sort(), ['a', 'b', 'e']);
+  assert.equal(R.list.find((e) => e.id === 'e').r, R.list.find((e) => e.id === 'a').r);
+  assert.equal(R.list[0].nick, undefined); // 닉네임은 보여 줄 때 읽음
   const pr = g.M.price(s, w) / g.M.price(s, w - 1) - 1;
   const fee = Math.round(3_000_000 * g.CFG.feeRate);
   const a = R.list.find((e) => e.id === 'a');
   const expect = (10_000_000 - fee + 3_000_000 * pr) / (10_000_000 - fee) - 1;
   assert.ok(Math.abs(a.r - expect) < 1e-9, `${a.r} vs ${expect}`);
-  if (pr > 0) assert.equal(R.list[0].id, 'a');
+  if (pr > 0) assert.ok(['a', 'e'].includes(R.list[0].id));
   assert.equal(R.index, g.M.indexReturn(w));
 });

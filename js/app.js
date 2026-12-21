@@ -80,6 +80,9 @@
     return data;
   }
   const linked = () => !!(S && S.server && S.server.token);
+  // 시작 요청에 붙이는 1회용 값: 응답을 못 받아 다시 보내도 서버가 기록을 두 번 만들지 않습니다.
+  const newKey = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let startKey = null;
   const serverPlay = () => SERVER && linked();
 
   // 서버가 보낸 내 기록을 이 기기 사본에 반영. 연습 기록은 더 새로운 쪽을 씁니다.
@@ -107,23 +110,40 @@
   }
 
   let practiceTimer = null;
+  let practiceBusy = false;
+  let practiceAgain = false;
   function queuePractice() {
     if (!S.practicePending) { S.practicePending = true; save(false); } // 보내기 전에 창을 닫아도 다음에 보냄
     clearTimeout(practiceTimer);
     practiceTimer = setTimeout(pushPractice, 600);
   }
+  // 한 번에 하나만 보냅니다. 보내는 동안 또 바뀌면, 끝난 뒤 새 저장 시각으로 다시 보냅니다
+  // (겹쳐 보내면 뒤의 것이 앞의 것과 부딪혀 방금 한 연습을 잃을 수 있어서).
   async function pushPractice() {
     if (!serverPlay()) return;
+    if (practiceBusy) { practiceAgain = true; return; }
+    practiceBusy = true;
+    try { await pushPracticeOnce(); } finally {
+      practiceBusy = false;
+      if (practiceAgain) { practiceAgain = false; if (S && S.practicePending) pushPractice(); }
+    }
+  }
+  async function pushPracticeOnce() {
     const body = S.practice || null;
     const sent = JSON.stringify(body);
     try {
       const r = await api('practice', 'PUT', { practice: body, baseAt: S.practiceAt || 0 });
       S.practiceAt = r.practiceAt;
       practiceSent = sent;
-      if (JSON.stringify(S.practice || null) === sent) delete S.practicePending;
+      if (JSON.stringify(S.practice || null) === sent) delete S.practicePending; else practiceAgain = true;
       save(false);
     } catch (e) {
-      if (e.status === 409 && e.data.code === 'stale') {
+      if (e.status === 409 && e.data.code === 'race') practiceAgain = true; // 다른 기기와 같은 순간에 저장: 한 번 더
+      else if (e.status === 400 && e.data.code === 'badPractice') {
+        delete S.practicePending;
+        save(false);
+        toast('연습 기록이 지금 시세와 맞지 않아 서버에 저장하지 못했어요.');
+      } else if (e.status === 409 && e.data.code === 'stale') {
         delete S.practicePending;
         S.practice = e.data.practice;
         S.practiceAt = e.data.practiceAt;
@@ -140,6 +160,7 @@
   // 서버가 생기기 전에 이 기기에서만 하던 기록이면 서버로 옮깁니다(서버가 거래를 다시 계산해 확인).
   let lastSync = -Infinity;
   let toldOffline = false;
+  let toldClosed = false;
   let syncing = false;
   async function syncFromServer() {
     if (!SERVER || !S || (S.server && S.server.local) || syncing) return;
@@ -151,8 +172,10 @@
     const before = JSON.stringify([S.nick, S.live, S.practice, S.public]);
     try {
       if (!linked()) {
-        const r = await api('players', 'POST', { nick: S.nick, live: S.live, practice: S.practice });
+        if (!S.createKey) { S.createKey = newKey(); save(false); }
+        const r = await api('players', 'POST', { nick: S.nick, live: S.live, practice: S.practice, createKey: S.createKey });
         S.server = { token: r.token };
+        delete S.createKey;
         applyMe(r.me);
         toast('이 기기의 기록을 서버에 올렸어요. 이제 다른 기기와 연결할 수 있어요.');
       } else {
@@ -162,6 +185,10 @@
       }
     } catch (e) {
       if (e.status === 401 && (e.data.code === 'unlinked' || e.data.code === 'noToken')) { handleUnlinked(e); return; }
+      if (e.data && e.data.code === 'closed') { // 휴장·결과 대기: 장이 열리면 다시 옮김
+        if (!toldClosed) { toldClosed = true; toast(e.message); }
+        return;
+      }
       if (e.data && e.data.code === 'badState') {
         S.server = { local: true };
         save(false);
@@ -1006,6 +1033,7 @@
 
   // 어느 화면이든: PC 왼쪽 메뉴의 내 자산 요약, AI 지수 차트 반응
   function afterCommon() {
+    document.documentElement.dataset.ready = '1'; // 데이터를 받아 한 번 이상 그렸음 (화면 시험이 기다리는 표시)
     const slot = app.querySelector('[data-slot="side-asset"]');
     if (slot) slot.innerHTML = V.sideAsset(S ? liveCtx() : null);
     const svg = app.querySelector('[data-chart="index"]');
@@ -1210,7 +1238,9 @@
       if (btn.disabled) return;
       btn.disabled = true;
       try {
-        const r = await api('players', 'POST', { nick });
+        startKey = startKey || newKey();
+        const r = await api('players', 'POST', { nick, createKey: startKey });
+        startKey = null;
         S = Object.assign(fresh, { server: { token: r.token } }); // 서버에 만든 뒤에만 이 기기에 둠
         applyMe(r.me);
         practiceSent = 'null';
@@ -1312,7 +1342,8 @@
           api('reset', 'POST').then((r) => { applyMe(r.me); done(); }, (e) => toast(e.message));
         } else if (SERVER) {
           // 서버로 옮기지 못했던 기기: 새로 시작하면서 서버에 저장
-          api('players', 'POST', { nick: S.nick }).then((r) => { S.server = { token: r.token }; applyMe(r.me); done(); }, (e) => toast(e.message));
+          startKey = startKey || newKey();
+          api('players', 'POST', { nick: S.nick, createKey: startKey }).then((r) => { startKey = null; S.server = { token: r.token }; applyMe(r.me); done(); }, (e) => toast(e.message));
         } else {
           S.live = E.newPortfolio(CFG, M.weeks[LAST]);
           save();

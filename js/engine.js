@@ -252,7 +252,8 @@
     // 호가 단위: 한국거래소처럼 값이 클수록 단위가 큽니다 (cfg.ticks = [[이 값 미만이면, 단위], ...]).
     // 고정 10원 단위면 2,000원짜리 종목은 반올림만으로 0.5%가 움직이지만, 이 방식은 0.25% 안쪽입니다.
     function roundTick(p) {
-      const t = (cfg.ticks || [[Infinity, cfg.tick || 10]]).find(([below]) => p < below);
+      // below가 null이면 끝없음(Infinity): JSON으로 옮기면 Infinity가 null이 되므로 같은 뜻으로 읽습니다.
+      const t = (cfg.ticks || [[Infinity, cfg.tick || 10]]).find(([below]) => below == null || p < below);
       const unit = t ? t[1] : 1;
       return Math.round(p / unit) * unit;
     }
