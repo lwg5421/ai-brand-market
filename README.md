@@ -14,7 +14,10 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 
 | 경로 | 하는 일 |
 |---|---|
-| `index.html`, `css/app.css`, `js/app.js` | 게임 화면입니다. 서버 없이 파일만으로 돌아갑니다. |
+| `index.html`, `css/app.css`, `js/app.js` | 게임 화면입니다. 서버 없이 파일만으로 돌아갑니다. `index.html`은 개발용 첫 화면입니다. |
+| `js/views.js` | 화면 그리기입니다. 브라우저와 정적 페이지 생성이 같은 코드를 씁니다. |
+| `tools/build_site.mjs` | 배포할 사이트를 `_site/`에 만듭니다. 업종·종목·질문마다 내용이 든 HTML, 제목·설명·공유 그림, `sitemap.xml`, `robots.txt`. |
+| `tools/make_og.py` | 링크 공유 그림을 만듭니다. `--pages`를 붙이면 페이지마다 한 장씩. |
 | `js/config.js` | 게임 규칙 값(시세 공식, 수수료, 한도)입니다. 밸런스는 여기서만 바꿉니다. |
 | `js/engine.js` | 시세·사고팔기·AI 지수 계산입니다. 화면과 시뮬레이터가 같은 코드를 씁니다. |
 | `data/market.js` | 시세 데이터입니다. 아래 스크립트가 만듭니다. |
@@ -47,7 +50,7 @@ API 키는 브라우저에 들어가지 않습니다. GenRank API는 브라우�
 | `GET /categories/{key}/history` | 주간 점수와 순위 → 시세와 차트 |
 | `GET /categories/{key}/matrix` | AI별 언급 수 → 종목 화면 "AI 큰손 의견" |
 | `GET /categories/{key}/questions` | 업종의 질문 목록 |
-| `GET /questions/results` | AI 답변 원문 → 종목 리포트 |
+| `GET /questions/results` | AI 답변 원문 → 종목 리포트, 질문 페이지(AI마다 꼽은 브랜드와 순서) |
 
 API 키는 저장소에 넣지 않습니다. 키는 `C:\dev\genrank.env` 에 `GENRANK_API_KEY=grk_...` 한 줄로 두거나, 환경변수 `GENRANK_API_KEY`로 줍니다.
 
@@ -70,11 +73,30 @@ node tools/simulate.js --calibrate                # 흐름 계수와 4주 합산
 node tools/simulate.js --calibrate-cats           # 새 업종의 민감도만 정함 (지난 시세는 그대로)
 node tools/check_worlds.mjs                       # 여러 예시 세계에서 다시 확인
 
-# 화면 점검 (Edge나 Chrome 필요)
+# 배포할 사이트 만들기 (_site/)
+node tools/build_site.mjs
+python tools/make_og.py --pages                   # 페이지마다 공유 그림
+python -m http.server 8000 -d _site               # http://localhost:8000 에서 확인
+
+# 화면 점검 (Edge나 Chrome 필요, 사이트를 새로 만들고 끝까지 눌러 봄)
 python tests/e2e_check.py
 ```
 
-그다음 `index.html`을 더블클릭하면 됩니다.
+빨리 보기만 하려면 `index.html`을 더블클릭해도 됩니다.
+
+## 페이지 주소
+
+검색엔진이 페이지마다 따로 읽을 수 있게, 내용이 든 HTML을 미리 만들어 둡니다. 사고팔기와 내 자산은 이 기기에만 저장되고, 같은 페이지 위에서 자바스크립트가 내 기록에 맞춰 다시 그립니다.
+
+| 주소 | 내용 |
+| --- | --- |
+| `/` | 첫 화면: 무엇을 하는지, 시작하기, 이번 주 시장 |
+| `/c/{업종}/` | 업종의 종목 시세와 순위, 이 업종에서 AI에게 묻는 질문 |
+| `/c/{업종}/{브랜드}/` | 종목 시세 차트, GenRank 순위, AI별 언급, AI가 한 말 |
+| `/q/{질문}/` | 그 질문에 AI마다 꼽은 브랜드와 순서 |
+| `/#/me`, `/#/practice` | 내 자산, 연습 모드 (이 기기에만 있는 내용이라 검색에 올리지 않음) |
+
+데이터를 보여 주는 페이지마다 GenRank.com의 원래 페이지(업종, 브랜드, 질문)로 가는 링크와 측정 주를 붙입니다. 예시 데이터로 만든 사이트는 지어낸 순위가 검색에 오르지 않도록 `noindex`를 붙이고 GenRank.com 링크를 숨깁니다.
 
 ## 만든 방법
 

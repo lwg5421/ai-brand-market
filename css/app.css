@@ -353,6 +353,27 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .ask { margin: 0; padding: 14px 16px; border-radius: var(--r-md); background: var(--ai-bg); font-weight: 600; }
 .ask small { display: block; color: var(--ai); font-size: var(--fs-xs); font-weight: 700; margin-bottom: 2px; }
 
+/* 질문 페이지: AI마다 꼽은 순서 */
+.answer { padding: 14px 0; border-top: 1px solid var(--line); }
+.answer:first-of-type { border-top: 0; padding-top: 0; }
+.answer-who { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 700; }
+.answer-list { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: var(--fs-md); }
+.answer-list li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.answer-list a, .plain a { text-decoration: none; font-weight: 600; }
+.answer-list a:hover, .plain a:hover { text-decoration: underline; }
+.q-text { white-space: normal; line-height: 1.4; }
+
+/* 점 없는 목록 (함께 꼽은 브랜드, 만든 사람의 규칙) */
+.plain { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: var(--fs-md); line-height: 1.55; }
+.maker .plain li { color: var(--ink-2); }
+.maker .plain strong { color: var(--ink); }
+
+/* GenRank.com 원래 페이지로 나가는 링크 */
+.out { color: var(--ai); font-weight: 600; text-underline-offset: 3px; display: inline-block; padding: 6px 0; }
+.out::after { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-left: 4px; vertical-align: -0.05em;
+  background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 2h6v6M10 2L3 9' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4 2h6v6M10 2L3 9' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat; }
+
 .hold { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; }
 .hold dt { color: var(--ink-3); font-size: var(--fs-sm); }
 .hold dd { margin: 0 0 6px; font-weight: 700; }

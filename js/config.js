@@ -42,6 +42,17 @@
     themeCount: 4,         // 매주 여는 테마 업종 수
     closedWeekday: 0,      // 휴장 요일 (한국 시간, 0 = 일요일)
     practiceWeeks: 8,      // 연습 모드 길이 (주)
+
+    // 사이트 (views.js, tools/build_site.mjs)
+    siteUrl: 'https://lwg5421.github.io/ai-brand-market/', // 배포 주소. 검색엔진용 대표 주소(canonical), 공유 미리보기, sitemap.xml에 씁니다
+    repoUrl: 'https://github.com/lwg5421/ai-brand-market',
+    // GenRank.com 원래 페이지 주소 형식 ({key} 업종 키, {slug} 브랜드·질문 slug).
+    // ⚠ API 문서에 페이지 주소가 없어서 robots.txt의 /ko-kr/e/ 를 보고 정했습니다. 배포 전에 실제로 열어 확인합니다.
+    genrankLinks: {
+      cat: 'https://www.genrank.com/ko-kr/c/{key}',
+      brand: 'https://www.genrank.com/ko-kr/e/{slug}',
+      question: 'https://www.genrank.com/ko-kr/q/{slug}',
+    },
   };
 
   if (typeof module === 'object' && module.exports) module.exports = BALANCE;

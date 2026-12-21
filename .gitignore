@@ -13,3 +13,6 @@ tools/cache/
 
 # 점검 스크린샷
 tests/shots/
+
+# 정적 사이트 결과물 (node tools/build_site.mjs)
+_site/

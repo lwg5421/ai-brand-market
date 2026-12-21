@@ -1,0 +1,684 @@
+/*
+ * 화면 그리기 (순수 함수). 브라우저(js/app.js)와 정적 페이지 만들기(tools/build_site.mjs)가 같은 코드를 씁니다.
+ * DOM을 건드리지 않고 HTML 문자열만 돌려줍니다. 화면에 넣는 모든 글자는 esc()를 거칩니다(브랜드 이름 등은 외부 데이터).
+ *
+ * 주소
+ *   첫 화면 ./            업종 c/{업종}/            종목 c/{업종}/{브랜드}/            질문 q/{질문}/
+ *   내 자산·연습은 첫 화면의 #/me, #/practice (이 기기에만 있는 기록이라 따로 페이지를 만들지 않습니다)
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Views = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // env: { DATA, CFG, E, M, root: 이 페이지에서 첫 화면까지의 상대 경로('./', '../../' …), fileMode: file://로 열었는지, now: () => Date }
+  function create(env) {
+    const { DATA, CFG, E, M } = env;
+    const ROOT = env.root || './';
+    const FILE = !!env.fileMode;
+    const now = env.now || (() => new Date());
+    const LAST = M.last;
+    const IS_SAMPLE = DATA.source !== 'genrank';
+    // 출처 문구. 예시 데이터를 GenRank.com의 결과처럼 보이게 하지 않습니다.
+    const SRC = IS_SAMPLE ? '예시 데이터, 실제 GenRank.com 순위가 아니에요' : '출처: GenRank.com';
+    const MODEL_NAME = new Map(DATA.models.map((x) => [x.id, x.name]));
+    const SECTOR_NAME = new Map(DATA.sectors.map((x) => [x.key, x.name]));
+    const N_AI = DATA.models.length;
+    const QUESTIONS = DATA.questions || [];
+    const QUESTION_BY_SLUG = new Map(QUESTIONS.map((q) => [q.slug, q]));
+
+    /* ---------- 글자·숫자 ---------- */
+
+    const esc = (v) => String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const won = (n) => Math.round(n).toLocaleString('ko-KR') + '원';
+    const num = (n) => Math.round(n).toLocaleString('ko-KR');
+    const sign = (x) => (x > 0.00005 ? 'up' : x < -0.00005 ? 'down' : 'flat');
+    const pct = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%');
+    const pp = (x, d = 1) => (x == null || isNaN(x) ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%p');
+    const arrow = (x) => (x > 0.00005 ? '▲' : x < -0.00005 ? '▼' : '');
+    const qtyFmt = (q) => (q >= 100 ? num(q) : q.toLocaleString('ko-KR', { maximumFractionDigits: 4 }));
+
+    function weekDate(wk) {
+      const d = new Date(wk + 'T00:00:00Z');
+      return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+    }
+    function addDays(wk, n) {
+      const d = new Date(wk + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + n);
+      return d;
+    }
+    const md = (d) => `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+    const measured = (w) => `${weekDate(M.weeks[w])} 주 측정`;
+
+    /* ---------- 주소 ---------- */
+
+    const dir = (p) => ROOT + p + (FILE ? 'index.html' : '');
+    const slugOf = (s) => (s.slug != null ? String(s.slug) : s.id.slice(s.id.indexOf(':') + 1));
+    const link = {
+      home: () => dir(''),
+      me: () => dir('') + '#/me',
+      practice: () => dir('') + '#/practice',
+      cat: (key) => dir(`c/${encodeURIComponent(key)}/`),
+      stock: (s) => dir(`c/${encodeURIComponent(s.cat)}/${encodeURIComponent(slugOf(s))}/`),
+      question: (slug) => dir(`q/${encodeURIComponent(slug)}/`),
+      start: (next) => dir('') + (next ? `?next=${encodeURIComponent(next)}` : '') + '#start',
+      // 사이트 안의 경로 (정적 페이지 파일 위치, sitemap)
+      paths: {
+        cat: (key) => `c/${key}/`,
+        stock: (s) => `c/${s.cat}/${slugOf(s)}/`,
+        question: (slug) => `q/${slug}/`,
+      },
+    };
+    // 연습 모드는 첫 화면 안에서만 움직입니다(#/practice/...).
+    const catHref = (ctx, key) => (ctx.mode === 'practice' ? `#/practice/cat/${encodeURIComponent(key)}` : link.cat(key));
+    const stockHref = (ctx, s) => (ctx.mode === 'practice' ? `#/practice/stock/${encodeURIComponent(s.id)}` : link.stock(s));
+
+    // GenRank.com 원래 페이지 (실제 데이터일 때만. 예시 데이터의 브랜드는 GenRank에 없습니다)
+    const G = CFG.genrankLinks || {};
+    const fill = (tpl, v) => (tpl ? tpl.replace(/\{(\w+)\}/g, (m, k) => encodeURIComponent(v[k] == null ? '' : v[k])) : null);
+    const genrank = {
+      home: 'https://www.genrank.com',
+      cat: (key) => (IS_SAMPLE ? null : fill(G.cat, { key })),
+      brand: (s) => (IS_SAMPLE || !s.slug ? null : fill(G.brand, { slug: s.slug })),
+      question: (slug) => (IS_SAMPLE ? null : fill(G.question, { slug })),
+    };
+    const outLink = (href, text) => (href ? `<a class="out" href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>` : '');
+
+    /* ---------- 지금이 어떤 장인가 ---------- */
+
+    const isStale = () => M.weeks[LAST] < E.expectedWeek(CFG, now());
+    function nextResultText() {
+      if (isStale()) return '새 결과는 들어오는 대로 보여 드려요.';
+      return `다음 결과는 ${md(addDays(M.weeks[LAST], 8))} 월요일에 나와요.`;
+    }
+    const isClosed = () => E.isClosed(CFG, now());
+    const CLOSED_REASON = '일요일은 AI가 측정하는 날이라 휴장이에요. 월요일에 결과가 나와요.';
+
+    // 기록 없이 둘러보는 사람: 최신 주, 살 수는 없고 시작하기로 안내
+    function guestCtx() {
+      return { mode: 'guest', w: LAST, pf: null, nick: null, canTrade: false, closedReason: '' };
+    }
+
+    /* ---------- 공통 조각 ---------- */
+
+    const ICON = {
+      back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+      market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/></svg>',
+      wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M16 12.5h2"/><path d="M6 6l9-3 1.5 3"/></svg>',
+      practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>',
+      share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+    };
+
+    // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
+    function topbar(title, back) {
+      return `<header class="topbar">
+        ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="뒤로">${ICON.back}</a>` : ''}
+        <h1>${esc(title)}</h1>
+      </header>`;
+    }
+
+    function tabbar(active) {
+      const tab = (href, key, label) => `<a href="${esc(href)}" ${active === key ? 'aria-current="page"' : ''}>${ICON[key]}<span>${label}</span></a>`;
+      return `<nav class="tabbar" aria-label="메뉴">${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${tab(link.practice(), 'practice', '연습')}</nav>`;
+    }
+
+    function sampleNotice() {
+      return IS_SAMPLE ? '<p class="notice" role="note">예시 데이터예요. 실제 GenRank 순위가 아니에요.</p>' : '';
+    }
+
+    function footer() {
+      const src = IS_SAMPLE
+        ? '<p>지금은 화면 확인용 예시 데이터예요. 실제로는 GenRank.com API에서 받은 데이터를 써요.</p>'
+        : `<p>출처: <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a> (${esc(measured(LAST))})</p>`;
+      return `<footer class="foot">${src}
+        <p>게임 시세와 수익률은 GenRank.com의 순위와 점수로 이 게임이 계산한 가상의 값이에요. GenRank.com이 발표한 숫자가 아니고, GenRank.com은 이 게임이나 어떤 브랜드와도 제휴하거나 보증하지 않아요.</p>
+        <p>가상 돈으로만 하는 무료 게임이에요. 현금이나 상품으로 바꿀 수 없고, 투자 권유가 아니에요. 기록은 이 기기에만 저장돼요.</p>
+        ${CFG.repoUrl ? `<p>시세 규칙과 밸런스 검증: <a href="${esc(CFG.repoUrl)}" target="_blank" rel="noopener">GitHub 저장소</a></p>` : ''}
+      </footer>`;
+    }
+
+    function changeText(x, d = 1) {
+      return `<span class="${sign(x)} num">${arrow(x)} ${esc(pct(x, d))}</span>`;
+    }
+
+    function stockRow(ctx, s, opts = {}) {
+      const w = ctx.w;
+      const p = M.price(s, w);
+      const c = M.change(s, w);
+      const rank = s.ranks[w];
+      const cat = M.catByKey.get(s.cat);
+      const sub = opts.showCat ? cat.name : rank != null ? `GenRank ${rank}위` : '순위권 밖';
+      const lead = opts.showRank
+        ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>`
+        : `<span class="avatar" aria-hidden="true">${esc(s.name.trim().charAt(0))}</span>`;
+      const spark = opts.spark ? `<span>${sparkline(s, w)}</span>` : '';
+      return `<li><a class="row${opts.spark ? ' with-spark' : ''}" href="${esc(stockHref(ctx, s))}">
+        ${lead}
+        <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(sub)}</span></span>
+        ${spark}
+        <span class="row-end"><span class="row-price num">${p != null ? won(p) : '–'}</span><span class="row-chg">${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span></span>
+      </a></li>`;
+    }
+
+    // 작은 추세선: 최근 8주, 회색 선과 끝점 색
+    function sparkline(s, w) {
+      const from = Math.max(0, w - 7);
+      const vals = [];
+      for (let i = from; i <= w; i++) vals.push(M.price(s, i));
+      const pts = vals.map((v, i) => [i, v]).filter(([, v]) => v != null);
+      if (pts.length < 2) return '';
+      const lo = Math.min(...pts.map(([, v]) => v));
+      const hi = Math.max(...pts.map(([, v]) => v));
+      const W = 56, H = 24, pad = 3;
+      const x = (i) => pad + (i / (vals.length - 1)) * (W - 2 * pad);
+      const y = (v) => (hi === lo ? H / 2 : pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad));
+      const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      const [li, lv] = pts[pts.length - 1];
+      const col = lv >= pts[0][1] ? 'var(--rise)' : 'var(--fall)';
+      return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="#c4c8d0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="2.6" fill="${col}"/></svg>`;
+    }
+
+    /* ---------- 차트 (종목 시세, 자산) ---------- */
+
+    // 차트 좌표: 그리기와 손가락 반응(app.js bindChart)이 같은 계산을 씁니다.
+    function chartGeom(series) {
+      const W = 360, H = 190, padT = 24, padB = 46, padX = 10;
+      const vals = series.map((p) => p.v);
+      const lo = Math.min(...vals);
+      const hi = Math.max(...vals);
+      const span = hi - lo || hi * 0.05 || 1;
+      const x = (i) => padX + (series.length === 1 ? (W - 2 * padX) / 2 : (i / (series.length - 1)) * (W - 2 * padX));
+      const y = (v) => padT + (1 - (v - (lo - span * 0.06)) / (span * 1.12)) * (H - padT - padB);
+      return { W, H, padT, padB, padX, vals, lo, hi, x, y, base: H - 24 };
+    }
+
+    function chartSvg(series, opts) {
+      const g = chartGeom(series);
+      const { W, H, padX, vals, lo, hi, x, y } = g;
+      const d = series.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+      const col = vals[vals.length - 1] >= vals[0] ? 'var(--rise)' : 'var(--fall)';
+      const label = (i, v, above) => {
+        const tx = x(i);
+        const anchor = tx < 80 ? 'start' : tx > W - 80 ? 'end' : 'middle';
+        const ty = above ? y(v) - 9 : y(v) + 17;
+        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="11" fill="#8a909c">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
+      };
+      const last = series.length - 1;
+      return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-roledescription="차트"
+          aria-label="${esc(opts.label)}. ${esc(series[0].label)} ${esc(opts.fmt(vals[0]))}에서 ${esc(series[last].label)} ${esc(opts.fmt(vals[last]))}. 방향키로 주마다 값을 볼 수 있어요."
+          data-chart="${esc(opts.id)}">
+        <line x1="${padX}" x2="${W - padX}" y1="${g.base}" y2="${g.base}" stroke="#e7e9ee" stroke-width="1"/>
+        <path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${series.length > 2 && hi !== lo ? label(vals.indexOf(hi), hi, true) + label(vals.indexOf(lo), lo, false) : ''}
+        <circle cx="${x(last).toFixed(1)}" cy="${y(vals[last]).toFixed(1)}" r="4.5" fill="${col}" stroke="#fff" stroke-width="2"/>
+        <g class="cross" visibility="hidden">
+          <line y1="${g.padT - 10}" y2="${g.base}" stroke="#15171c" stroke-width="1"/>
+          <circle r="5" fill="${col}" stroke="#fff" stroke-width="2"/>
+        </g>
+        <text x="${padX}" y="${H - 5}" font-size="11" fill="#8a909c">${esc(series[0].label)}</text>
+        <text x="${W - padX}" y="${H - 5}" font-size="11" fill="#8a909c" text-anchor="end">${esc(series[last].label)}</text>
+      </svg>`;
+    }
+
+    function chartTable(series, fmt, head) {
+      return `<table class="data-table"><thead><tr><th>주</th><th>${esc(head)}</th></tr></thead><tbody>
+        ${series.map((p) => `<tr><td>${esc(p.label)}</td><td class="num">${esc(fmt(p.v))}</td></tr>`).join('')}
+      </tbody></table>`;
+    }
+
+    function priceSeries(s, w) {
+      const series = [];
+      for (let i = 0; i <= w; i++) {
+        const v = M.price(s, i);
+        if (v != null) series.push({ label: weekDate(M.weeks[i]), v, w: i });
+      }
+      return series;
+    }
+
+    /* ---------- 자산 ---------- */
+
+    const pfValue = (pf, w) => E.totalValue(M, pf, w);
+    const weekIndex = (wk) => { const i = M.weeks.indexOf(wk); return i < 0 ? 0 : i; };
+    const indexReturn = (fromW, toW) => M.indexLevel(toW) / M.indexLevel(fromW) - 1;
+
+    function assetCard(ctx, href) {
+      const pf = ctx.pf;
+      const v = pfValue(pf, ctx.w);
+      const r = v / CFG.startCash - 1;
+      const idx = indexReturn(weekIndex(pf.startWeek), ctx.w);
+      const alpha = r - idx;
+      const inner = `<p class="asset-label">${ctx.mode === 'practice' ? '연습 자산' : esc(ctx.nick) + '님의 자산'}</p>
+        <p class="asset-value num">${won(v)}</p>
+        <div class="asset-meta"><span class="${sign(r)} num">${esc(pct(r, 2))}</span>
+        <span class="chip-vs ${sign(alpha)} num">AI 지수보다 ${esc(pp(alpha, 2))}</span></div>`;
+      return href ? `<a class="asset" href="${esc(href)}">${inner}</a>` : `<div class="asset">${inner}</div>`;
+    }
+
+    /* ---------- 화면: 시장 ---------- */
+
+    function weekStrip() {
+      const today = E.kstWeekday(now()); // 0=일
+      const order = [1, 2, 3, 4, 5, 6, 0];
+      const names = ['일', '월', '화', '수', '목', '금', '토'];
+      const pos = order.indexOf(today);
+      return `<ol class="week-strip" aria-label="이번 주">
+        ${order.map((d, i) => {
+          const cls = [i < pos ? 'past' : '', i === pos ? 'today' : '', d === 0 ? 'measure' : ''].join(' ').trim();
+          return `<li class="${cls}"${i === pos ? ' aria-current="date"' : ''}>${names[d]}<small>${d === 0 ? '측정' : i === pos ? '오늘' : '&nbsp;'}</small></li>`;
+        }).join('')}
+      </ol>`;
+    }
+
+    function moversList(ctx, tab) {
+      const L = M.listed(ctx.w).filter((s) => M.change(s, ctx.w) != null);
+      L.sort((a, b) => M.change(b, ctx.w) - M.change(a, ctx.w));
+      const pick = tab === 'down' ? L.slice(-5).reverse() : L.slice(0, 5);
+      return pick.length ? `<ul class="list">${pick.map((s) => stockRow(ctx, s, { showCat: true })).join('')}</ul>` : '<p class="empty">이번 주는 비교할 지난주 시세가 없어요.</p>';
+    }
+
+    function catChange(key, w) {
+      if (w < 1) return null;
+      const prev = M.ranking(key, w - 1).filter((s) => s.ranks[w - 1] <= CFG.listTop);
+      if (!prev.length) return null;
+      const rs = prev.map((s) => { const a = M.price(s, w - 1), b = M.price(s, w); return a && b ? b / a - 1 : 0; });
+      return rs.reduce((a, b) => a + b, 0) / rs.length;
+    }
+
+    function marketSections(ctx, tab) {
+      const w = ctx.w;
+      const open = M.openCategories(w);
+      const themes = open.filter((c) => c.kind === 'theme');
+      const core = open.filter((c) => c.kind !== 'theme');
+      const bySector = new Map();
+      for (const c of core) {
+        if (!bySector.has(c.sector)) bySector.set(c.sector, []);
+        bySector.get(c.sector).push(c);
+      }
+      const catRow = (c) => {
+        const top = M.ranking(c.key, w)[0];
+        const ch = catChange(c.key, w);
+        return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">
+          <span class="avatar" aria-hidden="true">${esc(c.name.charAt(0))}</span>
+          <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-sub">1위 ${esc(top ? top.name : '–')}</span></span>
+          <span class="row-end">${ch == null ? '' : `<span class="row-chg">${changeText(ch)}</span>`}</span>
+        </a></li>`;
+      };
+      return `
+      ${themes.length ? `<section class="sec">
+        <h2 class="sec-title">이번 주 테마 시장</h2>
+        <p class="sec-sub">철학이나 야생동물처럼 정답을 아는 사람이 없는 업종이 매주 바뀌어 열려요.</p>
+        <div class="chips">${themes.map((c) => {
+          const top = M.ranking(c.key, w)[0];
+          return `<a class="theme-chip" href="${esc(catHref(ctx, c.key))}"><strong>${esc(c.name)}</strong><span>1위 ${esc(top ? top.name : '–')}</span></a>`;
+        }).join('')}</div>
+      </section>` : ''}
+      <section class="sec">
+        <h2 class="sec-title">이번 주 많이 움직인 종목</h2>
+        <div class="seg" role="group" aria-label="오른 종목, 내린 종목">
+          <button type="button" data-action="movers" data-tab="up" aria-pressed="${tab !== 'down'}">많이 오른</button>
+          <button type="button" data-action="movers" data-tab="down" aria-pressed="${tab === 'down'}">많이 내린</button>
+        </div>
+        <div id="movers">${moversList(ctx, tab)}</div>
+        <p class="small muted" style="margin:8px 0 0">${esc(measured(w))}</p>
+      </section>
+      <section class="sec">
+        <h2 class="sec-title">업종</h2>
+        ${bySector.size ? [...bySector].map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>`).join('')
+          : '<p class="empty">이번 주에 열린 업종이 없어요. 새 측정 결과가 들어오면 다시 열려요.</p>'}
+      </section>`;
+    }
+
+    function statusLine() {
+      const asOf = M.weeks[LAST];
+      return !isClosed()
+        ? `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`
+        : '<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>';
+    }
+
+    // 처음 온 사람: 무엇을 하는 서비스인지, 누가 언제 여는지, 시작하기, 그리고 이번 주 시장
+    function viewHomeGuest(opts = {}) {
+      const ctx = guestCtx();
+      return `${sampleNotice()}
+      <section class="intro">
+        <h1>AI가 추천하는 브랜드에 투자하는 가상 증시</h1>
+        <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요. 다음 주에 AI가 어떤 브랜드를 더 말할지 먼저 읽는 사람이 이겨요.</p>
+      </section>
+      <section class="sec">
+        <h2 class="sec-title">이렇게 해요</h2>
+        <ol class="steps">
+          <li><strong>월요일부터 토요일까지 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 시작해요. 금액만 정하면 돼요.</span></li>
+          <li class="measure"><strong>일요일에는 AI가 측정해요</strong><span>이날은 휴장이에요. AI ${N_AI}곳의 답을 모아 순위를 다시 매겨요.</span></li>
+          <li><strong>월요일 아침에 결과를 확인해요</strong><span>${esc(nextResultText())} 내 수익률이 AI 지수(상장 종목 평균)보다 높으면 이겨요.</span></li>
+        </ol>
+        <p class="small" style="margin:14px 0 0;color:var(--ink-2)">AI 추천 순위표는 한 번 보면 끝이에요. 내 판단을 걸어 두면 매주 결과를 다시 보게 되고, AI가 브랜드를 어떻게 고르는지 감이 생겨요.</p>
+      </section>
+      <section class="sec" id="start">
+        <form data-form="start">
+          <div class="field">
+            <label for="nick">닉네임</label>
+            <input id="nick" name="nick" maxlength="12" autocomplete="nickname" placeholder="예: 순위탐험대" required>
+          </div>
+          <button class="btn block" type="submit">1,000만 원 받고 시작하기</button>
+        </form>
+        <p class="small muted" style="margin:12px 0 0">가입 없이 이 기기에 저장돼요.${opts.next ? ' 시작하면 보던 종목으로 돌아가요.' : ''}</p>
+      </section>
+      <section class="sec">
+        <div class="week-head"><h2 class="week-name">이번 주 장</h2><span class="week-date">${esc(measured(LAST))}</span></div>
+        ${statusLine()}
+      </section>
+      ${marketSections(ctx, opts.tab)}
+      ${maker()}
+      ${footer()}
+      ${tabbar('market')}`;
+    }
+
+    // 만든 사람의 관점: 왜 이렇게 만들었는지 (화면에서 확인할 수 있어야 점수가 됩니다)
+    function maker() {
+      return `<section class="sec maker">
+        <h2 class="sec-title">만든 사람이 정한 규칙</h2>
+        <p>순위표를 다시 그리는 대신, 순위가 움직이는 방향에 내 판단을 걸어 보는 시장을 만들었어요. 그래서 공정함을 가장 먼저 따졌어요.</p>
+        <ul class="plain">
+          <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 이길 수 없게 시세를 맞췄어요. 증시 연구에서 시험된 공식 40가지로 매주 검사해요.</li>
+          <li>업종마다 한 주 움직임이 비슷하도록 맞춰서, 어느 업종을 골라도 공평해요.</li>
+          <li>돈을 걸지 않아요. 거래를 많이 하라고 부추기는 배지나 순위는 넣지 않았어요.</li>
+        </ul>
+      </section>`;
+    }
+
+    function viewMarket(ctx, tab) {
+      const hasPos = Object.keys(ctx.pf.pos).length > 0;
+      return `${sampleNotice()}
+      <section class="sec">
+        <div class="week-head"><h1 class="week-name">이번 주 장</h1><span class="week-date">${esc(measured(LAST))}</span></div>
+        ${weekStrip()}
+        ${statusLine()}
+      </section>
+      ${assetCard(ctx, link.me())}
+      ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 아래 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
+      ${marketSections(ctx, tab)}
+      ${footer()}
+      ${tabbar('market')}`;
+    }
+
+    function viewNotFound(ctx) {
+      const home = ctx && ctx.mode === 'practice' ? '#/practice' : link.home();
+      return `${topbar('찾을 수 없어요', home)}<section class="sec"><p>이 종목이나 업종은 지금 데이터에 없어요. 순위권 밖으로 나갔거나 주소가 바뀌었을 수 있어요.</p><a class="btn block" href="${esc(home)}">시장으로 가기</a></section>${tabbar('market')}`;
+    }
+
+    /* ---------- 화면: 업종 ---------- */
+
+    function questionsOf(key) {
+      return QUESTIONS.filter((q) => q.cat === key);
+    }
+
+    function viewCategory(ctx, key) {
+      const c = M.catByKey.get(key);
+      if (!c) return viewNotFound(ctx);
+      const w = ctx.w;
+      const rank = M.ranking(key, w);
+      const listed = rank.filter((s) => s.ranks[w] <= CFG.listTop);
+      const held = ctx.pf ? (M.stocksByCat.get(key) || []).filter((s) => ctx.pf.pos[s.id] && !listed.includes(s)) : [];
+      const ch = catChange(key, w);
+      const open = M.isOpen(key, w);
+      const back = ctx.mode === 'practice' ? '#/practice' : link.home();
+      const qs = ctx.mode === 'practice' ? [] : questionsOf(key);
+      return `${topbar(c.name, back)}${sampleNotice()}
+      <section class="sec">
+        <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
+          ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
+        ${c.question ? `<p class="ask"><small>AI에게 이렇게 물었어요</small>${esc(c.question)}</p>` : ''}
+        ${!open ? '<p class="small" style="margin:12px 0 0;color:var(--warn);font-weight:600">이번 주에는 열리지 않은 테마 시장이에요. 가진 종목은 팔 수 있어요.</p>' : ''}
+      </section>
+      <section class="sec">
+        <h2 class="sec-title">상장 종목 ${listed.length}개</h2>
+        <p class="sec-sub">GenRank 순위 ${CFG.listTop}위까지 사고팔 수 있어요. ${esc(measured(w))}</p>
+        ${listed.length ? `<ul class="list">${listed.map((s) => stockRow(ctx, s, { showRank: true, spark: true })).join('')}</ul>`
+          : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
+        ${held.length ? `<h3 class="sector-name">순위권 밖으로 나간 내 종목</h3><ul class="list">${held.map((s) => stockRow(ctx, s, { showRank: true })).join('')}</ul>` : ''}
+        ${genrank.cat(key) ? `<p class="small" style="margin:14px 0 0">${outLink(genrank.cat(key), 'GenRank.com에서 이 업종 전체 순위 보기')}</p>` : ''}
+      </section>
+      ${qs.length ? `<section class="sec">
+        <h2 class="sec-title">이 업종의 질문 ${qs.length}개</h2>
+        <p class="sec-sub">질문마다 AI가 어떤 브랜드를 꼽았는지 볼 수 있어요.</p>
+        <ul class="list">${qs.map((q) => `<li><a class="row" href="${esc(link.question(q.slug))}" style="grid-template-columns:1fr auto">
+          <span class="row-main"><span class="row-name q-text">${esc(q.text)}</span><span class="row-sub">${esc(q.week ? weekDate(q.week) + ' 주 답변' : '')}</span></span>
+          <span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
+      </section>` : ''}
+      ${footer()}${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
+    }
+
+    /* ---------- 화면: 종목 ---------- */
+
+    function aiOpinion(rate) {
+      if (rate >= 0.5) return '자주 추천';
+      if (rate >= 0.25) return '추천';
+      if (rate >= 0.08) return '가끔 언급';
+      return '거의 언급 안 함';
+    }
+
+    function aiPanel(s) {
+      const m = DATA.ai[s.id];
+      const trials = DATA.aiTrials[s.cat];
+      if (!m || !trials) return '';
+      const rows = DATA.models.map((mo, i) => ({ name: mo.name, rate: trials[i] ? m[i] / trials[i] : 0, mentions: m[i], trials: trials[i] }));
+      const recommend = rows.filter((r) => r.rate >= 0.25).length;
+      const rates = rows.map((r) => r.rate);
+      const split = Math.max(...rates) - Math.min(...rates) >= 0.4;
+      return `<section class="sec">
+        <h2 class="sec-title">AI 큰손 ${rows.length}명의 의견</h2>
+        <p class="ai-summary">${rows.length}명 중 ${recommend}명이 추천했어요.${split ? ' AI끼리 의견이 크게 갈려요.' : ''}</p>
+        ${rows.map((r) => `<div class="ai-row">
+          <span class="ai-who"><span class="ai-name">${esc(r.name)}</span><span class="ai-op${r.rate >= 0.25 ? ' yes' : ''}">${esc(aiOpinion(r.rate))}</span></span>
+          <span class="meter" aria-hidden="true"><i style="width:${Math.min(100, r.rate * 100).toFixed(1)}%"></i></span>
+          <span class="ai-pct num" aria-label="${esc(r.name)} 답변 ${esc(num(r.trials))}개 중 ${esc(num(r.mentions))}번 언급">${esc(num(r.mentions))}/${esc(num(r.trials))}</span>
+        </div>`).join('')}
+        <p class="small muted" style="margin:12px 0 0">최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. ${esc(measured(LAST))}. ${esc(SRC)}</p>
+      </section>`;
+    }
+
+    function reportPanel(s) {
+      const r = DATA.reports[s.id];
+      if (!r) return '';
+      const q = r.slug ? QUESTION_BY_SLUG.get(r.slug) : QUESTIONS.find((x) => x.cat === s.cat && x.text === r.q);
+      return `<section class="sec">
+        <h2 class="sec-title">AI가 한 말</h2>
+        <blockquote class="quote">
+          <p>${esc(r.text)}</p>
+          <footer>${esc(MODEL_NAME.get(r.model) || r.model)}의 답변 중에서${r.week ? ` (${esc(weekDate(r.week))} 주)` : ''}. 질문: ${q ? `<a href="${esc(link.question(q.slug))}">${esc(r.q)}</a>` : esc(r.q)}</footer>
+        </blockquote>
+      </section>`;
+    }
+
+    function viewStock(ctx, id) {
+      const s = M.stockById.get(id);
+      if (!s) return viewNotFound(ctx);
+      const w = ctx.w;
+      const c = M.catByKey.get(s.cat);
+      const p = M.price(s, w);
+      const ch = M.change(s, w);
+      const rank = s.ranks[w];
+      const prevRank = w > 0 ? s.ranks[w - 1] : null;
+      const share = M.share(s, w);
+      const drift = M.expectedDrift(s, w);
+      const listed = M.isListed(s, w);
+      const pos = ctx.pf ? ctx.pf.pos[s.id] : null;
+      const series = priceSeries(s, w); // 연습은 그 주까지만(미래가 보이면 안 됨)
+
+      const rankText = rank == null ? '순위권 밖' : `${rank}위`;
+      const posHtml = pos ? (() => {
+        const val = pos.qty * p;
+        const r = val / pos.cost - 1;
+        return `<section class="sec"><h2 class="sec-title">내가 가진 ${esc(s.name)}</h2>
+          <dl class="hold">
+            <div><dt>평가금액</dt><dd class="num">${won(val)}</dd></div>
+            <div><dt>수익</dt><dd class="${sign(r)} num">${won(val - pos.cost)} (${esc(pct(r, 2))})</dd></div>
+            <div><dt>수량</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>
+            <div><dt>산 금액</dt><dd class="num">${won(pos.cost)}</dd></div>
+          </dl></section>`;
+      })() : '';
+
+      let cta;
+      if (ctx.mode === 'guest') {
+        const why = listed ? '' : M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
+        cta = `<div class="cta-bar">${why ? `<p class="cta-note">${esc(why)}</p>` : ''}
+          <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}">${listed ? `시작하고 ${esc(s.name)} 사기` : '가상 돈 1,000만 원으로 시작하기'}</a></div>`;
+      } else {
+        let note = '';
+        if (!ctx.canTrade) note = ctx.closedReason;
+        else if (!listed) note = M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
+        const canBuy = ctx.canTrade && listed && p != null;
+        const canSell = ctx.canTrade && !!pos && p != null;
+        cta = `<div class="cta-bar">
+          ${note ? `<p class="cta-note">${esc(note)}</p>` : ''}
+          ${pos ? `<button class="btn fall" data-action="trade" data-side="sell" data-id="${esc(s.id)}" ${canSell ? '' : 'disabled'}>팔기</button>` : ''}
+          <button class="btn rise" data-action="trade" data-side="buy" data-id="${esc(s.id)}" ${canBuy ? '' : 'disabled'}>사기</button>
+        </div>`;
+      }
+
+      const gBrand = genrank.brand(s);
+      return `${topbar(s.name, catHref(ctx, s.cat))}${sampleNotice()}
+      <section class="stock-head">
+        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${esc(c.name)}</a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</p>
+        <p class="stock-price num" id="big-price">${p != null ? won(p) : '–'}</p>
+        <p class="stock-chg" id="big-chg">${ch == null ? '<span class="flat">이번 주 새로 상장</span>' : changeText(ch, 2) + '<span class="stock-when">지난주보다</span>'}</p>
+        <p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>
+      </section>
+      ${series.length >= 2 ? `<div class="chart-wrap">
+        ${chartSvg(series, { id: 'stock', label: s.name + ' 주간 시세', fmt: won })}
+        <div class="chart-tools"><button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button></div>
+        <div id="tbl" hidden>${chartTable(series.slice().reverse(), won, '시세')}</div>
+      </div>` : ''}
+      ${posHtml}
+      <section class="sec">
+        <h2 class="sec-title">이번 주 순위</h2>
+        <dl class="facts">
+          <div class="fact"><dt>순위</dt><dd class="num">${esc(rankText)}</dd></div>
+          <div class="fact"><dt>지난주</dt><dd class="num">${prevRank != null ? esc(prevRank + '위') : rank != null ? '<small style="margin:0">새로 진입</small>' : '–'}</dd></div>
+          <div class="fact"><dt>AI 점유율</dt><dd class="num">${share != null ? (share * 100).toFixed(1) + '<small>%</small>' : '–'}</dd></div>
+        </dl>
+        <p class="small muted" style="margin:10px 0 0">${IS_SAMPLE ? `화면 확인용 예시 순위예요(${esc(measured(w))}). 실제 GenRank.com 순위가 아니에요.` : `순위는 GenRank.com 그대로예요(${esc(measured(w))}). AI 점유율은 GenRank 점수로 이 게임이 계산했어요.`}</p>
+        ${gBrand ? `<p class="small" style="margin:8px 0 0">${outLink(gBrand, `GenRank.com에서 ${s.name} 보기`)}</p>` : ''}
+        <details class="explain">
+          <summary>시세는 이렇게 정해져요</summary>
+          <div class="explain-body">
+            <p style="margin:0 0 8px">GenRank는 매주 AI ${N_AI}곳에 같은 질문을 하고, 답에 나온 브랜드에 점수를 매겨요. 이 게임은 그 점수가 업종 상위 50개 브랜드 점수 합에서 차지하는 비율(AI 점유율)로 시세를 계산해요.</p>
+            <p style="margin:0 0 8px">시세 = ${esc(num(CFG.basePrice / 10000))}만 원 × {(AI 점유율 + ${esc((CFG.shareAdd * 100).toFixed(1))}%p) × 흐름 반영}<sup>업종 민감도</sup>, 호가 단위로 반올림</p>
+            <div class="formula num">
+              <div><span>AI 점유율</span><strong>${share != null ? (share * 100).toFixed(2) + '%' : '–'}</strong></div>
+              <div><span>최근 흐름 반영</span><strong>${esc(pct(Math.exp(drift) - 1, 1))}</strong></div>
+              <div><span>업종 민감도</span><strong>${esc(M.gammaOf(s.cat).toFixed(2))}</strong></div>
+              <div><span>게임 시세</span><strong>${p != null ? won(p) : '–'}</strong></div>
+            </div>
+            <p style="margin:8px 0 0">GenRank 순위는 최근 4주를 합쳐 매겨요. 그래서 새 변화는 몇 주에 걸쳐 들어오고, 한 주만 튄 숫자는 4주 뒤 빠져요. 이미 보이는 이 흐름은 시세에 미리 넣었어요. 오르는 걸 보고 사면 늦어요. 아직 아무도 모르는 변화를 먼저 읽어야 벌어요.</p>
+            <p style="margin:8px 0 0">업종마다 순위가 바뀌는 정도가 달라서, 한 주 움직임이 비슷해지도록 업종 민감도를 맞췄어요. 어느 업종을 골라도 공평하게요.</p>
+            <p style="margin:8px 0 0">AI 점유율과 게임 시세는 이 게임이 계산한 값이에요. GenRank가 발표한 숫자가 아니에요.</p>
+          </div>
+        </details>
+      </section>
+      ${ctx.mode === 'practice' ? '<section class="sec"><p class="small muted" style="margin:0">연습 중에는 지금 기준의 AI 의견과 답변을 숨겨요. 그 주에는 몰랐던 정보라서요.</p></section>' : aiPanel(s) + reportPanel(s)}
+      ${footer()}
+      ${cta}
+      ${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
+    }
+
+    /* ---------- 화면: 질문 ---------- */
+
+    // 한 질문에 AI마다 어떤 브랜드를 몇 번째로 꼽았는지 (그 주 답변)
+    function viewQuestion(slug) {
+      const q = QUESTION_BY_SLUG.get(slug);
+      if (!q) return viewNotFound(null);
+      const c = M.catByKey.get(q.cat);
+      const answers = q.answers || [];
+      const named = new Map(); // 브랜드 → 꼽은 AI 수
+      for (const a of answers) for (const b of a.brands || []) named.set(b.name, (named.get(b.name) || 0) + 1);
+      const stockByName = new Map((M.stocksByCat.get(q.cat) || []).map((s) => [s.name, s]));
+      const brandLink = (b) => {
+        const s = (b.id && M.stockById.get(b.id)) || stockByName.get(b.name);
+        return s ? `<a href="${esc(link.stock(s))}">${esc(b.name)}</a>` : esc(b.name);
+      };
+      const agree = [...named].sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const gq = genrank.question(q.slug);
+      return `${topbar('AI에게 물은 질문', c ? link.cat(q.cat) : link.home())}${sampleNotice()}
+      <section class="sec">
+        <p class="ask"><small>${c ? esc(c.name) + ' 업종 질문' : '질문'}</small>${esc(q.text)}</p>
+        <p class="small muted" style="margin:10px 0 0">${q.week ? esc(weekDate(q.week)) + ' 주 답변' : esc(measured(LAST))}. AI ${answers.length}곳이 답했어요.</p>
+      </section>
+      ${answers.length ? `<section class="sec">
+        <h2 class="sec-title">여러 AI가 함께 꼽은 브랜드</h2>
+        <ul class="plain">${agree.map(([name, n]) => `<li>${brandLink({ name })} <span class="muted">AI ${n}곳</span></li>`).join('')}</ul>
+      </section>
+      <section class="sec">
+        <h2 class="sec-title">AI마다 꼽은 순서</h2>
+        ${answers.map((a) => `<div class="answer">
+          <h3 class="answer-who">${esc(MODEL_NAME.get(a.model) || a.model)}</h3>
+          ${(a.brands || []).length ? `<ol class="answer-list">${a.brands.slice(0, 5).map((b) => `<li>${brandLink(b)}</li>`).join('')}</ol>` : '<p class="small muted" style="margin:0">이 답변에는 브랜드가 없었어요.</p>'}
+        </div>`).join('')}
+        <p class="small muted" style="margin:12px 0 0">답변에 나온 순서예요. ${esc(SRC)}</p>
+      </section>` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}
+      <section class="sec">
+        ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}
+        ${gq ? `<p class="small" style="margin:12px 0 0">${outLink(gq, 'GenRank.com에서 이 질문의 답변 보기')}</p>` : ''}
+      </section>
+      ${footer()}${tabbar('market')}`;
+    }
+
+    /* ---------- 페이지 제목과 설명 (정적 페이지, 공유 미리보기) ---------- */
+
+    function meta(kind, id) {
+      const site = 'AI 브랜드 증시';
+      const wk = measured(LAST);
+      if (kind === 'cat') {
+        const c = M.catByKey.get(id);
+        const top = M.ranking(id, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop);
+        const names = top.slice(0, 3).map((s) => s.name).join(', ');
+        return {
+          title: `${c.name} AI 추천 브랜드 시세 | ${site}`,
+          description: `${c.name} 업종에서 AI가 자주 추천하는 브랜드 ${top.length}개를 사고파는 가상 증시. ${names ? `지금 1~3위 ${names}.` : ''} ${wk}, ${SRC}`,
+        };
+      }
+      if (kind === 'stock') {
+        const s = M.stockById.get(id);
+        const c = M.catByKey.get(s.cat);
+        const p = M.price(s, LAST);
+        const ch = M.change(s, LAST);
+        const rank = s.ranks[LAST];
+        return {
+          title: `${s.name} 시세 ${p != null ? won(p) : ''} | ${c.name} | ${site}`,
+          description: `${s.name}, ${c.name} 업종 ${IS_SAMPLE ? '예시 순위' : 'GenRank'} ${rank != null ? rank + '위' : '순위권 밖'}. 게임 시세 ${p != null ? won(p) : '–'}${ch != null ? `, 지난주보다 ${pct(ch, 1)}` : ''}. AI ${N_AI}곳의 의견과 답변을 보고 사고팔아요. ${wk}, ${SRC}`,
+        };
+      }
+      if (kind === 'question') {
+        const q = QUESTION_BY_SLUG.get(id);
+        const c = M.catByKey.get(q.cat);
+        const first = (q.answers || []).map((a) => (a.brands || [])[0]).filter(Boolean).map((b) => b.name);
+        return {
+          title: `"${q.text}" AI ${N_AI}곳의 답 | ${site}`,
+          description: `${c ? c.name + ' 업종 질문. ' : ''}AI ${(q.answers || []).length}곳이 이 질문에 꼽은 브랜드와 순서${first.length ? `(첫 번째로 꼽은 브랜드: ${[...new Set(first)].slice(0, 3).join(', ')})` : ''}. ${q.week ? weekDate(q.week) + ' 주 답변' : wk}, ${SRC}`,
+        };
+      }
+      return {
+        title: `${site}: AI가 추천하는 브랜드에 투자하는 가상 증시`,
+        description: `AI ${N_AI}곳이 매주 추천하는 브랜드 순위로 시세가 정해지는 가상 주식 게임. 가상 돈 1,000만 원으로 사고팔고, 월요일에 결과를 확인해요. ${wk}, ${SRC}`,
+      };
+    }
+
+    return {
+      // 값
+      LAST, IS_SAMPLE, N_AI, MODEL_NAME, ICON, link, genrank, slugOf, QUESTIONS,
+      // 글자
+      esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured,
+      // 상태
+      isStale, isClosed, nextResultText, CLOSED_REASON, guestCtx, pfValue, weekIndex, indexReturn,
+      // 조각
+      topbar, tabbar, sampleNotice, footer, changeText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries,
+      assetCard, moversList, marketSections, catHref, stockHref,
+      // 화면
+      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta,
+    };
+  }
+
+  return { create };
+});

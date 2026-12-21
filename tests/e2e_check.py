@@ -2,22 +2,42 @@
 
     python tests/e2e_check.py [스크린샷 폴더]
 
-통과 조건 (docs/기준.md 완성도):
-  첫 화면 → 닉네임 → 업종 → 종목 → 사기 → 내 자산 → 공유, 그리고 연습 모드 끝까지.
+node tools/build_site.mjs 로 _site/ 를 만들고, 그 폴더를 이 컴퓨터 안에서만 여는 웹 서버로 띄워 확인합니다.
+
+통과 조건 (docs/기준.md):
+  정적 페이지: 페이지마다 내용이 HTML에 미리 들어 있고, 제목·설명·공유 그림·대표 주소가 따로 있음. robots.txt, sitemap.xml.
+  가입 전 둘러보기: 첫 화면 → 업종 → 종목 → "시작하고 사기" → 닉네임 → 보던 종목으로 돌아옴 → 사기.
+  내 자산 → 공유, 연습 모드 끝까지, 질문 페이지, 옛 주소(#/cat/…) 이동.
   콘솔 오류 0개, 가로 넘침 없음, 일요일에는 사기 버튼이 잠김.
 필요: pip install playwright (Edge 또는 Chrome이 설치돼 있으면 따로 내려받지 않습니다)
 """
 import base64
 import datetime
+import functools
+import http.server
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import threading
+import urllib.request
 
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-URL = (ROOT / "index.html").as_uri()
+SITE = ROOT / "_site"
+subprocess.run(["node", str(ROOT / "tools" / "build_site.mjs")], check=True)
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(SITE)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{server.server_address[1]}/"
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tests" / "shots"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -42,6 +62,17 @@ def save_card(page, name):
       return await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
     }""")
     (OUT / name).write_bytes(base64.b64decode(data.split(",", 1)[1]))
+
+
+def click_row(page, pattern):
+    """주소가 pattern(정규식)에 맞는 첫 번째 목록 줄을 누름. 업종은 c/업종/, 종목은 c/업종/브랜드/"""
+    href = page.eval_on_selector_all(
+        "a.row", "(as, re) => (as.find((a) => new RegExp(re).test(a.getAttribute('href'))) || {}).getAttribute?.('href') || null", pattern)
+    check(href is not None, f"누를 목록 줄이 있음 ({pattern})")
+    page.click(f"a.row[href='{href}']")
+
+
+CAT_RE, STOCK_RE = r"(^|/)c/[^/]+/(index\.html)?$", r"(^|/)c/[^/]+/[^/]+/(index\.html)?$"
 
 
 def launch(p):
@@ -71,6 +102,49 @@ LAST_WEEK = datetime.date.fromisoformat(re.findall(r'"(\d{4}-\d{2}-\d{2})"', re.
 at = lambda days: fixed_now(f"{LAST_WEEK + datetime.timedelta(days=days)}T12:00:00+09:00")
 TUESDAY, SUNDAY, LATE = at(2), at(7), at(16)
 
+DATA = json.loads(re.search(r"window\.MARKET_DATA = (.*);\s*$", _src, re.S).group(1))
+CAT = DATA["categories"][0]["key"]
+Q = (DATA.get("questions") or [None])[0]
+
+
+def raw(rel):
+    with urllib.request.urlopen(URL + rel) as r:
+        return r.read().decode("utf-8")
+
+
+def head_of(html):
+    get = lambda pat: (re.search(pat, html) or [None, None])[1]
+    return {
+        "title": get(r"<title>([^<]*)</title>"),
+        "desc": get(r'<meta name="description" content="([^"]*)"'),
+        "image": get(r'<meta property="og:image" content="([^"]*)"'),
+        "canonical": get(r'<link rel="canonical" href="([^"]*)"'),
+    }
+
+
+print("정적 페이지 (자바스크립트 없이 받은 HTML)")
+home_html, cat_html = raw(""), raw(f"c/{CAT}/")
+stock_rel = re.search(r'href="\.\./\.\./(c/[^"/]+/[^"/]+/)"', cat_html).group(1)
+stock_html = raw(stock_rel)
+heads = [head_of(h) for h in (home_html, cat_html, stock_html)]
+check(all(all(h.values()) for h in heads), "첫 화면·업종·종목 페이지마다 제목·설명·공유 그림·대표 주소가 있음")
+check(len({h["title"] for h in heads}) == 3 and len({h["desc"] for h in heads}) == 3, "페이지마다 제목과 설명이 다름")
+check(len({h["image"] for h in heads}) == 3, "페이지마다 공유 그림 주소가 다름")
+check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "업종 페이지 HTML에 업종 이름과 종목 목록이 들어 있음")
+check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
+check("<h1>" in home_html and "form" in home_html, "첫 화면 HTML에 소개와 시작 칸이 들어 있음")
+robots, sitemap = raw("robots.txt"), raw("sitemap.xml")
+n_pages = len(list(SITE.rglob("index.html")))
+check(sitemap.count("<loc>") == n_pages, f"sitemap.xml에 페이지 {n_pages}개가 모두 있음")
+if DATA.get("source") == "genrank":
+    check("Disallow: /" not in robots and "noindex" not in stock_html, "실제 데이터면 검색엔진을 막지 않음")
+else:
+    check("noindex" in stock_html and "Disallow: /" in robots, "예시 데이터면 검색엔진에 올리지 않음(실제 순위로 오해하지 않게)")
+    check("실제 GenRank.com 순위가 아니에요" in stock_html and "출처: GenRank.com</p>" not in stock_html, "예시 데이터를 GenRank.com 결과라고 하지 않음")
+if Q:
+    q_html = raw(f"q/{Q['slug']}/")
+    check(Q["text"] in q_html and q_html.count('class="answer"') == len(Q["answers"]), "질문 페이지 HTML에 질문과 AI마다 꼽은 순서가 들어 있음")
+
 with sync_playwright() as p:
     browser = launch(p)
 
@@ -82,26 +156,33 @@ with sync_playwright() as p:
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    print("첫 화면")
+    print("첫 화면 (가입 전)")
     page.goto(URL)
     page.wait_for_selector("form[data-form=start]")
     page.screenshot(path=str(OUT / "01_첫화면.png"), full_page=True)
     no_overflow(page, "첫 화면")
 
-    page.fill("#nick", "순위탐험대")
-    page.click("button[type=submit]")
-    page.wait_for_selector(".week-strip")
-    check("1,000만 원" in page.inner_text("body") or "10,000,000원" in page.inner_text("body"), "시작 자금 1,000만 원이 보임")
-    page.screenshot(path=str(OUT / "02_시장.png"), full_page=True)
-    no_overflow(page, "시장")
-
-    print("업종 → 종목")
-    page.click(".sec .list a.row[href^='#/cat/']")
+    print("가입 전 둘러보기: 업종 → 종목")
+    click_row(page, CAT_RE)
     page.wait_for_selector("text=상장 종목")
+    check("/c/" in page.url, f"업종마다 따로 주소가 있음 ({page.url.replace(URL, '')})")
     page.screenshot(path=str(OUT / "03_업종.png"), full_page=True)
     no_overflow(page, "업종")
-    page.click("a.row[href^='#/stock/']")
+    click_row(page, STOCK_RE)
     page.wait_for_selector("#big-price")
+    stock_url = page.url
+    check(stock_url.count("/") >= URL.count("/") + 3, f"종목마다 따로 주소가 있음 ({stock_url.replace(URL, '')})")
+    start = page.locator(".cta-bar a.btn")
+    check(start.count() == 1 and "시작" in start.inner_text(), "가입 전에는 사기 대신 시작하기 버튼이 보임")
+    start.click()
+    page.wait_for_selector("form[data-form=start]")
+    page.wait_for_load_state("load")  # 시작 칸은 HTML에 미리 있어서, 화면 코드가 돈 뒤에 확인합니다
+    check(page.evaluate("document.activeElement && document.activeElement.id") == "nick", "시작하기를 누르면 닉네임 칸으로 바로 감")
+    page.fill("#nick", "순위탐험대")
+    page.click("button[type=submit]")
+    page.wait_for_url(stock_url)
+    page.wait_for_selector("button[data-side=buy]")
+    check(page.url == stock_url, "시작하면 보던 종목 페이지로 돌아옴")
     price_before = page.inner_text("#big-price")
     box = page.locator("[data-chart=stock]").bounding_box()
     if box:
@@ -133,6 +214,29 @@ with sync_playwright() as p:
     page.wait_for_selector(".toast.show")
     check("샀어요" in page.inner_text("#toast"), "산 뒤 알림")
     check(page.locator("button[data-side=sell]").count() == 1, "산 뒤 팔기 버튼이 생김")
+
+    print("시장")
+    page.goto(URL)
+    page.wait_for_selector(".week-strip")
+    check("순위탐험대님의 자산" in page.inner_text(".asset-label") and page.inner_text(".asset-value").endswith("원"), "시장 화면에 내 자산이 보임")
+    page.screenshot(path=str(OUT / "02_시장.png"), full_page=True)
+    no_overflow(page, "시장")
+
+    if Q:
+        print("질문 페이지")
+        page.goto(URL + f"q/{Q['slug']}/")
+        page.wait_for_selector(".answer")
+        check(page.locator(".answer").count() == len(Q["answers"]), "질문 페이지에 AI마다 꼽은 순서가 보임")
+        page.screenshot(path=str(OUT / "14_질문.png"), full_page=True)
+        no_overflow(page, "질문")
+        page.click(".answer-list a")
+        page.wait_for_selector("#big-price")
+        check("/c/" in page.url, "질문 페이지의 브랜드를 누르면 종목 페이지로 감")
+
+    print("옛 주소")
+    page.goto(URL + f"#/cat/{CAT}")
+    page.wait_for_url(f"**/c/{CAT}/")
+    check(page.url.endswith(f"/c/{CAT}/"), "옛 주소(#/cat/…)는 새 업종 주소로 옮겨 감")
 
     print("내 자산")
     page.goto(URL + "#/me")
@@ -204,8 +308,9 @@ with sync_playwright() as p:
     page.click("button[type=submit]")
     page.wait_for_selector(".week-strip")
     check("휴장" in page.inner_text("body"), "일요일에는 휴장이라고 보임")
-    page.click(".sec .list a.row[href^='#/cat/']")
-    page.click("a.row[href^='#/stock/']")
+    click_row(page, CAT_RE)
+    page.wait_for_selector("text=상장 종목")
+    click_row(page, STOCK_RE)
     page.wait_for_selector("button[data-side=buy]")
     check(page.is_disabled("button[data-side=buy]"), "일요일에는 사기 버튼이 잠김")
     bg = page.eval_on_selector("button[data-side=buy]", "b => getComputedStyle(b).backgroundColor")
@@ -246,6 +351,7 @@ with sync_playwright() as p:
     no_overflow(page, "PC 시장")
     ctx.close()
     browser.close()
+server.shutdown()
 
 print()
 print("결과:", "모두 통과" if not problems else f"실패 {len(problems)}개")

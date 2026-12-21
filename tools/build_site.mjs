@@ -1,0 +1,218 @@
+// 정적 사이트 만들기: _site/ 에 페이지마다 HTML을 미리 그려 둡니다.
+//
+//   node tools/build_site.mjs                       # _site/
+//   node tools/build_site.mjs --site https://예시/   # 배포 주소를 바꿔서 (기본: js/config.js의 siteUrl)
+//   python tools/make_og.py --pages                 # 그다음 페이지마다 공유 미리보기 그림(_site/og/…)
+//
+// 만드는 것
+//   index.html            첫 화면 (처음 온 사람용 내용 + 이번 주 시장)
+//   c/{업종}/              업종 페이지
+//   c/{업종}/{브랜드}/      종목 페이지
+//   q/{질문}/              질문 페이지 (AI마다 꼽은 브랜드와 순서)
+//   sitemap.xml, robots.txt, 404.html, og-pages.json(공유 그림 목록)
+//
+// 페이지 내용은 브라우저와 같은 코드(js/views.js)로 그립니다. 검색엔진과 자바스크립트 없이 연 사람도 내용을 읽을 수 있고,
+// 브라우저에서는 js/app.js가 내 기록에 맞춰 다시 그립니다.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(ROOT, '_site');
+const opt = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
+
+const load = (file, name) => {
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), ctx);
+  return ctx.window[name];
+};
+const CFG0 = require('../js/config.js');
+const Engine = require('../js/engine.js');
+const Views = require('../js/views.js');
+const DATA = load('data/market.js', 'MARKET_DATA');
+const BAL = fs.existsSync(path.join(ROOT, 'data/balance.js')) ? load('data/balance.js', 'BALANCE_BY_CAT') : null;
+const CFG = Object.assign({}, CFG0, { gammaByCat: (BAL && BAL.gamma) || {} });
+let SITE = opt('--site') || CFG.siteUrl;
+if (!SITE.endsWith('/')) SITE += '/';
+
+const M = Engine.createMarket(DATA, CFG);
+const viewsAt = new Map();
+const V = (depth) => {
+  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './' }));
+  return viewsAt.get(depth);
+};
+const V0 = V(0);
+const { esc } = V0;
+const LAST = M.last;
+const asOf = DATA.weeks[LAST];
+// 예시 데이터에는 실제 브랜드 이름과 지어낸 순위가 함께 있습니다. 검색엔진에 실제 순위처럼 올라가지 않게 막습니다.
+const NOINDEX = V0.IS_SAMPLE;
+
+/* ---------- 파일 ---------- */
+
+fs.rmSync(OUT, { recursive: true, force: true });
+const write = (rel, text) => {
+  const f = path.join(OUT, rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, text);
+};
+const copy = (rel) => {
+  const f = path.join(OUT, rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, rel), f);
+};
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/views.js', 'js/card.js', 'js/app.js', 'data/market.js', 'og.png']) copy(f);
+if (BAL) copy('data/balance.js');
+fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
+
+/* ---------- 페이지 틀 ---------- */
+
+const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2315171c'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' fill='none' stroke='%23e0323c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const jsonScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta }) {
+  const root = depth ? '../'.repeat(depth) : './';
+  const url = SITE + rel;
+  const ld = crumbs && crumbs.length ? `<script type="application/ld+json">${jsonScript({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: crumbs.map(([name, href], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + href })),
+  })}</script>` : '';
+  const html = `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${esc(meta.title)}</title>
+  <meta name="description" content="${esc(meta.description)}">
+  <link rel="canonical" href="${esc(url)}">${NOINDEX ? '\n  <meta name="robots" content="noindex">' : ''}
+  <meta name="theme-color" content="#f4f5f8">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AI 브랜드 증시">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="${esc(meta.title)}">
+  <meta property="og:description" content="${esc(meta.description)}">
+  <meta property="og:url" content="${esc(url)}">
+  <meta property="og:image" content="${esc(SITE + og)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${esc(meta.title)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="${ICON}">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="${root}css/app.css">
+  ${ld}
+</head>
+<body>
+  <main id="app" class="app${hasCta ? ' has-cta' : ''}">${body}</main>
+  <div id="sheet-root"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="notice" style="margin:0">사고팔기와 내 자산은 자바스크립트를 켜야 쓸 수 있어요.</p></noscript>
+  <script>window.PAGE = ${jsonScript({ kind, key, id, slug, root })};</script>
+  <script src="${root}js/config.js"></script>
+  <script src="${root}data/market.js"></script>
+  ${BAL ? `<script src="${root}data/balance.js"></script>` : ''}
+  <script src="${root}js/engine.js"></script>
+  <script src="${root}js/views.js"></script>
+  <script src="${root}js/card.js"></script>
+  <script src="${root}js/app.js"></script>
+</body>
+</html>
+`;
+  write(rel ? rel + 'index.html' : 'index.html', html);
+  pages.push({ rel, og });
+}
+
+/* ---------- 페이지 만들기 ---------- */
+
+const pages = [];
+const ogList = []; // make_og.py가 그릴 그림
+const priceSeries = (s) => V0.priceSeries(s, LAST).slice(-12).map((p) => p.v);
+
+// 첫 화면
+page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), meta: V0.meta('home'), og: 'og.png' });
+
+// 업종
+for (const c of DATA.categories) {
+  const rel = V0.link.paths.cat(c.key);
+  const og = `og/c/${c.key}.png`;
+  const top = M.ranking(c.key, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop);
+  page({
+    rel, depth: 2, kind: 'cat', key: c.key, og,
+    body: V(2).viewCategory(V(2).guestCtx(), c.key),
+    meta: V0.meta('cat', c.key),
+    crumbs: [['AI 브랜드 증시', ''], [c.name, rel]],
+  });
+  ogList.push({
+    file: og, kind: '업종', title: c.name, sub: c.question || '', week: V0.measured(LAST),
+    rows: top.slice(0, 3).map((s) => ({ name: s.name, price: V0.won(M.price(s, LAST)), change: M.change(s, LAST) })),
+  });
+}
+
+// 종목
+for (const s of DATA.stocks) {
+  if (!M.catByKey.has(s.cat) || M.price(s, LAST) == null) continue;
+  const c = M.catByKey.get(s.cat);
+  const rel = V0.link.paths.stock(s);
+  const og = `og/c/${s.cat}/${V0.slugOf(s)}.png`;
+  page({
+    rel, depth: 3, kind: 'stock', key: s.cat, id: s.id, og, hasCta: true,
+    body: V(3).viewStock(V(3).guestCtx(), s.id),
+    meta: V0.meta('stock', s.id),
+    crumbs: [['AI 브랜드 증시', ''], [c.name, V0.link.paths.cat(s.cat)], [s.name, rel]],
+  });
+  const rank = s.ranks[LAST];
+  ogList.push({
+    file: og, kind: c.name, title: s.name, week: V0.measured(LAST),
+    price: V0.won(M.price(s, LAST)), change: M.change(s, LAST),
+    sub: rank != null ? `${V0.IS_SAMPLE ? '예시 순위' : 'GenRank'} ${rank}위` : '순위권 밖', series: priceSeries(s),
+  });
+}
+
+// 질문
+for (const q of DATA.questions || []) {
+  const c = M.catByKey.get(q.cat);
+  const rel = V0.link.paths.question(q.slug);
+  const og = `og/q/${q.slug}.png`;
+  page({
+    rel, depth: 2, kind: 'question', slug: q.slug, og,
+    body: V(2).viewQuestion(q.slug),
+    meta: V0.meta('question', q.slug),
+    crumbs: [['AI 브랜드 증시', ''], ...(c ? [[c.name, V0.link.paths.cat(q.cat)]] : []), ['질문', rel]],
+  });
+  const named = new Map(); // 질문 페이지의 "여러 AI가 함께 꼽은 브랜드"와 같은 셈
+  for (const a of q.answers || []) for (const b of a.brands || []) named.set(b.name, (named.get(b.name) || 0) + 1);
+  ogList.push({
+    file: og, kind: c ? `${c.name} 질문` : '질문', title: q.text, week: q.week ? `${V0.weekDate(q.week)} 주 답변` : V0.measured(LAST),
+    rows: [...named].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, n]) => ({ name, note: `AI ${n}곳이 꼽음` })),
+  });
+}
+
+// 찾을 수 없는 주소 (GitHub Pages가 씁니다. 어느 깊이에서 열릴지 몰라서 절대 경로를 씁니다)
+const base = new URL(SITE).pathname;
+write('404.html', `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>찾을 수 없어요 | AI 브랜드 증시</title><meta name="robots" content="noindex"><link rel="stylesheet" href="${base}css/app.css"></head>
+<body><main class="app"><section class="sec" style="padding-top:48px"><h1>찾을 수 없는 주소예요</h1>
+<p>종목이 순위권 밖으로 나갔거나 주소가 바뀌었을 수 있어요.</p><a class="btn block" href="${base}">시장으로 가기</a></section></main></body></html>
+`);
+
+// 검색엔진용 목록
+const lastmod = asOf;
+write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${pages.map((p) => `  <url><loc>${esc(SITE + p.rel)}</loc><lastmod>${lastmod}</lastmod></url>`).join('\n')}
+</urlset>
+`);
+write('robots.txt', NOINDEX
+  ? '# 예시 데이터로 만든 사이트라 검색엔진에 올리지 않습니다. 실제 데이터로 다시 만들면 열립니다.\nUser-agent: *\nDisallow: /\n'
+  : `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
+write('og-pages.json', JSON.stringify({ sample: V0.IS_SAMPLE, items: ogList }, null, 1));
+
+console.log(`_site/ 에 페이지 ${pages.length}개 (업종 ${DATA.categories.length}, 종목 ${pages.filter((p) => p.rel.split('/').length === 4).length}, 질문 ${(DATA.questions || []).length}), 주소 ${SITE}`);
+if (NOINDEX) console.log('예시 데이터라서 검색엔진에 올리지 않게 했어요(noindex). 실제 데이터(node tools/fetch_genrank.mjs)로 다시 만들면 풀립니다.');
+console.log(`공유 그림 ${ogList.length}개는 python tools/make_og.py --pages 로 그립니다.`);

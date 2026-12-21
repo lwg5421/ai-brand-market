@@ -15,7 +15,7 @@ const arg = (name, def) => {
   const i = process.argv.indexOf('--' + name);
   return i > 0 ? Number(process.argv[i + 1]) : def;
 };
-const WEEKS = arg('weeks', 20);
+const WEEKS = arg('weeks', 26); // tools/check_worlds.mjs 와 같은 길이
 const SEED = arg('seed', 52);
 const LAST_WEEK = '2026-12-20';
 
@@ -120,6 +120,7 @@ const floors = {};
 const ai = {};
 const aiTrials = {};
 const reports = {};
+const questions = [];
 
 for (const [key, name, sector, kind, question, brands] of CATS) {
   categories.push({ key, name, sector, kind, question });
@@ -205,12 +206,27 @@ for (const [key, name, sector, kind, question, brands] of CATS) {
     });
   });
 
+  // 질문 페이지(예시): 마지막 주에 AI마다 많이 꼽은 순서. 난수를 더 쓰지 않아서 시세는 그대로입니다.
+  {
+    const lastW = WEEKS + WARMUP - 1;
+    questions.push({
+      slug: key + '-1', cat: key, text: question, week: weeks[WEEKS - 1], sample: true,
+      answers: MODELS.map((mdl, m) => ({
+        model: mdl.id,
+        brands: brands.map((b, i) => [mentions[lastW][i][m], i]).filter(([k]) => k > 0)
+          .sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 5)
+          .map(([, i], r) => ({ id: key + ':' + i, name: brands[i], rank: r + 1 })),
+      })),
+    });
+  }
+
   // 종목 리포트(예시): 마지막 주 상위 3개
   const lastRanks = brands.map((b, i) => [ranksByBrand[i][WEEKS - 1], i]).filter(([r]) => r != null).sort((a, b) => a[0] - b[0]);
   for (const [, i] of lastRanks.slice(0, 3)) {
     const bestModel = ai[key + ':' + i].indexOf(Math.max(...ai[key + ':' + i]));
     reports[key + ':' + i] = {
       q: question,
+      slug: key + '-1',
       model: MODELS[bestModel].id,
       text: '(예시 문장) ' + brands[i] + '은(는) ' + name + ' 질문에서 자주 먼저 언급돼요. 실제 데이터가 들어오면 이 자리에 AI 답변 원문이 나와요.',
     };
@@ -243,6 +259,7 @@ const data = {
   ai,
   aiTrials,
   reports,
+  questions,
 };
 
 const oi = process.argv.indexOf('--out');

@@ -31,6 +31,7 @@ const CORE_MAX = 14;                           // 기본 업종 수
 const THEME_POOL = 16;                         // 테마 업종 후보 수
 const THEME_COUNT = 4;                         // 매주 여는 테마 수 (js/config.js themeCount 와 같게)
 const MIN_BRANDS = 12;                         // 상장(10위)하려면 브랜드가 이만큼은 있어야
+const Q_PER_CAT = 5;                           // 업종마다 질문 페이지를 만들 전국 질문 수 (검색량 점수가 높은 순)
 const CACHE_HOURS = flag('--fresh') ? 0 : Number(opt('--cache-hours', 20));
 
 /* ---------- 키 ---------- */
@@ -282,6 +283,7 @@ async function main() {
   const ai = {};
   const aiTrials = {};
   const questionOf = {};
+  const questionsOf = {}; // 업종 → 질문 페이지를 만들 질문들
 
   for (const [key, { kind, cat, history, matrix, qs }] of Object.entries(perCat)) {
     if (!history || !history.points || !history.points.length) { console.warn(`  건너뜀(이력 없음): ${cat.name_ko}`); continue; }
@@ -293,6 +295,7 @@ async function main() {
     activeQs.sort((a, b) => ((b.rank && b.rank.score) || 0) - ((a.rank && a.rank.score) || 0));
     const q0 = activeQs[0] || null;
     if (q0) questionOf[key] = q0;
+    questionsOf[key] = activeQs.slice(0, Q_PER_CAT);
     categories.push({ key, name: cat.name_ko, sector: root.key, kind, question: q0 ? q0.text : null });
 
     // 주마다 상위 50개 점수 합(점유율의 분모)과 마지막 점수
@@ -340,8 +343,9 @@ async function main() {
   }
 
   // 종목 리포트: 대표 질문의 AI 답변 원문에서 브랜드가 나온 문장
+  // 같은 요청으로 질문 페이지(AI마다 꼽은 브랜드와 순서)에 쓸 답도 받습니다. 50개씩 한 번에.
   const reports = {};
-  const slugs = Object.values(questionOf).map((q) => q.slug);
+  const slugs = [...new Set(Object.values(questionsOf).flat().map((q) => q.slug).concat(Object.values(questionOf).map((q) => q.slug)))];
   const results = [];
   for (let i = 0; i < slugs.length; i += 50) {
     const r = await api('/questions/results', { slugs: slugs.slice(i, i + 50).join(',') });
@@ -362,8 +366,31 @@ async function main() {
         .sort((a, b) => a.rank - b.rank || (weightOf.get(b.r.model_id) || 0) - (weightOf.get(a.r.model_id) || 0));
       for (const { r } of cands) {
         const text = excerpt(r.response_text, [s.name]);
-        if (text) { reports[s.id] = { q: res.question.text, model: r.model_id, text, week: r.week_start }; break; }
+        if (text) { reports[s.id] = { q: res.question.text, slug: q.slug, model: r.model_id, text, week: r.week_start }; break; }
       }
+    }
+  }
+
+  // 질문 페이지: AI마다 답에 나온 브랜드와 순서 (GenRank가 답에서 찾은 브랜드 그대로, 순서는 rank)
+  const stockByEid = new Map(stocks.map((s) => [s.eid, s]));
+  const questions = [];
+  for (const c of categories) {
+    for (const q of questionsOf[c.key] || []) {
+      const res = resultBySlug.get(q.slug);
+      if (!res) continue;
+      const answers = [];
+      for (const r of res.responses || []) {
+        if (r.status !== 'ok') continue;
+        const brands = (r.entities || []).slice().sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map((e) => {
+          const st = stockByEid.get(e.id);
+          const name = (st && st.name) || e.name_ko || e.name;
+          return name ? { id: st ? st.id : undefined, name, rank: e.rank } : null;
+        }).filter(Boolean);
+        answers.push({ model: r.model_id, brands, week: r.week_start });
+      }
+      if (!answers.length) continue;
+      const week = answers.map((a) => a.week).filter(Boolean).sort().pop() || null;
+      questions.push({ slug: q.slug, cat: c.key, text: res.question.text || q.text, intent: q.intent || null, week, answers: answers.map(({ model, brands }) => ({ model, brands })) });
     }
   }
 
@@ -398,6 +425,7 @@ async function main() {
     ai,
     aiTrials,
     reports,
+    questions,
   };
 
   const out = join(ROOT, 'data', 'market.js');
@@ -406,7 +434,7 @@ async function main() {
     '// 자동 생성 파일입니다. 직접 고치지 마세요. (tools/fetch_genrank.mjs)\n' +
     '// 출처: GenRank.com — https://www.genrank.com\n' +
     'window.MARKET_DATA = ' + JSON.stringify(data) + ';\n');
-  console.log(`\n완료: 업종 ${categories.length}개(기본 ${categories.filter((c) => c.kind === 'core').length}, 테마 ${pool.length}), 종목 ${stocks.length}개, ${weeks[0]} ~ ${last} (${weeks.length}주), 리포트 ${Object.keys(reports).length}개`);
+  console.log(`\n완료: 업종 ${categories.length}개(기본 ${categories.filter((c) => c.kind === 'core').length}, 테마 ${pool.length}), 종목 ${stocks.length}개, ${weeks[0]} ~ ${last} (${weeks.length}주), 리포트 ${Object.keys(reports).length}개, 질문 페이지 ${questions.length}개`);
   console.log(`요청: 새로 ${stats.network}번(그중 변경 없음 ${stats.notModified}), 저장분 사용 ${stats.cached}번. 한도: ${quotaLine()}`);
   console.log(`→ ${resolve(out)}`);
 }
