@@ -17,6 +17,7 @@ import datetime
 import functools
 import http.server
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -89,6 +90,9 @@ def start_now(page, nick):
 
 
 def launch(p):
+    engine = os.environ.get("E2E_ENGINE")  # 예: E2E_ENGINE=webkit (사파리와 같은 엔진)
+    if engine:
+        return getattr(p, engine).launch()
     for channel in ("msedge", "chrome", None):
         try:
             return p.chromium.launch(channel=channel) if channel else p.chromium.launch()
