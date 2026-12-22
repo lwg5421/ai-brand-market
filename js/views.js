@@ -82,8 +82,10 @@
         live: ['지금 움직이는 종목', `평일에는 참가자가 사면 값이 오르고 팔면 내려요. ${Math.round((lv.depth || 1e8) / 100 / 10000)}만 원어치 거래가 약 1%를 움직여요. 기준가에서 위아래 ${Math.round((lv.cap || 0.1) * 100)}%까지만 움직이고, 거래가 없으면 ${Math.round((lv.halfLifeMin || 180) / 60)}시간마다 기준가와의 차이가 절반으로 줄어요.`],
         fee: ['수수료', `사고팔 때마다 금액의 ${(CFG.feeRate * 100).toFixed(1)}%를 내요. 너무 자주 사고팔면 그만큼 손해예요.`],
         cap: ['한 종목 최대', `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요. 여러 종목에 나눠 담게 하는 규칙이에요.`],
-        avg: ['예상 평균 가격', '사는 동안에는 값이 조금씩 오르고, 파는 동안에는 조금씩 내려요. 그래서 실제로는 이 평균 가격으로 거래돼요.'],
+        avg: ['예상 평균 가격', `사는 동안에는 값이 조금씩 오르고, 파는 동안에는 조금씩 내려요. ${Math.round((lv.depth || 1e8) / 100 / 10000)}만 원어치 거래가 약 1%를 움직여서, 많이 살수록 평균 가격이 조금 높아지고 많이 팔수록 조금 낮아져요. 실제로는 이 평균 가격으로 거래돼요.`],
         after: ['주문 뒤 가격', '내 주문이 끝난 뒤 이 종목의 값이에요. 다른 사람이 거래하지 않으면 몇 시간에 걸쳐 기준가 쪽으로 돌아가요.'],
+        aiVotes: ['AI 큰손 의견', '최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. 4번에 1번 이상 언급했으면 ‘추천’, 2번에 1번 이상이면 ‘자주 추천’이에요.'],
+        sources: ['AI가 참고한 출처', '이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.'],
       };
       return T[key] || null;
     }
@@ -782,7 +784,7 @@
         <p class="idx-value num" id="idx-value">${idxFmt(series[w].v)}</p>
         <p class="idx-chg" id="idx-chg">${r == null ? '<span>첫 주</span>' : changeText(r, 2) + '<span class="stock-when">지난주보다</span>'}</p>
         ${series.length >= 2 ? `<div class="idx-chart">${chartSvg(series, { id: 'index', label: 'AI 지수 주간 흐름', fmt: idxFmt, dark: true })}</div>` : ''}
-        <p class="idx-note">지난주 상장 종목을 같은 금액씩 샀을 때의 값이에요. ${esc(weekDate(M.weeks[0]))} 주를 1,000으로 잡고 GenRank.com 순위로 이 게임이 계산했어요. 내 수익률이 이 지수보다 높으면 이겨요.</p>
+        <p class="idx-note">GenRank.com 순위로 이 게임이 계산한 값이에요.</p>
       </section>`;
     }
 
@@ -876,7 +878,8 @@
       const d = L.dev(s);
       const n = L.people(s.id);
       const moved = Math.abs(d) >= 0.00005;
-      return `${livePill(L)}<span class="live-text">기준가${info('base')} <span class="num">${won(B)}</span>${moved ? ` · 참가자 거래로 ${changeText(d, 2)}` : ' 그대로'}${n ? ` · 오늘 <span class="num">${n}</span>명 거래` : ''}</span>`;
+      // 첫 줄: 실시간 표시와 오늘 거래한 사람 수, 둘째 줄: 기준가와 비교
+      return `${livePill(L)}${n ? `<span class="live-people">오늘 <span class="num">${n}</span>명 거래</span>` : ''}<span class="live-text">기준가${info('base')} <span class="num">${won(B)}</span>${moved ? `에서 참가자 거래로 ${changeText(d, 2)}` : '과 같아요'}</span>`;
     }
 
     // 지금 움직이는 종목: 평일 참가자 거래로 기준가에서 벗어난 종목 (실시간이 있을 때만)
@@ -885,7 +888,7 @@
       if (!L) return '';
       return `<section class="sec" id="live-movers">
         <div class="sec-head"><h2 class="sec-title">지금 움직이는 종목${info('live')}</h2>${livePill(L)}</div>
-        <p class="sec-sub">평일에는 참가자 거래로 값이 움직여요. 이번 주 기준가와 비교했어요.</p>
+        <p class="sec-sub">참가자 거래로 움직인 값을 이번 주 기준가와 비교했어요.</p>
         <div class="seg" role="group" aria-label="오르는 종목, 내리는 종목">
           <button type="button" data-action="live-movers" data-tab="up" aria-pressed="${tab !== 'down'}">오르는 중</button>
           <button type="button" data-action="live-movers" data-tab="down" aria-pressed="${tab === 'down'}">내리는 중</button>
@@ -912,7 +915,6 @@
         live: liveMovers(ctx, ctx.liveTab),
         themes: themes.length ? `<section class="sec">
         <h2 class="sec-title">이번 주 테마 시장${info('theme')}</h2>
-        <p class="sec-sub">철학이나 야생동물처럼 정답을 아는 사람이 없는 업종이 매주 바뀌어 열려요.</p>
         <div class="chips">${themes.map((c) => {
           const top = M.ranking(c.key, w)[0];
           return `<a class="theme-chip" href="${esc(catHref(ctx, c.key))}"><strong>${esc(c.name)}</strong><span>1위 ${esc(top ? top.name : '–')}</span></a>`;
@@ -1148,14 +1150,13 @@
       </section>
       <section class="sec">
         <h2 class="sec-title">상장 종목 ${listed.length}개${info('listed')}</h2>
-        <p class="sec-sub">GenRank 순위 ${CFG.listTop}위까지 사고팔 수 있어요. ${esc(measured(w))}</p>
+        <p class="sec-sub">${esc(measured(w))}</p>
         ${listed.length ? `<ul class="list">${listed.map((s) => stockRow(ctx, s, { showRank: true, spark: true })).join('')}</ul>`
           : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
         ${held.length ? `<h3 class="sector-name">순위권 밖으로 나간 내 종목</h3><ul class="list">${held.map((s) => stockRow(ctx, s, { showRank: true })).join('')}</ul>` : ''}
         ${genrank.cat(key) ? `<p class="small" style="margin:14px 0 0">${outLink(genrank.cat(key), 'GenRank.com에서 이 업종 전체 순위 보기')}</p>` : ''}
       </section>`, qs.length ? `<section class="sec">
         <h2 class="sec-title">이 업종의 질문 ${qs.length}개</h2>
-        <p class="sec-sub">질문마다 AI가 어떤 브랜드를 꼽았는지 볼 수 있어요.</p>
         <ul class="list">${qs.map((q) => `<li><a class="row" href="${esc(link.question(q.slug))}" style="grid-template-columns:1fr auto">
           <span class="row-main"><span class="row-name q-text">${esc(q.text)}</span><span class="row-sub">${esc(q.week ? weekDate(q.week) + ' 주 답변' : '')}</span></span>
           <span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
@@ -1181,14 +1182,14 @@
       const rates = rows.map((r) => r.rate);
       const split = Math.max(...rates) - Math.min(...rates) >= 0.4;
       return `<section class="sec">
-        <h2 class="sec-title">AI 큰손 ${rows.length}명의 의견</h2>
+        <h2 class="sec-title">AI 큰손 ${rows.length}명의 의견${info('aiVotes')}</h2>
         <p class="ai-summary">${rows.length}명 중 ${recommend}명이 추천했어요.${split ? ' AI끼리 의견이 크게 갈려요.' : ''}</p>
         ${rows.map((r) => `<div class="ai-row">
           <span class="ai-who"><span class="ai-name">${esc(r.name)}</span><span class="ai-op${r.rate >= 0.25 ? ' yes' : ''}">${esc(aiOpinion(r.rate))}</span></span>
           <span class="meter" aria-hidden="true"><i style="width:${Math.min(100, r.rate * 100).toFixed(1)}%"></i></span>
           <span class="ai-pct num" aria-label="${esc(r.name)} 답변 ${esc(num(r.trials))}개 중 ${esc(num(r.mentions))}번 언급">${esc(num(r.mentions))}/${esc(num(r.trials))}</span>
         </div>`).join('')}
-        <p class="small muted" style="margin:12px 0 0">최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. ${esc(measured(LAST))}. ${esc(SRC)}</p>
+        <p class="small muted" style="margin:12px 0 0">${esc(measured(LAST))}. ${esc(SRC)}</p>
       </section>`;
     }
 
@@ -1352,9 +1353,8 @@
       const agree = [...named].sort((a, b) => b[1] - a[1]).slice(0, 5);
       const gq = genrank.question(q.slug);
       const sourcesSec = (q.sources || []).length ? `<section class="sec">
-        <h2 class="sec-title">AI가 참고한 출처</h2>
+        <h2 class="sec-title">AI가 참고한 출처${info('sources')}</h2>
         <ul class="plain">${q.sources.map((x) => `<li>${esc(x.domain)} <span class="muted">답 ${x.n}개에 인용</span></li>`).join('')}</ul>
-        <p class="small muted" style="margin:12px 0 0">이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.</p>
       </section>` : '';
       const linksSec = `<section class="sec">
         ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}

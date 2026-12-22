@@ -901,6 +901,9 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(8, 122, 103, 0.45); } 70% { box-shadow: 0 0 0 6px rgba(8, 122, 103, 0); } 100% { box-shadow: 0 0 0 0 rgba(8, 122, 103, 0); } }
 .live-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .live-text .num { font-weight: 600; color: var(--ink); }
+.live-line .live-text { flex-basis: 100%; }
+.live-people { color: var(--ink-3); }
+.live-people .num { font-weight: 600; color: var(--ink-2); }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; }
 .sec-head .sec-title { margin: 0; }
 .sec-head + .sec-sub { margin-top: -6px; }

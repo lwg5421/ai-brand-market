@@ -701,7 +701,6 @@
           ${live ? `<li><span>예상 평균 가격${V.info('avg')}</span><strong class="num" id="avg">–</strong></li>
           <li><span>주문 뒤 가격${V.info('after')}</span><strong class="num" id="after">–</strong></li>` : ''}
         </ul>
-        ${live ? `<p class="small muted" style="margin:-4px 0 12px">${isBuy ? '사는 만큼 값이 올라서, 많이 살수록 평균 가격이 조금 높아져요.' : '파는 만큼 값이 내려서, 많이 팔수록 평균 가격이 조금 낮아져요.'} ${esc(num((CFG.live.depth || 1e8) / 100))}원에 약 1%예요.</p>` : ''}
         <p class="form-error" id="trade-err" role="alert"></p>
         <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
     };
@@ -987,7 +986,7 @@
 
   function openPairIn(opener) {
     openSheet(`<h2 id="sheet-title">연결 코드로 이어 하기</h2>
-      <p class="sheet-sub">하던 기기의 내 자산 → "다른 기기 연결하기"에 나온 8자리 코드를 넣으세요.</p>
+      <p class="sheet-sub">하던 기기의 내 자산에서 ‘다른 기기 연결하기’를 누르면 나오는 8자리 코드를 넣으세요.</p>
       <form data-form="pair-in" novalidate>
         <div class="field">
           <label for="pair-code">연결 코드</label>
