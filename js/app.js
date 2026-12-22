@@ -1655,9 +1655,24 @@
     comm.submitComment(f);
   });
 
+  // 서버판: 새 측정 결과를 기다리는 동안 1분마다(그리고 화면으로 돌아올 때) 새 결과가 왔는지 서버에 묻고, 왔으면 페이지를 새로 엽니다.
+  // 페이지의 시세는 열 때 받은 것이라 새로 열어야 새 주 시세로 거래가 열려요. 같은 주로 두 번은 새로 열지 않습니다(되풀이 방지).
+  async function checkNewWeek() {
+    if (!SERVER || document.visibilityState !== 'visible' || V.isClosed() || !V.isStale() || sheetRoot.querySelector('.sheet')) return;
+    let h = null;
+    try { const r = await fetch(API + 'health', { cache: 'no-store' }); if (r.ok) h = await r.json(); } catch (e) { return; }
+    if (!h || typeof h.week !== 'string' || !(h.week > M.weeks[LAST])) return;
+    let tried = null;
+    try { tried = sessionStorage.getItem('abm.newWeek'); sessionStorage.setItem('abm.newWeek', h.week); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
+    if (tried === h.week) return;
+    location.reload();
+  }
+  if (SERVER) setInterval(checkNewWeek, 60000);
+
   // 다른 기기에서 사고판 것이 있으면 이 화면으로 돌아올 때 맞춥니다.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && performance.now() - lastSync > 15000) syncFromServer();
+    if (document.visibilityState === 'visible') checkNewWeek();
   });
 
   // 같은 브라우저의 다른 탭에서 기록이 바뀌었거나(시작, 사고팔기, 연결 끊기), 뒤로 가기로 예전 페이지가 그대로 돌아왔을 때:

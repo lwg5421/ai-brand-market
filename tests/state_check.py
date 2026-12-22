@@ -10,11 +10,13 @@
 3) 켜 둔 채 시간이 흐를 때: 토요일 밤 → 일요일(휴장) → 월요일.
    자정을 넘긴 뒤 누른 사기는 체결되지 않고, 열린 사기 창은 저절로 닫히며, 월요일에는 다시 열림
    (서버판은 새 결과가 들어오기 전이면 잠긴 채).
+4) 서버판만: 결과 대기 중 켜 둔 화면은 1분마다 서버에 새 결과가 왔는지 묻고, 오면 저절로 새로 엶 (같은 주로 두 번은 안 함).
 필요: pip install playwright
 """
 import datetime
 import functools
 import http.server
+import json
 import os
 import pathlib
 import subprocess
@@ -182,6 +184,38 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     if is_server:
         check(not page.is_enabled("button[data-side=buy]"), "서버판: 월요일이어도 새 결과가 들어오기 전이면 잠긴 채")
+        print("4) 서버판: 결과 대기 중 서버에 새 결과가 오면")
+        newer = {"week": None}
+
+        def fake_health(route):
+            r = route.fetch()
+            d = r.json()
+            if newer["week"]:
+                d["week"] = newer["week"]
+            route.fulfill(response=r, body=json.dumps(d), headers={**r.headers, "content-type": "application/json"})
+
+        page.route("**/api/health", fake_health)
+        page.evaluate("window.__alive = 1")
+        page.clock.fast_forward(61000)
+        page.wait_for_timeout(500)
+        check(page.evaluate("window.__alive") == 1, "서버에도 새 결과가 없으면 새로 열지 않음")
+        newer["week"] = "2026-12-27"
+        page.clock.fast_forward(61000)
+        reloaded = False
+        for _ in range(40):
+            page.wait_for_timeout(250)
+            try:
+                if page.evaluate("window.__alive") is None:
+                    reloaded = True
+                    break
+            except Exception:
+                pass
+        check(reloaded, "서버에 새 결과가 오면 1분 안에 저절로 새로 엶")
+        ready(page)
+        page.evaluate("window.__alive = 2")
+        page.clock.fast_forward(61000)
+        page.wait_for_timeout(800)
+        check(page.evaluate("window.__alive") == 2, "같은 주로는 두 번 새로 열지 않음 (되풀이 방지)")
     else:
         check(page.is_enabled("button[data-side=buy]"), "월요일이 되면 새로 고치지 않아도 사기 버튼이 다시 열림")
     ctx.close()

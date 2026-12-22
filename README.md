@@ -33,7 +33,7 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 | `tools/simulate.js` | 밸런스 기준 B1~B10을 검사합니다. 공략법 40가지(증시 논문에서 시험된 생각)가 거래 비용을 빼고도 이기는지 보고, 많이 시험한 효과까지 SPA 검정으로 봅니다. 전체 기간과, 앞 절반으로 맞추고 뒤 절반에서 보는 판정을 둘 다 통과해야 합니다. 결과는 `docs/밸런스_결과.md`에 남습니다. |
 | `tools/check_worlds.mjs` | 예시 세계 41개(규칙을 고르는 데 쓴 21개, 고른 뒤 한 번만 본 20개)에서 같은 방법이 통하는지 봅니다. 결과와 지난 시도 이력은 `docs/밸런스_검증.md`에 남습니다. |
 | `tests/e2e_check.py` | 처음 온 사람의 흐름을 실제 브라우저로 끝까지 눌러 봅니다. 휴대폰 크기와 PC 크기, 기록 옮기기(PC → 휴대폰)까지 봅니다. |
-| `tests/state_check.py` | 기록이 어긋나기 쉬운 순간을 봅니다. 탭 두 개에서 사고팔 때, 뒤로 가기로 예전 페이지가 돌아왔을 때, 켜 둔 채 토요일 밤 자정을 넘길 때. 서버판 주소를 주면 서버판에서도 봅니다. |
+| `tests/state_check.py` | 기록이 어긋나기 쉬운 순간을 봅니다. 탭 두 개에서 사고팔 때, 뒤로 가기로 예전 페이지가 돌아왔을 때, 켜 둔 채 토요일 밤 자정을 넘길 때. 서버판 주소를 주면 서버판에서도 보고, 결과 대기 중 새 결과가 오면 화면이 저절로 새로 열리는지도 봅니다. |
 | `js/vendor/qrcode.js` | 기록 옮기기 QR 코드를 그리는 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 (MIT, Kazuhiko Arase). 옮기기 창을 열 때만 불러옵니다. 라이선스: `js/vendor/LICENSE-qrcode-generator.txt` |
 | `server/worker.mjs` | 서버(Cloudflare Workers)입니다. `/api/…` 요청을 받고, 나머지 주소는 `_site/`의 정적 페이지를 그대로 돌려줍니다. |
 | `server/core.mjs` | 서버의 게임 규칙입니다. 사고팔기, 기기에서 올린 기록 검사, 주간 순위. 화면과 같은 `js/engine.js`로 계산합니다. |
