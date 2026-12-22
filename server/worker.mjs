@@ -309,7 +309,7 @@ const routes = {
     return json(Object.assign({ now: t, open: C.marketState(game, now).open }, liveCache.data));
   },
 
-  // 한 종목의 이번 주 흐름 (차트용): [[시각, x, 그 1분 사이 거래 수], ...]
+  // 한 종목의 이번 주 흐름 (차트용): 같은 1분(0~59초)마다 마지막 거래 [시각, x, 그 분 거래 수]. 한 주에 많아야 1만여 점
   'GET /api/live/hist': async (req, env, now, t) => {
     const id = new URL(req.url).searchParams.get('id') || '';
     if (!M.stockById.has(id)) throw new HttpError(404, '없는 종목이에요.');
@@ -318,14 +318,8 @@ const routes = {
     const rt = Date.now();
     const c = histCache.get(key);
     if (c && rt - c.at >= 0 && rt - c.at < HIST_TTL) return json(c.data);
-    const { results } = await env.DB.prepare('SELECT t, x FROM live_ev WHERE week = ? AND id = ? ORDER BY t DESC LIMIT 5000').bind(week, id).all();
-    results.reverse();
-    const events = [];
-    for (const r of results) {
-      const last = events[events.length - 1];
-      if (last && r.t - last[0] < 60000) events[events.length - 1] = [r.t, r.x, last[2] + 1]; // 화면 쪽 저장소와 같이 1분에 한 점
-      else events.push([r.t, r.x, 1]);
-    }
+    const { results } = await env.DB.prepare(C.LIVE_HIST_SQL).bind(week, id).all();
+    const events = results.map((r) => [r.t, r.x, r.c]);
     const data = { week, id, events };
     if (histCache.size > 400) histCache.clear();
     histCache.set(key, { at: rt, data });

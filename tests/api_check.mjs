@@ -32,15 +32,36 @@ check(a.data.me.live.cash === 10_000_000 && a.data.me.joinedWeek === h.data.week
 check((await call('GET', '/api/me')).status === 401, '열쇠 없이 내 기록을 볼 수 없음');
 check((await call('GET', '/api/me', null, 'x'.repeat(43))).status === 401, '틀린 열쇠로 볼 수 없음');
 
-// 사고팔기 (서버가 계산)
+// 사고팔기 (서버가 계산): 종목의 지금 실시간 값에서 출발해, 사는 만큼 오르고 파는 만큼 내리는 길을 따라 체결
 const C = await import('../server/core.mjs');
 const g = C.makeGame(await import('../server/gen/market.mjs'));
+const LR = g.E.curve.rules(g.CFG);
 const s = g.M.listed(g.LAST)[0];
+const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+// 화면처럼 /api/live로 지금 값을 받아 둠
+async function liveOf(id) {
+  const d = (await call('GET', '/api/live')).data;
+  const it = d.items.find((x) => x[0] === id);
+  return { x: it ? g.E.curve.decay(it[1], d.now - it[2], LR) : 0, n: it ? it[3] : 0, rev: it ? it[4] : 0, d };
+}
+const l0 = await liveOf(s.id);
+check(typeof l0.d.now === 'number' && l0.d.week === h.data.week && l0.d.open === true && Array.isArray(l0.d.items), '/api/live: 서버 시각, 측정 주, 장 열림, 종목마다 지금 값');
+const qb = g.E.quote(g.M, g.E.newPortfolio(g.CFG, h.data.week), s.id, 'buy', { amount: 1_000_000 }, g.LAST, { x0: l0.x, R: LR });
 const b = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 1_000_000, price: 1 }, A);
-check(b.status === 200 && b.data.fill.price === g.M.price(s, g.LAST), '사면 서버가 그 주 시세로 체결 (보낸 가격은 무시)');
+check(b.status === 200 && near(b.data.fill.price, qb.price) && near(b.data.fill.qty, qb.qty), '사면 서버가 지금 실시간 값에서 체결하고, 화면이 미리 계산한 값과 같음 (보낸 가격은 무시)');
 check(b.data.me.live.cash === 10_000_000 - 1_000_000 - Math.round(1_000_000 * g.CFG.feeRate), '현금이 금액과 수수료만큼 줄어듦');
-const q3 = await call('POST', '/api/trade', { id: s.id, side: 'buy', qty: 3 }, A);
-check(q3.status === 200 && q3.data.fill.qty === 3 && q3.data.fill.amount === 3 * g.M.price(s, g.LAST), '1주 단위로 사면 딱 그 수량 (금액 = 수량 × 그 주 시세)');
+check(Array.isArray(b.data.live) && b.data.live[0] === s.id && near(b.data.live[1], qb.x1) && b.data.live[1] > l0.x && b.data.live[4] === l0.rev + 1, '산 만큼 값이 오르고, 거래 뒤 값과 거래 번호를 돌려줌');
+const qq = g.E.quote(g.M, b.data.me.live, s.id, 'buy', { qty: 3 }, g.LAST, { x0: b.data.live[1], R: LR });
+const q3 = await call('POST', '/api/trade', { id: s.id, side: 'buy', qty: 3, px: qq.price }, A);
+check(q3.status === 200 && q3.data.fill.qty === 3 && q3.data.fill.amount === qq.amount, `1주 단위로 사면 딱 그 수량, 금액은 화면이 미리 계산한 그대로 (${qq.amount}원)`);
+const mv = await call('POST', '/api/trade', { id: s.id, side: 'buy', qty: 1, px: 1 }, A);
+check(mv.status === 409 && mv.data.code === 'moved' && Array.isArray(mv.data.live) && mv.data.live[0] === s.id, '창에 보인 1주 평균 가격보다 1% 넘게 비싸졌으면 체결하지 않고 지금 값을 돌려줌');
+check((await call('POST', '/api/trade', { id: s.id, side: 'buy', qty: 1, px: 'abc' }, A)).status === 400, '가격이 숫자가 아니면 거절');
+const l1 = await liveOf(s.id);
+check(near(l1.x, q3.data.live[1]) && l1.rev === l0.rev + 2 && l1.n >= 1, '/api/live: 거래한 종목의 지금 값, 거래 번호, 오늘 거래한 사람 수');
+const hist = await call('GET', '/api/live/hist?id=' + encodeURIComponent(s.id));
+check(hist.status === 200 && hist.data.events.length >= 1 && near(hist.data.events[hist.data.events.length - 1][1], q3.data.live[1]), '/api/live/hist: 종목 차트용 이번 주 흐름 (마지막 값 = 지금 값)');
+check((await call('GET', '/api/live/hist?id=nope')).status === 404, '없는 종목의 흐름은 404');
 const over = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 5_000_000 }, A);
 check(over.status === 400 && /30%/.test(over.data.error), '종목당 30% 한도를 넘으면 거절');
 const bad = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 'lots' }, A);
@@ -58,6 +79,7 @@ const B = cl.data.token;
 check((await call('POST', '/api/pair/claim', { code })).status === 404, '코드는 한 번만 쓸 수 있음');
 const sold = await call('POST', '/api/trade', { id: s.id, side: 'sell', all: true }, B);
 check(sold.status === 200, '연결한 기기에서 팔기');
+check(near(sold.data.live[1], l0.x), '산 만큼 다 팔면 값이 처음 자리로 돌아옴 (혼자 사고팔아 값을 올려 둘 수 없음)');
 const meA = await call('GET', '/api/me', null, A);
 check(Object.keys(meA.data.me.live.pos).length === 0 && meA.data.me.live.tx.length === 3, '처음 기기에서도 판 기록이 보임 (기록이 같이 움직임)');
 const dev = await call('GET', '/api/devices', null, A);
@@ -73,12 +95,19 @@ const cheat = structuredClone(prac);
 cheat.pf.cash = 99_000_000;
 check((await call('PUT', '/api/practice', { practice: cheat, baseAt: p1.data.practiceAt }, A)).status === 400, '숫자를 고친 연습 기록은 받지 않음');
 
-// 처음 시작할 때 이 기기 기록 옮기기: 고친 기록은 거절
-const forged = structuredClone(meA.data.me.live);
+// 처음 시작할 때 이 기기 기록 옮기기: 서버 없는 판에서 하던 기록(그 주 시세로 체결)은 다시 계산해 맞으면 받고, 고친 기록은 거절
+let old = g.E.newPortfolio(g.CFG, h.data.week);
+for (const [side, spec] of [['buy', { amount: 1_000_000 }], ['buy', { qty: 3 }], ['sell', { all: true }]]) {
+  const t = side === 'buy' ? g.E.buy(g.M, old, s.id, spec.amount, g.LAST, 1, { qty: spec.qty }) : g.E.sell(g.M, old, s.id, null, g.LAST, 1);
+  t.fill.week = g.weeks[g.LAST];
+  delete t.fill.w;
+  old = t.state;
+}
+const forged = structuredClone(old);
 forged.cash += 5_000_000;
 const f = await call('POST', '/api/players', { nick: '조작', live: forged });
 check(f.status === 400 && f.data.code === 'badState', '숫자를 고친 기록으로는 시작할 수 없음');
-const honest = await call('POST', '/api/players', { nick: '옮김', live: meA.data.me.live });
+const honest = await call('POST', '/api/players', { nick: '옮김', live: old });
 check(honest.status === 201 && honest.data.me.live.tx.length === 3, '진짜 기록은 그대로 옮겨짐 (1주 단위 거래 포함)');
 // 사고팔기 규칙을 거치지 않고 만든 기록: 한 종목에 90%
 const w1 = g.LAST - 1;

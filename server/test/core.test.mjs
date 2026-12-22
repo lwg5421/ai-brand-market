@@ -276,3 +276,55 @@ test('그사이 값이 바뀌면 거절: 보인 1주 평균 가격보다 1% 넘�
   assert.equal(C.trade(g, held, { id: s.id, side: 'sell', all: true, px: qs.price }, TUE, L(0.02)).ok, true);
   for (const bad of [-1, 0, '100', NaN, Infinity]) assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', qty: 1, px: bad }, TUE, L(0)).status, 400, `px ${bad}`);
 });
+
+test('차트 흐름: 거래가 쉬지 않고 이어져도 1분에 한 점, 화면 쪽 저장소와 서버 SQL이 같은 점을 만듦', async () => {
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const LV = createRequire(import.meta.url)('../../js/live.js');
+  const g = C.makeGame(D);
+  const s = g.M.listed(g.LAST)[0];
+  const B = g.M.price(s, g.LAST);
+  const week = g.weeks[g.LAST];
+  const t0 = Date.parse(week + 'T00:00:00+09:00') + 86400000 + 9 * 3600000 + 15000; // 월요일 9:00:15
+  // 30초마다 2시간 (240번), 오르내리며
+  const trades = [];
+  let x = 0;
+  for (let i = 0; i < 240; i++) { x += i % 3 === 2 ? -0.002 : 0.003; trades.push([t0 + i * 30000, Math.round(x * 1e6) / 1e6]); }
+  // 같은 밀리초에 세 번: 나중에 들어온 값이 그 분의 값
+  const tie = t0 + 240 * 30000 + 5000;
+  trades.push([tie, 0.01], [tie, 0.02], [tie, 0.015]);
+  const at = tie;
+  const mk = () => { const st = LV.createStore({ M: g.M, CFG: g.CFG, now: () => at }); st.setStatus('live', 'server'); return st; };
+
+  // 이 기기: 거래를 하나씩 받음
+  const local = mk();
+  trades.forEach(([t, v], i) => local.sync(s.id, v, t, 1, i + 1));
+  assert.notEqual(local.series(s, [t0 + 3600000 + 1000])[0].v, B, '1시간 뒤에도 그때 값이 보임 (하루가 한 점으로 뭉치지 않음)');
+
+  // 서버: 같은 거래를 live_ev에 넣고 GET /api/live/hist의 SQL로 읽음
+  const db = new DatabaseSync(':memory:');
+  const mig = readFileSync(new URL('../migrations/0002_live.sql', import.meta.url), 'utf8');
+  db.exec(mig.match(/CREATE TABLE live_ev[\s\S]*?\);/)[0]);
+  db.exec(mig.match(/CREATE INDEX live_ev_stock[^;]*;/)[0]);
+  const ins = db.prepare('INSERT INTO live_ev (id, week, t, x, side) VALUES (?, ?, ?, ?, 1)');
+  for (const [t, v] of trades) ins.run(s.id, week, t, v);
+  ins.run('other', week, t0 + 1000, 0.5); // 다른 종목
+  ins.run(s.id, g.weeks[g.LAST - 1], t0 + 2000, 0.5); // 지난주
+  const rows = db.prepare(C.LIVE_HIST_SQL).all(week, s.id).map((r) => [r.t, r.x, r.c]);
+  assert.equal(rows.length, 121, '2시간 = 120분, 그리고 같은 밀리초 세 번이 든 1분');
+  assert.ok(rows.slice(0, 120).every((r) => r[2] === 2), '1분마다 거래 2번');
+  assert.deepEqual(rows[120], [tie, 0.015, 3], '같은 시각이면 나중에 들어온 값');
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i][0] > rows[i - 1][0], '시각 순서');
+
+  // 서버 흐름을 받은 기기(지금 값을 받고 흐름으로 바꿈) = 거래를 하나씩 받은 기기: 1분마다 같은 값
+  const remote = mk();
+  const [lt, lx] = trades[trades.length - 1];
+  remote.sync(s.id, lx, lt, 1, trades.length);
+  remote.setHistory(s.id, rows);
+  const probe = [];
+  for (let t = t0 - 60000; t <= tie + 3 * 3600000; t += 60000) probe.push(t);
+  assert.deepEqual(remote.series(s, probe), local.series(s, probe), '서버 흐름으로 그린 차트 = 이 기기가 쌓은 차트');
+  const hour = 3600000;
+  assert.deepEqual(remote.candles(s, t0 - 15000, tie + hour, 5 * 60000), local.candles(s, t0 - 15000, tie + hour, 5 * 60000), '5분 봉도 같음');
+});

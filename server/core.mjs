@@ -65,6 +65,13 @@ export function holdOf(pf) {
   return { c: pf.cash, q };
 }
 
+// 종목 차트용 이번 주 흐름 (GET /api/live/hist): 같은 1분(0~59초)마다 그 분의 마지막 거래 [시각, x, 그 분 거래 수].
+// 한 종목의 거래는 값 순서(rev)대로 들어가 rowid가 클수록 나중 거래 (같은 시각이어도). 화면 쪽 저장소(js/live.js put)와 같은 묶음입니다.
+export const LIVE_HIST_SQL = `SELECT e.t AS t, e.x AS x, g.c AS c
+  FROM (SELECT max(rowid) AS r, count(*) AS c FROM live_ev WHERE week = ? AND id = ? GROUP BY CAST(t / 60000 AS INTEGER)) g
+  JOIN live_ev e ON e.rowid = g.r
+ ORDER BY e.t, e.rowid`;
+
 // 사기 창에 보인 1주 평균 가격(px)보다 이만큼 넘게 나빠졌으면 체결하지 않고 다시 확인하게 합니다
 // (창을 보는 사이 다른 참가자의 거래로 값이 움직였을 때). 좋아진 쪽은 그대로 체결합니다.
 export const SLIP = 0.01;

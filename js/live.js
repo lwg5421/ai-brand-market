@@ -37,6 +37,8 @@
     const emit = (e) => { for (const f of subs) { try { f(e); } catch (err) { console.error(err); } } };
     const xOf = (id, at) => { const e = cur.get(id); return e ? decay(e.x, (at || now()) - e.t, R) : 0; };
 
+    // 차트 점은 1분(0~59초)에 하나. 앞 점 시각에서 1분이 아니라 같은 분인지로 묶어야, 거래가 쉬지 않고 이어져도 하루가 한 점으로 뭉치지 않습니다
+    const sameMin = (a, b) => Math.floor(a / 60000) === Math.floor(b / 60000);
     const api = {
       R,
       now,
@@ -58,7 +60,8 @@
         cur.set(id, { x, t, n: n || 0 });
         if (!hist.has(id)) hist.set(id, []);
         const h = hist.get(id);
-        if (h.length && t - h[h.length - 1][0] < 60000) h[h.length - 1] = [t, x, (h[h.length - 1][2] || 1) + 1]; // 1분에 한 점 (거래 수는 더함)
+        const last = h[h.length - 1];
+        if (last && sameMin(t, last[0])) h[h.length - 1] = [t, x, (last[2] || 1) + 1]; // 같은 1분(0~59초) 안이면 한 점: 그 분의 마지막 값, 거래 수는 더함
         else h.push([t, x, 1]);
         if (side) lastTrade = { id, side, t };
         emit({ type: 'tick', id, side: side || null });
@@ -81,7 +84,7 @@
         const e = cur.get(id);
         const last = h[h.length - 1];
         if (e && (!last || e.t > last[0])) {
-          if (last && e.t - last[0] < 60000) h[h.length - 1] = [e.t, e.x, (last[2] || 1) + 1];
+          if (last && sameMin(e.t, last[0])) h[h.length - 1] = [e.t, e.x, (last[2] || 1) + 1];
           else h.push([e.t, e.x, 1]);
         }
         hist.set(id, h);
