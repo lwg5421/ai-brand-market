@@ -236,6 +236,28 @@ with sync_playwright() as p:
         check(page.inner_text("#big-price") != "" and "주" in page.inner_text("#big-chg"), "차트에 손을 대면 그 주 시세가 보임")
         page.mouse.move(5, 5)
         check(page.inner_text("#big-price") == price_before, "차트에서 손을 떼면 원래 시세로 돌아옴")
+    # 봉 차트: 주마다 막대 하나, 오른쪽 색 상자 = 지금 값, 마지막 막대 색 = '지난주보다' 색, 범위 막대, 표에 지난주보다
+    candle = page.evaluate("""() => {
+      const svg = document.querySelector('svg.candle[data-chart=stock]');
+      if (!svg) return null;
+      const rects = [...svg.querySelectorAll('rect:not(.now-tag)')];
+      const tag = svg.querySelector('rect.now-tag');
+      const tagText = tag ? tag.nextElementSibling.textContent : '';
+      const dot = document.querySelector('.range-bar i');
+      return { bars: rects.length, tagText, lastFill: rects.length ? rects[rects.length - 1].getAttribute('fill') : '',
+        tagFill: tag ? tag.getAttribute('fill') : '', chgClass: document.getElementById('big-chg').innerHTML,
+        range: [...document.querySelectorAll('.range-row .range-label')].map(e => e.textContent),
+        dotLeft: dot ? parseFloat(dot.style.left) : -1, weeks: document.querySelectorAll('#tbl tbody tr').length,
+        head: [...document.querySelectorAll('#tbl thead th')].map(e => e.textContent) };
+    }""")
+    check(candle is not None, "종목 차트가 봉 차트로 나옴")
+    if candle:
+        check(candle["bars"] == candle["weeks"] and candle["bars"] >= 2, f"주마다 막대 하나 ({candle['bars']}개 = 표 {candle['weeks']}줄)")
+        check(candle["tagText"].replace(",", "") == price_before.replace(",", "").replace("원", ""), f"오른쪽 색 상자가 지금 값 ({candle['tagText']})")
+        want = "var(--rise)" if 'class="up' in candle["chgClass"] else "var(--fall)" if 'class="down' in candle["chgClass"] else "#6a707c"
+        check(candle["lastFill"] == want and candle["tagFill"] == want, f"마지막 막대와 색 상자 색이 '지난주보다'와 같은 뜻 ({candle['lastFill']})")
+        check(any(r.endswith("주 범위") for r in candle["range"]) and 0 <= candle["dotLeft"] <= 100, f"범위 막대에 지금 자리 표시 ({candle['range']}, {candle['dotLeft']}%)")
+        check(candle["head"] == ["주", "시세", "지난주보다"], "표로 보기에 주마다 지난주보다")
     page.screenshot(path=str(OUT / "04_종목.png"), full_page=True)
     page.click("summary:has-text('시세는 이렇게 정해져요')")
     explain = page.locator("details:has(summary:has-text('시세는 이렇게 정해져요'))")

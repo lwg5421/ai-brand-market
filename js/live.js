@@ -103,8 +103,8 @@
         cur.set(id, { x, t, n: n || 0 });
         if (!hist.has(id)) hist.set(id, []);
         const h = hist.get(id);
-        if (h.length && t - h[h.length - 1][0] < 60000) h[h.length - 1] = [t, x]; // 1분에 한 점
-        else h.push([t, x]);
+        if (h.length && t - h[h.length - 1][0] < 60000) h[h.length - 1] = [t, x, (h[h.length - 1][2] || 1) + 1]; // 1분에 한 점 (거래 수는 더함)
+        else h.push([t, x, 1]);
         if (side) lastTrade = { id, side, t };
         emit({ type: 'tick', id, side: side || null });
       },
@@ -156,6 +156,37 @@
           while (k + 1 < ev.length && ev[k + 1][0] <= t) k++;
           const x = k >= 0 ? decay(ev[k][1], t - ev[k][0], R) : 0;
           out.push({ t, v: x ? Math.max(CFG.minPrice, M.roundTick(B * (1 + x))) : B });
+        }
+        return out;
+      },
+      // 이번 주 봉: t0부터 bucket(ms)마다 시작·최고·최저·끝 값과 거래 수.
+      // 값은 거래 때 뛰고 그 사이에는 기준가 쪽으로 돌아가기만 하므로, 최고·최저는 칸 처음·끝과 거래 바로 앞뒤 값 중에 있습니다.
+      candles(s, t0, t1, bucket) {
+        const B = M.price(s, LAST);
+        if (B == null || !(bucket > 0)) return [];
+        const ev = hist.get(s.id) || [];
+        const px = (x) => (x ? Math.max(CFG.minPrice, M.roundTick(B * (1 + x))) : B);
+        const xAt = (k, t) => (k >= 0 ? decay(ev[k][1], t - ev[k][0], R) : 0);
+        const out = [];
+        let k = -1;
+        for (let a = t0; a < t1; a += bucket) {
+          const b = Math.min(a + bucket, t1);
+          while (k + 1 < ev.length && ev[k + 1][0] <= a) k++;
+          const o = px(xAt(k, a));
+          let h = o;
+          let l = o;
+          let n = 0;
+          while (k + 1 < ev.length && ev[k + 1][0] <= b) {
+            const e = ev[k + 1];
+            const before = px(xAt(k, e[0]));
+            const after = px(e[1]);
+            h = Math.max(h, before, after);
+            l = Math.min(l, before, after);
+            n += e[2] || 1;
+            k++;
+          }
+          const c = px(xAt(k, b));
+          out.push({ t: a, o, h: Math.max(h, c), l: Math.min(l, c), c, n });
         }
         return out;
       },

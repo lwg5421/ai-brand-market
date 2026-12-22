@@ -198,7 +198,7 @@
       dev: (s) => LS.dev(s),
       people: (id) => LS.people(id),
       movers: (n, d) => LS.movers(n, d),
-      series: (s) => liveSeries(s),
+      candles: (s) => liveCandles(s),
     };
   }
   // 실전·둘러보기 화면에 넘기는 도구
@@ -218,28 +218,26 @@
     return v;
   }
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
-  // 이번 주 장(측정 다음 날 월요일 0시, 한국 시간)부터 지금까지. 점은 딱 떨어지는 시각에 찍고, 눈금은 0시(요일)와 몇 시간마다.
-  function liveSeries(s) {
+  // 이번 주 봉: 월요일 0시(한국 시간)부터 지금까지, 막대가 40개 안쪽이 되는 간격. 눈금은 0시(요일)와 몇 시간마다.
+  function liveCandles(s) {
     const t1 = Date.now();
     const t0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
     const span = t1 - t0;
     if (!(span > 10 * 60000)) return [];
-    const step = [5, 10, 15, 20, 30, 60, 120, 180, 360].find((m) => span / (m * 60000) <= 160) || 720;
-    const every = span <= 14 * 3600e3 ? 3 : span <= 40 * 3600e3 ? 6 : span <= 4 * 86400e3 ? 12 : 24; // 눈금 간격(시간)
-    const times = [];
-    for (let t = t0; t < t1; t += step * 60000) times.push(t);
-    times.push(t1);
-    return LS.series(s, times).map((p, i) => {
-      const d = new Date(p.t + 9 * 3600e3);
+    const mins = [10, 15, 20, 30, 60, 120, 180, 240, 360, 720].find((m) => span / (m * 60000) <= 40) || 1440;
+    const every = span <= 14 * 3600e3 ? 3 : span <= 40 * 3600e3 ? 6 : span <= 4 * 86400e3 ? 12 : 24;
+    const hh = (n) => String(n).padStart(2, '0');
+    return LS.candles(s, t0, t1, mins * 60000).map((c) => {
+      const d = new Date(c.t + 9 * 3600e3);
       const h = d.getUTCHours();
       const m = d.getUTCMinutes();
-      const onGrid = i < times.length - 1 && m === 0 && h % every === 0;
-      return {
-        label: `${DAYS[d.getUTCDay()]} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      const onGrid = m === 0 && h % every === 0;
+      return Object.assign(c, {
+        v: c.c,
+        mins,
+        label: `${DAYS[d.getUTCDay()]} ${hh(h)}:${hh(m)}`,
         tick: onGrid ? (h === 0 ? DAYS[d.getUTCDay()] + '요일' : `${h}시`) : null,
-        v: p.v,
-        t: p.t,
-      };
+      });
     });
   }
 
@@ -300,17 +298,27 @@
       if (slot && LS.active() && !slot.contains(document.activeElement)) slot.innerHTML = V.liveMoversList(pageCtx(), liveTab);
     }, 1500);
   }
+  // 실시간 값이 바뀌면 종목 차트(실시간·주간 모두)와 범위 막대를 다시 그립니다. 훑는 중이거나 차트에 키보드가 있으면 건너뜀.
   function redrawLiveChart() {
-    const svg = app.querySelector('[data-chart="stock-live"]');
-    if (!svg || scrubbing || document.activeElement === svg || PAGE.kind !== 'stock') return;
+    if (PAGE.kind !== 'stock' || scrubbing || !LS || !LS.active()) return;
+    const svg = app.querySelector('[data-chart="stock-live"], [data-chart="stock"]');
+    if (!svg || document.activeElement === svg) return;
     const s = M.stockById.get(PAGE.id);
-    const series = s ? liveSeries(s) : [];
-    if (series.length < 2) return;
+    if (!s) return;
+    const isLive = svg.dataset.chart === 'stock-live';
+    const lc = liveCandles(s);
+    const now = LS.price(s);
+    const cs = isLive ? lc : V.stockWeekCandles(s, LAST, lc, now);
+    if (cs.length < 2) return;
     const tmp = document.createElement('div');
-    tmp.innerHTML = V.chartSvg(series, { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), unit: '시간' });
+    tmp.innerHTML = V.candleSvg(cs, isLive ? V.liveCandleOpts(s) : V.weekCandleOpts(s));
     const next = tmp.firstElementChild;
     svg.replaceWith(next);
-    bindStockChart(next, series, true);
+    bindStockChart(next, cs, isLive);
+    const rg = app.querySelector('[data-slot="stock-range"]');
+    if (rg) rg.innerHTML = V.stockRanges(V.priceSeries(s, LAST), now, lc);
+    const int = app.querySelector('.chart-int');
+    if (int && lc.length) int.textContent = '막대 하나 ' + V.intervalText(lc[0].mins);
   }
 
   /* ---------- 자산 계산 ---------- */
@@ -347,7 +355,8 @@
    */
   function bindChart(svg, series, onPick) {
     if (!svg || series.length < 2) return;
-    const { W, vals, x, y, ix } = V.chartGeom(series, svg.viewBox.baseVal.width || 360);
+    const W0 = svg.viewBox.baseVal.width || 360;
+    const { W, vals, x, y, ix } = svg.dataset.kind === 'candle' ? V.candleGeom(series, W0, svg.dataset.vol === '1') : V.chartGeom(series, W0);
     const cross = svg.querySelector('.cross');
     const vline = cross.querySelector('line');
     const dot = cross.querySelector('circle');
@@ -391,7 +400,8 @@
     }
     const liveSvg = app.querySelector('[data-chart="stock-live"]');
     const svg = liveSvg || app.querySelector('[data-chart="stock"]');
-    if (svg) bindStockChart(svg, liveSvg ? liveSeries(s) : V.priceSeries(s, ctx.w), !!liveSvg);
+    const live = ctx.px && ctx.live ? liveCandles(s) : null;
+    if (svg) bindStockChart(svg, liveSvg ? live : V.stockWeekCandles(s, ctx.w, live, live ? ctx.px(s) : null), !!liveSvg);
   }
 
   // 차트를 훑으면 위의 큰 숫자가 그때 값으로 바뀌고, 손을 떼면 지금 값으로 돌아옵니다.
