@@ -65,8 +65,8 @@
     function termText(key, opts = {}) {
       const lv = CFG.live || {};
       const T = {
-        candle: ['봉 차트', '막대 하나가 한 주예요. 빨간 막대는 지난주보다 오른 주, 파란 막대는 내린 주이고, 막대 길이가 오르내린 폭이에요. 회색 납작한 막대는 그대로였거나 첫 주예요. 오른쪽 색 상자와 점선은 지금 값이에요.'],
-        candleLive: ['봉 차트', '막대 하나가 위에 적힌 시간 동안의 움직임이에요. 빨간 막대는 그사이 오른 것, 파란 막대는 내린 것이에요. 위아래 가는 선은 그사이 가장 높고 낮았던 값이고, 아래 막대는 거래 수예요. 회색 점선은 이번 주 기준가, 색 점선과 오른쪽 색 상자는 지금 값이에요.'],
+        candle: ['봉 차트', '막대 하나가 한 주예요. 빨간 막대는 지난주보다 오른 주, 파란 막대는 내린 주이고, 막대 길이가 오르내린 폭이에요. 회색 납작한 막대는 그대로였거나 첫 주예요. 오른쪽 색 상자와 점선은 지금 값이고, 가진 종목이면 검은 점선이 내 평단가예요.'],
+        candleLive: ['봉 차트', '막대 하나가 위에서 고른 시간(1분, 5분, 30분, 1시간) 동안의 움직임이에요. 빨간 막대는 그사이 오른 것, 파란 막대는 내린 것이에요. 위아래 가는 선은 그사이 가장 높고 낮았던 값이고, 아래 막대는 거래 수예요. 회색 점선은 이번 주 기준가, 색 점선과 오른쪽 색 상자는 지금 값, 검은 점선은 내 평단가예요(가진 종목만).'],
         index: ['AI 지수', `상장 종목을 모두 같은 금액씩 사 두었다면 얼마가 됐을지 보여 주는 숫자예요. ${weekDate(M.weeks[0])} 주를 1,000으로 잡았어요. 내 수익률이 AI 지수보다 높으면 이겨요.`],
         vs: ['AI 지수보다 %p', '내 수익률에서 같은 기간 AI 지수 수익률을 뺀 차이예요. +면 AI 지수보다 잘하고 있는 거예요. %p(퍼센트포인트)는 두 수익률의 차이를 나타내는 단위예요.'],
         week: ['이번 주 장', `월요일부터 토요일까지 사고팔 수 있어요. 일요일은 AI ${N_AI}곳의 답을 모아 순위를 다시 매기는 날(측정)이라 휴장이고, 월요일에 새 결과로 값이 바뀌어요.`],
@@ -76,6 +76,7 @@
         share: ['AI 점유율', `AI ${N_AI}곳에 이 업종 질문을 했을 때, 답에 나온 브랜드 점수 가운데 이 브랜드가 차지한 몫이에요. 클수록 값이 높아요.`],
         listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
         theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
+        avgCost: ['평단가', '1주를 평균 얼마에 샀는지예요. 여러 번 나눠 샀으면 산 금액을 받은 수량으로 나눈 값이에요(수수료는 빼고). 일부를 팔아도 평단가는 그대로예요. 지금 1주 값이 평단가보다 높으면 수익이에요.'],
         value: ['평가금액', '가진 주식을 지금 값으로 계산한 금액이에요. 지금 팔면 여기서 수수료만 빠져요.'],
         qty: ['수량', '가진 주식 수예요. 사기 창에서 ‘금액’으로 사면 1주보다 작게 나눠서도 살 수 있어서, 소수점까지 보일 수 있어요.'],
         live: ['지금 움직이는 종목', `평일에는 참가자가 사면 값이 오르고 팔면 내려요. ${Math.round((lv.depth || 1e8) / 100 / 10000)}만 원어치 거래가 약 1%를 움직여요. 기준가에서 위아래 ${Math.round((lv.cap || 0.1) * 100)}%까지만 움직이고, 거래가 없으면 ${Math.round((lv.halfLifeMin || 180) / 60)}시간마다 기준가와의 차이가 절반으로 줄어요.`],
@@ -393,7 +394,7 @@
      * 실시간: 막대 하나가 몇십 분~몇 시간. 위아래 가는 선은 그사이 최고·최저, 아래 막대는 거래 수.
      * 오른쪽 색 상자와 점선은 지금 값 (색은 지난주보다 오름·내림). 그리기와 손가락 반응(app.js bindChart)이 같은 좌표를 씁니다.
      */
-    function candleGeom(cs, W = 360, vol = false) {
+    function candleGeom(cs, W = 360, vol = false, extra = []) {
       const big = W >= 460;
       const n = cs.length;
       const volH = vol ? (big ? 56 : 44) : 0;
@@ -409,6 +410,7 @@
         if (c.h > hi) hi = c.h;
         if ((c.n || 0) > nmax) nmax = c.n;
       }
+      for (const v of extra) if (v != null && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } // 평단가도 보이게
       const vmax = Math.max(1, nmax);
       const span = hi - lo || hi * 0.05 || 1;
       const plotW = W - padX - padR;
@@ -423,7 +425,8 @@
 
     function candleSvg(cs, opts) {
       const vol = !!opts.vol;
-      const g = candleGeom(cs, opts.w || chartWidth(), vol);
+      const fit = opts.avg != null && opts.fitAvg ? [opts.avg] : []; // 주간 차트는 평단가까지 보이게 범위를 넓힘
+      const g = candleGeom(cs, opts.w || chartWidth(), vol, fit);
       const { W, H, padT, padX, padR, plotW, slot, lo, hi, x, y, base, priceBot } = g;
       const ink = CHART_INK.light;
       const n = cs.length;
@@ -471,9 +474,10 @@
           + `<text x="${tx.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(cs[i].tick || shortDate(cs[i].label))}</text>`;
       }).join('');
 
-      // 이번 주 기준가 (실시간): 회색 점선
+      // 이번 주 기준가 (실시간): 회색 점선. 평단가와 같은 높이면(이번 주에 기준가로 산 종목) 평단가 선 하나로 합침
       const ref = opts.ref;
-      const refLine = ref != null && y(ref) >= padT && y(ref) <= priceBot
+      const sameRef = ref != null && opts.avg != null && Math.abs(y(ref) - y(opts.avg)) < 2;
+      const refLine = ref != null && !sameRef && y(ref) >= padT && y(ref) <= priceBot
         ? `<line class="ref-line" x1="${padX}" x2="${W - padR}" y1="${y(ref).toFixed(1)}" y2="${y(ref).toFixed(1)}" stroke="${ink.text}" stroke-width="1" stroke-dasharray="4 3" opacity="0.6"/>`
           + `<text x="${padX + 2}" y="${(y(ref) - 4).toFixed(1)}" font-size="10.5" fill="${ink.text}" stroke="#fff" stroke-width="3" paint-order="stroke">기준가</text>`
         : '';
@@ -505,6 +509,22 @@
         });
       }
 
+      // 내 평단가: 검은 점선과 왼쪽 글씨. 범위 밖이면(실시간) 위·아래 끝에 글씨만. 기준가 글씨와 겹치면 오른쪽으로 비킴
+      let avgMark = '';
+      if (opts.avg != null) {
+        const ya = y(opts.avg);
+        const text = `${sameRef ? '평단가(기준가)' : '평단가'} ${won(opts.avg)}`;
+        const halo = 'stroke="#fff" stroke-width="3" paint-order="stroke"';
+        if (ya >= padT - 0.5 && ya <= priceBot + 0.5) {
+          const lx = ref != null && !sameRef && Math.abs(y(ref) - ya) < 14 ? padX + 48 : padX + 2;
+          avgMark = `<line class="avg-line" x1="${padX}" x2="${W - padR}" y1="${ya.toFixed(1)}" y2="${ya.toFixed(1)}" stroke="${ink.cross}" stroke-width="1.2" stroke-dasharray="6 4" opacity="0.7"/>`
+            + `<text class="avg-label" x="${lx}" y="${(ya - 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="${ink.cross}" ${halo}>${esc(text)}</text>`;
+        } else {
+          const above = ya < padT;
+          avgMark = `<text class="avg-label avg-off" x="${padX + 2}" y="${(above ? padT + 8 : priceBot - 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="${ink.cross}" ${halo}>${esc(text)} ${above ? '▲' : '▼'}</text>`;
+        }
+      }
+
       // 지금 값: 점선과 오른쪽 색 상자
       const tagW = padR - 4;
       const nowMark = `<line x1="${padX}" x2="${W - padR}" y1="${yNow.toFixed(1)}" y2="${yNow.toFixed(1)}" stroke="${colNow}" stroke-width="1.2" stroke-dasharray="1 3" stroke-linecap="round"/>`
@@ -513,10 +533,10 @@
 
       return `<svg class="chart candle" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-roledescription="차트"
           aria-label="${esc(opts.label)}. ${esc(cs[0].label)} ${esc(opts.fmt(cs[0].c))}에서 ${esc(cs[last].label)} ${esc(opts.fmt(now))}. 방향키로 ${opts.unit || '주'}마다 값을 볼 수 있어요."
-          data-chart="${esc(opts.id)}" data-kind="candle"${vol ? ' data-vol="1"' : ''}>
+          data-chart="${esc(opts.id)}" data-kind="candle"${vol ? ' data-vol="1"' : ''}${fit.length ? ` data-fit="${fit[0]}"` : ''}>
         ${grid}
         <line x1="${padX}" x2="${W - padR}" y1="${base}" y2="${base}" stroke="${ink.axis}" stroke-width="1"/>
-        ${ticks}${vols}${refLine}${bars}${nowMark}
+        ${ticks}${vols}${refLine}${bars}${avgMark}${nowMark}
         <g class="cross" visibility="hidden">
           <line y1="${padT - 6}" y2="${base}" stroke="${ink.cross}" stroke-width="1" stroke-opacity="0.45"/>
           <circle r="4" fill="${ink.cross}" stroke="${ink.ring}" stroke-width="2"/>
@@ -543,13 +563,16 @@
       Object.assign(lastC, { c: now, v: now, h: hi, l: lo });
       return wc;
     }
-    const weekCandleOpts = (s) => ({ id: 'stock', label: s.name + ' 주간 시세', fmt: won, unit: '주' });
+    // 가진 종목이면 평단가(산 금액 ÷ 수량)
+    const avgOf = (pf, s) => { const p = pf && pf.pos ? pf.pos[s.id] : null; return p && p.qty > 1e-9 ? p.cost / p.qty : null; };
+    const weekCandleOpts = (s, pf) => ({ id: 'stock', label: s.name + ' 주간 시세', fmt: won, unit: '주', avg: avgOf(pf, s), fitAvg: true });
 
     // 실시간 봉 차트 설정 (처음 그릴 때와 다시 그릴 때 같게)
-    function liveCandleOpts(s) {
-      return { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), prev: LAST > 0 ? M.price(s, LAST - 1) : null, vol: true, unit: '막대' };
+    function liveCandleOpts(s, pf) {
+      return { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), prev: LAST > 0 ? M.price(s, LAST - 1) : null, vol: true, unit: '막대', avg: avgOf(pf, s) };
     }
-    const intervalText = (mins) => (mins >= 60 ? `${mins / 60}시간` : `${mins}분`);
+    // 종목 차트의 봉 단위 (실시간이 있을 때). 값은 분, week는 주간 봉
+    const CHART_TABS = [['1', '1분'], ['5', '5분'], ['30', '30분'], ['60', '1시간'], ['week', '주간']];
 
     // 범위 막대: 최저~최고 사이에서 지금 값의 자리
     function rangeRow(label, lo, hi, now) {
@@ -1056,8 +1079,11 @@
       const posHtml = pos ? (() => {
         const val = pos.qty * p;
         const r = val / pos.cost - 1;
+        const avg = pos.cost / pos.qty;
         return `<section class="sec" id="my-stock"><h2 class="sec-title">내 주식</h2>
           <dl class="hold">
+            <div><dt>평단가${info('avgCost')}</dt><dd class="num" id="my-avg">${won(avg)}</dd></div>
+            <div><dt>지금 1주</dt><dd class="num"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</dd></div>
             <div><dt>평가금액${info('value')}</dt><dd class="num"${L ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</dd></div>
             <div><dt>수익</dt><dd class="${sign(r)} num"${L ? ` data-pr="${esc(s.id)}"` : ''}>${won(val - pos.cost)} (${esc(pct(r, 2))})</dd></div>
             <div><dt>수량${info('qty')}</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>
@@ -1098,22 +1124,20 @@
       const gBrand = genrank.brand(s);
       const home = link.home();
       // 차트: 실시간(이번 주 평일 참가자 거래)과 주간(GenRank 결과마다). 둘 다 봉 차트.
-      const tabLive = !!L && ctx.chartTab !== 'week';
-      const lcAll = L ? L.candles(s) : null;
-      const lc = tabLive ? lcAll : null;
+      const tab = L ? (ctx.chartTab || '30') : 'week';
+      const tabLive = !!L && tab !== 'week';
+      const lcAll = L ? L.candles(s) : null; // 이번 주 전체 (범위 막대, 주간 차트의 이번 주 막대)
+      const lc = tabLive ? L.candlesAt(s, Number(tab)) : null; // 고른 봉 단위로 최근 몇십 개
       const wc = stockWeekCandles(s, w, lcAll, L ? p : null);
       const periods = L
-        ? `<div class="chart-periods" role="group" aria-label="차트 기간">
-          <button type="button" data-action="chart-tab" data-tab="live" aria-pressed="${tabLive}">실시간</button>
-          <button type="button" data-action="chart-tab" data-tab="week" aria-pressed="${!tabLive}">주간</button>
-        </div>`
+        ? `<div class="chart-periods" role="group" aria-label="봉 하나의 시간">${CHART_TABS.map(([k, t]) => `<button type="button" data-action="chart-tab" data-tab="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`
         : '<span class="chart-unit">주간</span>';
       const topRight = tabLive
-        ? (lc.length ? `<span class="chart-int">막대 하나 ${esc(intervalText(lc[0].mins))}</span>` : '')
+        ? ''
         : wc.length >= 2 ? '<button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button>' : '';
       const body = tabLive
-        ? (lc.length >= 2 ? candleSvg(lc, liveCandleOpts(s)) : '<p class="small muted chart-empty">이번 주 거래가 쌓이면 그려져요.</p>')
-        : wc.length >= 2 ? candleSvg(wc, weekCandleOpts(s)) : '<p class="small muted chart-empty">주간 시세는 2주가 쌓이면 그려져요.</p>';
+        ? (lc.length >= 2 ? candleSvg(lc, liveCandleOpts(s, ctx.pf)) : '<p class="small muted chart-empty">이번 주 거래가 쌓이면 그려져요.</p>')
+        : wc.length >= 2 ? candleSvg(wc, weekCandleOpts(s, ctx.pf)) : '<p class="small muted chart-empty">주간 시세는 2주가 쌓이면 그려져요.</p>';
       // 실시간이 있으면 기간 버튼은 늘 보이게 (주간 값이 아직 1주뿐이어도 실시간으로 돌아갈 수 있게)
       const chart = L || wc.length >= 2 ? `<div class="chart-wrap" data-slot="stock-chart">
           <div class="chart-top">${periods}${info(tabLive ? 'candleLive' : 'candle')}${topRight}</div>
@@ -1258,7 +1282,7 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
-      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, intervalText, stockRanges, candleTable,
+      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
       viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,

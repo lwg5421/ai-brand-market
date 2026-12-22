@@ -188,7 +188,10 @@
   /* ---------- 평일 실시간 값 (js/live.js) ---------- */
 
   let liveTab = 'up';     // 지금 움직이는 종목: 오르는 중 / 내리는 중
-  let chartTab = 'live';  // 종목 차트: 실시간 / 주간
+  // 종목 차트의 봉 단위: '1'·'5'·'30'·'60'(분) 또는 'week'(주간). 고른 것은 이 기기에 기억
+  const CHART_KEY = 'abm.chart';
+  const chartTabOk = (v) => V.CHART_TABS.some(([k]) => k === v);
+  let chartTab = (() => { try { const v = localStorage.getItem(CHART_KEY); return chartTabOk(v) ? v : '30'; } catch (e) { return '30'; } })();
   let scrubbing = false;  // 차트를 훑는 동안에는 큰 숫자를 바꾸지 않음
   let previewCtl = null;
 
@@ -200,7 +203,8 @@
       dev: (s) => LS.dev(s),
       people: (id) => LS.people(id),
       movers: (n, d) => LS.movers(n, d),
-      candles: (s) => liveCandles(s),
+      candles: (s) => weekLive(s),             // 이번 주 전체 (범위 막대, 주간 차트의 이번 주 막대)
+      candlesAt: (s, m) => liveCandles(s, m),  // 고른 봉 단위로 최근 몇십 개
     };
   }
   // 실전·둘러보기 화면에 넘기는 도구
@@ -220,8 +224,9 @@
     return v;
   }
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
-  // 이번 주 봉: 월요일 0시(한국 시간)부터 지금까지, 막대가 40개 안쪽이 되는 간격. 눈금은 0시(요일)와 몇 시간마다.
-  function liveCandles(s) {
+  // 이번 주 전체 봉: 월요일 0시(한국 시간)부터 지금까지, 막대가 40개 안쪽이 되는 간격. 눈금은 0시(요일)와 몇 시간마다.
+  // (범위 막대와 주간 차트의 이번 주 막대에 씀. 화면의 실시간 차트는 아래 liveCandles)
+  function weekLive(s) {
     const t1 = Date.now();
     const t0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
     const span = t1 - t0;
@@ -310,21 +315,43 @@
     const s = M.stockById.get(PAGE.id);
     if (!s) return;
     const isLive = svg.dataset.chart === 'stock-live';
-    const lc = liveCandles(s);
+    const all = weekLive(s);
     const now = LS.price(s);
-    const cs = isLive ? lc : V.stockWeekCandles(s, LAST, lc, now);
+    const cs = isLive ? liveCandles(s, Number(chartTab)) : V.stockWeekCandles(s, LAST, all, now);
     if (cs.length < 2) return;
+    const pf = S ? S.live : null;
     const tmp = document.createElement('div');
-    tmp.innerHTML = V.candleSvg(cs, isLive ? V.liveCandleOpts(s) : V.weekCandleOpts(s));
+    tmp.innerHTML = V.candleSvg(cs, isLive ? V.liveCandleOpts(s, pf) : V.weekCandleOpts(s, pf));
     const next = tmp.firstElementChild;
     svg.replaceWith(next);
     bindStockChart(next, cs, isLive);
     const rg = app.querySelector('[data-slot="stock-range"]');
-    if (rg) rg.innerHTML = V.stockRanges(V.priceSeries(s, LAST), now, lc);
+    if (rg) rg.innerHTML = V.stockRanges(V.priceSeries(s, LAST), now, all);
     const tb = !isLive && document.getElementById('tbl');
     if (tb) tb.innerHTML = V.candleTable(cs); // 표의 이번 주 줄도 지금 값으로
-    const int = app.querySelector('.chart-int');
-    if (int && lc.length) int.textContent = '막대 하나 ' + V.intervalText(lc[0].mins);
+  }
+
+  // 고른 봉 단위(분)로 최근 막대 몇십 개: PC 60개, 휴대폰 40개. 월요일 0시(한국 시간)보다 앞은 없음.
+  // 1분이면 최근 1시간, 5분이면 5시간, 30분이면 30시간, 1시간이면 60시간(PC). 눈금은 단위에 맞춰 10분·1시간·6시간·12시간마다.
+  const TICK_MIN = { 1: 10, 5: 60, 30: 360, 60: 720 };
+  function liveCandles(s, mins) {
+    const m = TICK_MIN[mins] ? mins : 30;
+    const t1 = Date.now();
+    const week0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
+    if (!(t1 - week0 > 60000)) return [];
+    const bucket = m * 60000;
+    const bars = window.matchMedia('(min-width: 1024px)').matches ? 60 : 40;
+    const cur = week0 + Math.floor((t1 - week0) / bucket) * bucket; // 지금 막대의 시작
+    const t0 = Math.max(week0, cur - (bars - 1) * bucket);
+    const hh = (n) => String(n).padStart(2, '0');
+    return LS.candles(s, t0, t1, bucket).map((c) => {
+      const d = new Date(c.t + 9 * 3600e3);
+      const h = d.getUTCHours();
+      const mm = d.getUTCMinutes();
+      const day = h * 60 + mm;
+      const tick = day % TICK_MIN[m] === 0 ? (day === 0 ? DAYS[d.getUTCDay()] + '요일' : mm === 0 ? `${h}시` : `${hh(h)}:${hh(mm)}`) : null;
+      return Object.assign(c, { v: c.c, mins: m, label: `${DAYS[d.getUTCDay()]} ${hh(h)}:${hh(mm)}`, tick });
+    });
   }
 
   /* ---------- 자산 계산 ---------- */
@@ -362,7 +389,8 @@
   function bindChart(svg, series, onPick) {
     if (!svg || series.length < 2) return;
     const W0 = svg.viewBox.baseVal.width || 360;
-    const { W, vals, x, y, ix } = svg.dataset.kind === 'candle' ? V.candleGeom(series, W0, svg.dataset.vol === '1') : V.chartGeom(series, W0);
+    const fit = svg.dataset.fit ? [Number(svg.dataset.fit)] : []; // 평단가까지 넓힌 세로 범위 (그릴 때와 같게)
+    const { W, vals, x, y, ix } = svg.dataset.kind === 'candle' ? V.candleGeom(series, W0, svg.dataset.vol === '1', fit) : V.chartGeom(series, W0);
     const cross = svg.querySelector('.cross');
     const vline = cross.querySelector('line');
     const dot = cross.querySelector('circle');
@@ -406,8 +434,8 @@
     }
     const liveSvg = app.querySelector('[data-chart="stock-live"]');
     const svg = liveSvg || app.querySelector('[data-chart="stock"]');
-    const live = ctx.px && ctx.live ? liveCandles(s) : null;
-    if (svg) bindStockChart(svg, liveSvg ? live : V.stockWeekCandles(s, ctx.w, live, live ? ctx.px(s) : null), !!liveSvg);
+    const live = ctx.px && ctx.live;
+    if (svg) bindStockChart(svg, liveSvg ? liveCandles(s, Number(chartTab)) : V.stockWeekCandles(s, ctx.w, live ? weekLive(s) : null, live ? ctx.px(s) : null), !!liveSvg);
   }
 
   // 차트를 훑으면 위의 큰 숫자가 그때 값으로 바뀌고, 손을 떼면 지금 값으로 돌아옵니다.
@@ -568,6 +596,7 @@
       ? (pe ? Math.min(Math.floor(maxBuy / pe), live && B ? Math.floor(LV.buyMove(B, LS.x(id), maxBuy, LS.R).qty + 1e-9) : Infinity) : 0)
       : (pos ? pos.qty : 0);
     const top = Math.floor(maxQty + 1e-9); // 1주씩 고를 수 있는 가장 큰 수
+    const avg0 = pos && pos.qty > 1e-9 ? pos.cost / pos.qty : null; // 지금 평단가 (가진 종목만)
     const capNote = limitByWeight ? ` (한 종목 최대 ${Math.round(CFG.maxWeight * 100)}%)${V.info('cap')}` : '';
 
     const formHtml = (unit) => {
@@ -590,6 +619,8 @@
           ${byQty ? '<li><span>주문 금액</span><strong class="num" id="sum">0원</strong></li>' : ''}
           <li><span>수수료 ${(fee * 100).toFixed(1)}%${V.info('fee')}</span><strong class="num" id="fee">0원</strong></li>
           ${byQty ? '' : `<li><span>${isBuy ? '받을 수량' : '팔 수량'}</span><strong class="num" id="qty">0주</strong></li>`}
+          ${avg0 != null ? `<li><span>평단가${V.info('avgCost')}</span><strong class="num" id="avgc">${won(avg0)}</strong></li>` : ''}
+          ${!isBuy && avg0 != null ? '<li><span>팔면 수익</span><strong class="num" id="pnl">–</strong></li>' : ''}
           ${live ? `<li><span>예상 평균 가격${V.info('avg')}</span><strong class="num" id="avg">–</strong></li>
           <li><span>주문 뒤 가격${V.info('after')}</span><strong class="num" id="after">–</strong></li>` : ''}
         </ul>
@@ -626,6 +657,25 @@
         avgEl.textContent = won(sum / n);
         afterEl.innerHTML = `${won(after)} ${V.changeText(after / p - 1, 2)}`;
       };
+      // 가진 종목: 사면 바뀔 평단가, 팔면 수익(수수료 뺌). q = 수량, m = 수수료 빼기 전 금액.
+      // 체결과 같은 기준으로 계산합니다: 지금은 주문이 이번 주 시세(pe)로 체결돼요 (E.buy·E.sell, 서버도 같음).
+      const costRows = (q, m) => {
+        if (avg0 == null) return;
+        const ok = q > 0 && m > 0;
+        if (isBuy) {
+          const nv = ok ? (pos.cost + m) / (pos.qty + q) : avg0;
+          $('#avgc').textContent = Math.round(nv) === Math.round(avg0) ? won(avg0) : `${won(avg0)} → ${won(nv)}`; // 그대로면 화살표 없이
+          return;
+        }
+        const el = $('#pnl');
+        if (!ok) { el.className = 'num'; el.textContent = '–'; return; }
+        const part = pos.cost * (Math.min(q, pos.qty) / pos.qty);
+        const net = m - Math.round(m * fee);
+        const g = Math.round(net - part);
+        const r = net / part - 1;
+        el.className = `${sign(r)} num`;
+        el.textContent = `${g > 0 ? '+' : g < 0 ? '-' : ''}${won(Math.abs(g))} (${pct(r, 2)})`;
+      };
       const update = () => {
         const input = $('#amt');
         let msg = '';
@@ -643,6 +693,7 @@
           $('#sum').textContent = won(sum);
           $('#fee').textContent = won(sum * fee);
           if (live) liveRows(n, sum, x1);
+          costRows(n, n * (pe || 0));
           // 1주보다 적게 남았을 때(금액으로 샀거나 정수만 팔고 남은 조각): 1주 단위로는 못 파니 '전부'를 알려 줌
           if (!isBuy && top < 1 && !sellAll) msg = `가진 수량이 ${qtyFmt(pos.qty)}주라 1주씩은 팔 수 없어요. ‘전부’를 누르면 모두 팔아요.`;
           else if (n > maxQty + 1e-9) msg = isBuy ? overMsg : '가진 수량보다 많이 팔 수 없어요.';
@@ -665,6 +716,7 @@
           }
           $('#qty').textContent = qtyFmt(qty) + '주';
           if (live) liveRows(qty, a, x1);
+          costRows(sellAll ? pos.qty : pe ? a / pe : 0, sellAll ? pos.qty * pe : a);
           const max = isBuy ? maxBuy : Math.floor(have);
           if (a > max) msg = isBuy ? overMsg : '가진 금액보다 많이 팔 수 없어요.';
           ok = a > 0 && a <= max;
@@ -1005,7 +1057,7 @@
     const live = !!ctx.px;
     return `<ul class="list">${rows.map(({ s, pos, val, r }) => `<li><a class="row" href="${esc(V.stockHref(ctx, s))}">
       ${V.pic(s.cat)}
-      <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주 · ${esc(M.catByKey.get(s.cat).name)}</span></span>
+      <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주 · 평단 ${won(pos.cost / pos.qty)}</span></span>
       <span class="row-end"><span class="row-price num"${live ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</span><span class="row-chg"${live ? ` data-hr="${esc(s.id)}"` : ''}>${V.changeText(r, 2)}</span></span>
     </a></li>`).join('')}</ul>`;
   }
@@ -1036,7 +1088,7 @@
       <h2 class="sec-title">거래 내역</h2>
       ${txs.length ? `<ul class="list">${txs.map((t) => {
         const s = M.stockById.get(t.id);
-        return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(s ? s.name : t.id)} ${t.side === 'buy' ? '<span class="up">샀어요</span>' : '<span class="down">팔았어요</span>'}</span><span class="row-sub">${esc(weekDate(t.week))} 주 · ${esc(qtyFmt(t.qty))}주 × ${won(t.price)}</span></span><span class="row-end"><span class="row-price num">${won(t.amount)}</span></span></li>`;
+        return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(s ? s.name : t.id)} ${t.side === 'buy' ? '<span class="up">샀어요</span>' : '<span class="down">팔았어요</span>'}</span><span class="row-sub">${esc(qtyFmt(t.qty))}주 × ${won(t.price)}</span><span class="row-when">${esc(weekDate(t.week))} 주</span></span><span class="row-end"><span class="row-price num">${won(t.amount)}</span></span></li>`;
       }).join('')}</ul>` : '<p class="empty">아직 거래가 없어요.</p>'}
     </section>
     <section class="sec me-links">
@@ -1320,7 +1372,7 @@
       <h3 class="rp-sub">가진 종목<span class="num">${rows.length}</span></h3>
       ${rows.length ? `<ul class="list">${rows.map(({ s, pos, val, r: hr }) => `<li><a class="row" href="${esc(V.stockHref(ctx, s))}">
         ${V.pic(s.cat)}
-        <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주</span></span>
+        <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주 · 평단 ${won(pos.cost / pos.qty)}</span></span>
         <span class="row-end"><span class="row-price num"${live ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</span><span class="row-chg"${live ? ` data-hr="${esc(s.id)}"` : ''}>${V.changeText(hr, 2)}</span></span>
       </a></li>`).join('')}</ul>` : '<p class="empty">아직 가진 종목이 없어요. 종목 화면에서 사기를 눌러 보세요.</p>'}
       <a class="btn block soft rp-more" href="${esc(link.me())}">내 자산 화면 열기</a>
@@ -1678,7 +1730,9 @@
       if (slot) slot.innerHTML = V.liveMoversList(pageCtx(), liveTab);
       app.querySelectorAll('[data-action="live-movers"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === liveTab)));
     } else if (a === 'chart-tab') {
+      if (!chartTabOk(el.dataset.tab)) return;
       chartTab = el.dataset.tab;
+      try { localStorage.setItem(CHART_KEY, chartTab); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
       const y = window.scrollY;
       render();
       window.scrollTo(0, y);

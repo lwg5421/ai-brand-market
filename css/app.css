@@ -243,6 +243,7 @@ a.row:active, button.row:active { background: var(--press); }
 .row-main { min-width: 0; }
 .row-name { display: block; font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-when { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
 .row-end { text-align: right; }
 .row-price { display: block; font-weight: 600; }
 .row-chg { display: block; font-size: var(--fs-sm); font-weight: 600; }
@@ -918,12 +919,11 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .stock-chg .stock-when { color: var(--ink-3); font-weight: 600; margin-right: 2px; }
 /* 종목 봉 차트: 위에 기간(실시간·주간)과 표로 보기, 아래에 범위 막대 */
 .chart-top { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 6px 0 2px; }
-.chart-top .link-btn, .chart-top .chart-int { margin-left: auto; }
+.chart-top .link-btn { margin-left: auto; }
 .chart-periods { display: flex; gap: 2px; }
-.chart-periods button { min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 700; }
+.chart-periods button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 700; }
 .chart-periods button[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
 .chart-unit { padding: 0 4px; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
-.chart-int { color: var(--ink-3); font-size: var(--fs-sm); }
 .chart-empty { margin: 0; padding: 40px 0; text-align: center; }
 .ranges { display: grid; gap: 8px; padding: 10px 4px 0; }
 .ranges:empty { display: none; }
@@ -1340,3 +1340,6 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   :root { --rail: 64px; --rpanel: 312px; }
 }
+
+/* 봉 단위 버튼 5개가 좁은 휴대폰에서도 한 줄에 (12/22) */
+@media (max-width: 380px) { .chart-periods button { padding: 0 9px; } }

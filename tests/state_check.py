@@ -31,11 +31,14 @@ if len(sys.argv) > 1:
 else:
     subprocess.run(["node", str(ROOT / "tools" / "build_site.mjs")], check=True)
 
+    class BusyServer(http.server.ThreadingHTTPServer):
+        request_queue_size = 128  # 기본 5개면 Windows에서 바쁠 때 CSS 같은 요청이 끊겨 화면이 틀어진 채 시험될 수 있음
+
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(ROOT / "_site")))
+    server = BusyServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(ROOT / "_site")))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     URL = f"http://127.0.0.1:{server.server_address[1]}/"
 

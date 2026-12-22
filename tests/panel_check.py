@@ -34,11 +34,14 @@ if args:
 else:
     subprocess.run(['node', str(ROOT / 'tools' / 'build_site.mjs')], check=True, stdout=subprocess.DEVNULL)
 
+    class BusyServer(http.server.ThreadingHTTPServer):
+        request_queue_size = 128  # 기본 5개면 Windows에서 바쁠 때 CSS 같은 요청이 끊겨 화면이 틀어진 채 시험될 수 있음
+
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT / '_site')))
+    server = BusyServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT / '_site')))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_address[1]}'
     MODE = 'nolive' if '--nolive' in sys.argv else 'preview'
@@ -175,6 +178,8 @@ with sync_playwright() as p:
         c = br.new_context(viewport={'width': w, 'height': h}, locale='ko-KR', timezone_id='Asia/Seoul')
         pg = c.new_page()
         pg.on('pageerror', lambda e: errs.append(str(e)))
+        # 파일 요청이 끊기면(일부러 막은 app.js, 화면을 옮기며 취소된 것은 빼고) 오류로: 끊긴 채 그려진 화면을 시험하지 않게
+        pg.on('requestfailed', lambda r: None if r.url.endswith('/js/app.js') or 'ERR_ABORTED' in str(r.failure) else errs.append(f'요청 끊김: {r.url} {r.failure}'))
         return c, pg
 
     # ---------- 1. 화면 폭마다: 막대·칸이 보이는지, 넘침, 내용 자리 ----------
@@ -256,15 +261,17 @@ with sync_playwright() as p:
     ready(pg)
     ensure_open(pg)
     d = pg.evaluate(PANEL)
-    me_rows = pg.evaluate(r"""() => [...document.querySelectorAll('#app a.row')].filter(a => /^[0-9.,]+주 · /.test(a.querySelector('.row-sub') ? a.querySelector('.row-sub').textContent.trim() : '')).map(a => a.querySelector('.row-name').textContent.trim())""")
+    me_list = pg.evaluate(r"""() => [...document.querySelectorAll('#app a.row')].filter(a => /^[0-9.,]+주 · /.test(a.querySelector('.row-sub') ? a.querySelector('.row-sub').textContent.trim() : '')).map(a => [a.querySelector('.row-name').textContent.trim(), a.querySelector('.row-sub').textContent.trim()])""")
+    me_rows = [x[0] for x in me_list]
     check('가진 종목 3, 이름과 순서가 내 자산 화면과 같음', d['count'] == '3' and [r['name'] for r in d['rows']] == me_rows, f"{[r['name'] for r in d['rows']]} vs {me_rows}")
     check('주식 + 현금 = 총자산 (반올림 2원 안)', abs(money(d['stocks']) + money(d['cash']) - money(d['total'])) <= 2, str(d))
     check('종목 금액 합 = 주식 (반올림 4원 안)', abs(sum(money(r['val']) for r in d['rows']) - money(d['stocks'])) <= 4, str(d))
     check('처음보다 금액 = 총자산 - 1,000만 원 (반올림 2원 안)', abs(money(d['gain']) - (money(d['total']) - 10000000)) <= 2, str(d))
     gp = re.search(r'\(([+-]?[\d.]+%)\)', d['gain']).group(1)
     check('막대의 수익률 = 칸의 수익률', d['mini'] == gp, f"{d['mini']} vs {gp}")
-    sub_ok = all(re.fullmatch(r'[0-9.,]+주', r['sub']) for r in d['rows'])
-    check('종목 줄 아래 글씨는 "N주"', sub_ok, str([r['sub'] for r in d['rows']]))
+    sub_ok = all(re.fullmatch(r'[0-9.,]+주 · 평단 [0-9,]+원', r['sub']) for r in d['rows'])
+    check('종목 줄 아래 글씨는 "N주 · 평단 X원"', sub_ok, str([r['sub'] for r in d['rows']]))
+    check('칸의 수량·평단가 = 내 자산 화면의 수량·평단가', [r['sub'] for r in d['rows']] == [x[1] for x in me_list], f"{[r['sub'] for r in d['rows']]} vs {me_list}")
     if d['live'] or MODE == 'preview':
         check('실시간: 칸에 실시간 표시가 붙음', d['live'] and ('미리보기' in (d['note'] or '') or SERVER), d['note'])
         a, b = pg.evaluate("[document.querySelector('#rpanel .rp-total').textContent, document.querySelector('#app [data-live-total]').textContent]")
@@ -332,7 +339,7 @@ with sync_playwright() as p:
     pg.goto(base + '/' + PV)
     ready(pg)
     g = pg.evaluate(GEOM)
-    check('1536: 처음부터 열림, 내용을 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5)
+    check('1536: 처음부터 열림, 내용을 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5, str(g))
     # 시작 창(가운데 창)이 내용 칸 가운데
     pg.wait_for_timeout(300)
     if not pg.locator('#sheet-root .tour-sheet').count():
