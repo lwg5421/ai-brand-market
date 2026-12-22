@@ -317,6 +317,8 @@
     bindStockChart(next, cs, isLive);
     const rg = app.querySelector('[data-slot="stock-range"]');
     if (rg) rg.innerHTML = V.stockRanges(V.priceSeries(s, LAST), now, lc);
+    const tb = !isLive && document.getElementById('tbl');
+    if (tb) tb.innerHTML = V.candleTable(cs); // 표의 이번 주 줄도 지금 값으로
     const int = app.querySelector('.chart-int');
     if (int && lc.length) int.textContent = '막대 하나 ' + V.intervalText(lc[0].mins);
   }

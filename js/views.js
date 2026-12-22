@@ -1099,15 +1099,16 @@
         : '<span class="chart-unit">주간</span>';
       const topRight = tabLive
         ? (lc.length ? `<span class="chart-int">막대 하나 ${esc(intervalText(lc[0].mins))}</span>` : '')
-        : '<button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button>';
+        : wc.length >= 2 ? '<button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button>' : '';
       const body = tabLive
         ? (lc.length >= 2 ? candleSvg(lc, liveCandleOpts(s)) : '<p class="small muted chart-empty">이번 주 거래가 쌓이면 그려져요.</p>')
-        : candleSvg(wc, weekCandleOpts(s));
-      const chart = tabLive || wc.length >= 2 ? `<div class="chart-wrap" data-slot="stock-chart">
+        : wc.length >= 2 ? candleSvg(wc, weekCandleOpts(s)) : '<p class="small muted chart-empty">주간 시세는 2주가 쌓이면 그려져요.</p>';
+      // 실시간이 있으면 기간 버튼은 늘 보이게 (주간 값이 아직 1주뿐이어도 실시간으로 돌아갈 수 있게)
+      const chart = L || wc.length >= 2 ? `<div class="chart-wrap" data-slot="stock-chart">
           <div class="chart-top">${periods}${info(tabLive ? 'candleLive' : 'candle')}${topRight}</div>
           ${body}
           <div class="ranges" data-slot="stock-range">${stockRanges(series, p, lcAll)}</div>
-          ${tabLive ? '' : `<div id="tbl" hidden>${candleTable(wc)}</div>`}
+          ${tabLive || wc.length < 2 ? '' : `<div id="tbl" hidden>${candleTable(wc)}</div>`}
         </div>` : '';
 
       const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
@@ -1246,7 +1247,7 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
-      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, intervalText, stockRanges,
+      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, intervalText, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
       viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,
