@@ -6,8 +6,9 @@ node tools/build_site.mjs 로 _site/ 를 만들고, 그 폴더를 이 컴퓨터 
 
 통과 조건 (docs/기준.md):
   정적 페이지: 페이지마다 내용이 HTML에 미리 들어 있고, 제목·설명·공유 그림·대표 주소가 따로 있음. robots.txt, sitemap.xml.
-  가입 전 둘러보기: 첫 화면 → 업종 → 종목 → "시작하고 사기" → 닉네임 → 보던 종목으로 돌아옴 → 사기.
-  내 자산 → 공유, 연습 모드 끝까지, 질문 페이지, 옛 주소(#/cat/…) 이동.
+  처음 오면 시작 창(시세가 왜·어떻게 바뀌는지 → 닉네임)이 한 번 저절로 열림. 닫으면 다시 열리지 않음.
+  가입 전 둘러보기: 첫 화면 → 업종 → 종목 → "시작하고 사기" → 시작 창 → 닉네임 → 그 자리에서 사기 창.
+  내 자산 → 공유, 질문 페이지, 옛 주소(#/cat/…) 이동.
   콘솔 오류 0개, 가로 넘침 없음, 일요일에는 사기 버튼이 잠김.
 필요: pip install playwright (Edge 또는 Chrome이 설치돼 있으면 따로 내려받지 않습니다)
 """
@@ -75,6 +76,18 @@ def click_row(page, pattern):
 CAT_RE, STOCK_RE = r"(^|/)c/[^/]+/(index\.html)?$", r"(^|/)c/[^/]+/[^/]+/(index\.html)?$"
 
 
+def start_now(page, nick):
+    """시작 창(사용법 몇 장 → 닉네임)으로 시작. 처음 온 기기의 첫 화면에서는 창이 저절로 열려 있습니다."""
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    if not page.locator(".tour-sheet").count():
+        page.click("[data-action=start]")
+    page.wait_for_selector(".tour-sheet")
+    page.click("[data-tour=skip]")
+    page.fill("#nick", nick)
+    page.click("button[form=start-form]")
+    page.wait_for_selector(".tour-sheet", state="detached")
+
+
 def launch(p):
     for channel in ("msedge", "chrome", None):
         try:
@@ -132,7 +145,7 @@ check(len({h["title"] for h in heads}) == 3 and len({h["desc"] for h in heads}) 
 check(len({h["image"] for h in heads}) == 3, "페이지마다 공유 그림 주소가 다름")
 check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "업종 페이지 HTML에 업종 이름과 종목 목록이 들어 있음")
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
-check("<h1>" in home_html and "form" in home_html, "첫 화면 HTML에 소개와 시작 칸이 들어 있음")
+check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
 robots, sitemap = raw("robots.txt"), raw("sitemap.xml")
 n_pages = len(list(SITE.rglob("index.html")))
 check(sitemap.count("<loc>") == n_pages, f"sitemap.xml에 페이지 {n_pages}개가 모두 있음")
@@ -156,17 +169,41 @@ with sync_playwright() as p:
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    print("첫 화면 (가입 전)")
+    print("첫 화면 (가입 전): 시작 창이 저절로 열림")
     page.goto(URL)
-    page.wait_for_selector("form[data-form=start]")
+    page.wait_for_selector(".tour-sheet")
+    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "처음 오면 시작 창이 열리고 시세가 왜 바뀌는지부터 보여 줌")
+    check("GenRank.com" in page.inner_text(".tour-step:not([hidden])"), "시작 창의 예시에 출처(GenRank.com)가 보임")
+    page.screenshot(path=str(OUT / "00_시작창_1.png"))
+    page.click("[data-tour=next]")
+    step2 = page.inner_text(".tour-step:not([hidden])")
+    check("월요일" in step2 and "→" in step2, "다음 장: 월요일 측정 결과로 실제로 바뀐 예시")
+    page.screenshot(path=str(OUT / "00_시작창_2.png"))
+    check(page.locator(".tour-step").count() == 3, "실시간 값이 없는 사이트에서는 평일 움직임 장을 빼고 3장")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".tour-sheet", state="detached")
+    check(page.locator("form[data-form=start]").count() == 0, "첫 화면에는 닉네임 칸을 따로 두지 않음 (시작 창에서 정함)")
+    check("연습" not in page.inner_text(".tabbar"), "탭에 연습이 없음")
     page.screenshot(path=str(OUT / "01_첫화면.png"), full_page=True)
     no_overflow(page, "첫 화면")
+    page.reload()
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    page.wait_for_timeout(300)
+    check(page.locator(".tour-sheet").count() == 0, "한 번 닫으면 다시 저절로 열리지 않음")
 
     print("가입 전 둘러보기: 업종 → 종목")
     click_row(page, CAT_RE)
     page.wait_for_selector("text=상장 종목")
     check("/c/" in page.url, f"업종마다 따로 주소가 있음 ({page.url.replace(URL, '')})")
     page.screenshot(path=str(OUT / "03_업종.png"), full_page=True)
+    same_line = page.evaluate("""() => [...document.querySelectorAll('.row.with-rank.with-spark')].every(r => {
+        const m = r.querySelector('.row-main').getBoundingClientRect(), e = r.querySelector('.row-end').getBoundingClientRect();
+        return e.top < m.bottom && e.left > m.right; })""")
+    check(same_line, "업종 화면: 종목 줄의 값이 이름 오른쪽 같은 줄에 있음")
+    dots = page.evaluate("""() => [...document.querySelectorAll('.row.with-spark')].filter(r => r.querySelector('.spark circle')).map(r => {
+        const f = r.querySelector('.spark circle').getAttribute('fill'), t = r.querySelector('.row-end').textContent;
+        return /\\+\\d/.test(t) ? f.includes('rise') : /[-\u2212]\\d/.test(t) ? f.includes('fall') : !f.includes('rise') && !f.includes('fall'); })""")
+    check(dots and all(dots), f"업종 화면: 작은 그래프 끝점 색이 옆의 '지난주보다'와 같은 뜻 ({sum(dots)}/{len(dots)})")
     no_overflow(page, "업종")
     click_row(page, STOCK_RE)
     page.wait_for_selector("#big-price")
@@ -175,14 +212,23 @@ with sync_playwright() as p:
     start = page.locator(".cta-bar a.btn")
     check(start.count() == 1 and "시작" in start.inner_text(), "가입 전에는 사기 대신 시작하기 버튼이 보임")
     start.click()
-    page.wait_for_selector("form[data-form=start]")
-    page.wait_for_load_state("load")  # 시작 칸은 HTML에 미리 있어서, 화면 코드가 돈 뒤에 확인합니다
-    check(page.evaluate("document.activeElement && document.activeElement.id") == "nick", "시작하기를 누르면 닉네임 칸으로 바로 감")
+    page.wait_for_selector(".tour-sheet")
+    check(page.url == stock_url, "시작하기를 누르면 보던 종목 페이지에서 바로 시작 창이 열림")
+    page.click("[data-tour=skip]")
+    try:
+        page.wait_for_function("document.activeElement && document.activeElement.id === 'nick'", timeout=2000)
+        focused = True
+    except Exception:
+        focused = False
+    check(focused, "건너뛰면 닉네임 칸으로 바로 감")
+    page.click("button[form=start-form]")
+    check(page.inner_text("#start-err") == "닉네임을 넣어 주세요.", "닉네임이 비면 시작하지 않고 알려 줌")
     page.fill("#nick", "순위탐험대")
-    page.click("button[type=submit]")
-    page.wait_for_url(stock_url)
+    page.click("button[form=start-form]")
+    page.wait_for_selector("#amt")
+    check(page.url == stock_url, "시작하면 보던 종목 페이지에서 그 종목 사기 창이 바로 열림")
+    page.keyboard.press("Escape")
     page.wait_for_selector("button[data-side=buy]")
-    check(page.url == stock_url, "시작하면 보던 종목 페이지로 돌아옴")
     price_before = page.inner_text("#big-price")
     box = page.locator("[data-chart=stock]").bounding_box()
     if box:
@@ -200,10 +246,26 @@ with sync_playwright() as p:
     print("사기")
     page.click("button[data-side=buy]")
     page.wait_for_selector("#amt")
+    check(page.get_attribute("[data-unit=qty]", "aria-pressed") == "true" and page.inner_text(".amount").strip().endswith("주"), "사기 창은 수량(1주씩)으로 열림")
+    for d in ("1", "1", "1", "-1"):
+        page.click(f"[data-step='{d}']")
+    check(page.input_value("#amt") == "2", "+ 세 번, − 한 번 → 2주")
+    one = int("".join(ch for ch in page.inner_text(".sheet-sub span") if ch.isdigit()))
+    check(int("".join(ch for ch in page.inner_text("#sum") if ch.isdigit())) == 2 * one, "주문 금액 = 2주 × 1주 값")
+    page.click(".quick button[data-q='max']")
+    top = int(page.input_value("#amt").replace(",", ""))
+    check(top >= 1 and top * one <= 3_000_000, f"최대 버튼은 한도 안에서 살 수 있는 만큼 ({top}주)")
+    page.click("[data-step='1']")
+    check(page.input_value("#amt").replace(",", "") == str(top) and "최대" in page.inner_text("#trade-err"), "최대에서 +를 누르면 더 늘지 않고 알려 줌")
+    page.fill("#amt", "2")
+    page.dispatch_event("#amt", "input")
+    page.screenshot(path=str(OUT / "05_사기시트.png"))
+    page.click("[data-unit=won]")
+    check(page.input_value("#amt") == "" and page.inner_text(".amount").strip().endswith("원") and page.locator("[data-step]").count() == 0, "금액으로 바꾸면 원 단위로 입력")
     page.click(".quick button[data-q='1000000']")
     page.click(".quick button[data-q='1000000']")
     check(page.input_value("#amt") == "2,000,000", "+100만 두 번 → 2,000,000")
-    page.screenshot(path=str(OUT / "05_사기시트.png"))
+    page.screenshot(path=str(OUT / "05b_사기시트_금액.png"))
     page.fill("#amt", "5000000")
     page.dispatch_event("#amt", "input")
     check("30%" in page.inner_text("#trade-err"), "500만 원은 종목당 30% 한도에 걸림")
@@ -258,43 +320,6 @@ with sync_playwright() as p:
     check(page.eval_on_selector("#toast", "t => t.getBoundingClientRect().top") < 100, "시트가 열린 동안 알림은 위쪽에 뜸")
     page.keyboard.press("Escape")
 
-    print("연습 모드")
-    page.goto(URL + "#/practice")
-    page.click("button[data-action=practice-start]")
-    page.wait_for_selector("button[data-action=practice-next]")
-    page.screenshot(path=str(OUT / "07_연습.png"), full_page=True)
-    page.click(".sec .list a.row[href^='#/practice/cat/']")
-    page.click("a.row[href^='#/practice/stock/']")
-    page.wait_for_selector("button[data-side=buy]")
-    check("숨겨요" in page.inner_text("body"), "연습 중에는 지금 기준 AI 의견을 숨김")
-    page.click("button[data-side=buy]")
-    page.click(".quick button[data-q='max']")
-    page.click("#trade-go")
-    page.wait_for_selector(".toast.show")
-    page.goto(URL + "#/practice")
-    steps = 0
-    while page.locator("button[data-action=practice-next]").count() and steps < 30:
-        page.click("button[data-action=practice-next]")
-        page.wait_for_selector(".reveal")
-        if steps == 0:
-            page.wait_for_timeout(1200)  # 시트가 올라오고 숫자가 다 올라간 뒤
-            check(not page.is_visible(".toast.show"), "결과 시트가 열리면 알림이 가려지지 않게 사라짐")
-            page.screenshot(path=str(OUT / "08_연습결과공개.png"))
-        page.click(".sheet button[data-action=close-sheet]")
-        steps += 1
-    check(steps >= 2, f"연습 모드에서 {steps}주를 넘김")
-    page.wait_for_selector("text=1위만 산 사람")
-    page.click("button[data-action=share-practice]")
-    page.wait_for_selector(".sheet img.card-preview")
-    page.wait_for_function("document.querySelector('.card-preview').complete")
-    save_card(page, "13_결과카드_연습.png")
-    page.keyboard.press("Escape")
-    me_txt = page.inner_text(".bar-row:first-child .bar-val").replace("%", "").replace("+", "")
-    title = page.inner_text(".intro h1")
-    check(not (float(me_txt) < 0 and "이겼어요" in title), f"돈을 잃었으면 이겼다고만 말하지 않음 ({me_txt}%, '{title}')")
-    page.screenshot(path=str(OUT / "09_연습성적.png"), full_page=True)
-    no_overflow(page, "연습 성적")
-
     check(not errors, "콘솔 오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
@@ -304,9 +329,8 @@ with sync_playwright() as p:
     ctx.add_init_script(SUNDAY)
     page = ctx.new_page()
     page.goto(URL)
-    page.fill("#nick", "일요일")
-    page.click("button[type=submit]")
-    page.wait_for_selector(".week-strip")
+    start_now(page, "일요일")
+    page.wait_for_selector(".asset")
     check("휴장" in page.inner_text("body"), "일요일에는 휴장이라고 보임")
     click_row(page, CAT_RE)
     page.wait_for_selector("text=상장 종목")
@@ -330,9 +354,8 @@ with sync_playwright() as p:
     ctx.add_init_script(LATE)
     page = ctx.new_page()
     page.goto(URL)
-    page.fill("#nick", "지연")
-    page.click("button[type=submit]")
-    page.wait_for_selector(".week-strip")
+    start_now(page, "지연")
+    page.wait_for_selector(".asset")
     body = page.inner_text("body")
     check("아직 들어오지 않아" in body, "측정 결과가 늦으면 늦었다고 알려 줌")
     nm = LAST_WEEK + datetime.timedelta(days=8)
@@ -372,10 +395,9 @@ with sync_playwright() as p:
     ctx.add_init_script(TUESDAY)
     page = ctx.new_page()
     page.goto(URL)
-    page.fill("#nick", "폰")
-    page.click("button[type=submit]")
-    page.wait_for_selector(".week-strip")
-    check(not page.is_visible(".tab-foot") and not page.is_visible(".tab-brand"), "휴대폰: 아래 탭에는 메뉴 세 개만 보임")
+    start_now(page, "폰")
+    page.wait_for_selector(".asset")
+    check(not page.is_visible(".tab-foot") and not page.is_visible(".tab-brand"), "휴대폰: 아래 탭에는 메뉴만 보임")
     check(page.is_visible(".index-panel"), "휴대폰에도 AI 지수 판이 보임")
     page.goto(URL + f"c/{CAT}/")
     click_row(page, STOCK_RE)
@@ -395,9 +417,11 @@ with sync_playwright() as p:
     check(page.is_visible(".tabbar .tab-brand"), "PC: 왼쪽 메뉴 맨 위에 이름이 보임")
     check(page.eval_on_selector(".cols", "e => getComputedStyle(e).display") == "grid", "PC: 화면이 두 칸으로 나뉨")
     no_overflow(page, "PC 첫 화면")
-    page.fill("#nick", "PC")
-    page.click("button[type=submit]")
-    page.wait_for_selector(".week-strip")
+    page.wait_for_selector(".tour-sheet")
+    box = page.eval_on_selector(".tour-sheet", "s => { const r = s.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; }")
+    check(box[0] > 20 and box[1] < box[2] - 20, "PC: 시작 창이 화면 가운데에 뜸")
+    start_now(page, "PC")
+    page.wait_for_selector(".asset")
     rect = page.eval_on_selector(".tabbar", "e => { const r = e.getBoundingClientRect(); return [r.left, r.height]; }")
     check(rect[0] == 0 and rect[1] >= 800, "PC: 메뉴가 왼쪽 세로 막대")
     check("PC님의 자산" in page.inner_text(".side-asset"), "PC: 왼쪽 메뉴 아래에 내 자산이 보임")
@@ -418,9 +442,10 @@ with sync_playwright() as p:
     box = page.eval_on_selector(".sheet", "s => { const r = s.getBoundingClientRect(); return [r.top, r.bottom, innerHeight, r.left, r.right, innerWidth]; }")
     check(box[0] > 40 and box[1] < box[2] - 40 and box[3] > 232, "PC: 사기 창이 화면 가운데에 뜸")
     page.screenshot(path=str(OUT / "12_PC_사기.png"))
-    page.click(".quick button[data-q='1000000']")
+    page.click("[data-step='1']")
     page.click("#trade-go")
     page.wait_for_selector(".toast.show")
+    check("1주 샀어요" in page.inner_text("#toast"), "PC: 1주 사기")
 
     # ---------- 다른 기기로 기록 옮기기 (PC → 휴대폰) ----------
     page.goto(URL + "#/me")

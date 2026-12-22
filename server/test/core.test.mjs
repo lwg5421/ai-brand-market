@@ -38,6 +38,25 @@ test('사기: 서버가 시세·수수료를 계산하고, 휴장일과 한도�
   assert.equal(Object.keys(sold.state.pos).length, 0);
 });
 
+test('1주 단위 주문: 수량 × 그 주 시세로 딱 그 수량을 사고팖', () => {
+  const pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+  const s = firstListed(g.LAST);
+  const pr = g.M.price(s, g.LAST);
+  const b = C.trade(g, pf, { id: s.id, side: 'buy', qty: 3 }, TUE);
+  assert.equal(b.ok, true);
+  assert.equal(b.fill.qty, 3);
+  assert.equal(b.fill.amount, 3 * pr);
+  assert.equal(b.state.cash, 10_000_000 - 3 * pr - Math.round(3 * pr * g.CFG.feeRate));
+  const sold = C.trade(g, b.state, { id: s.id, side: 'sell', qty: 2 }, TUE);
+  assert.equal(sold.ok, true);
+  assert.equal(sold.state.pos[s.id].qty, 1);
+  assert.equal(C.checkPortfolio(g, sold.state), null); // 1주 단위 기록도 서버 검사를 통과
+  for (const bad of [0, -1, 1.5, '3', 1e10, true]) assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', qty: bad }, TUE).ok, false);
+  assert.equal(C.trade(g, pf, { id: 'nope', side: 'buy', qty: 1 }, TUE).ok, false);
+  assert.match(C.trade(g, pf, { id: s.id, side: 'buy', qty: Math.floor(5_000_000 / pr) }, TUE).reason, /30%/);
+  assert.match(C.trade(g, pf, { id: s.id, side: 'buy', qty: 100000 }, TUE).reason, /현금/);
+});
+
 test('옮겨 온 기록 검사: 진짜 거래는 받고, 고친 값은 받지 않음', () => {
   let pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST - 3]);
   for (const w of [g.LAST - 3, g.LAST - 2, g.LAST - 1]) {

@@ -65,7 +65,8 @@ export function holdOf(pf) {
   return { c: pf.cash, q };
 }
 
-/** req: { id, side: 'buy'|'sell', amount, all } → { ok, state, fill } | { ok: false, reason, status } */
+/** req: { id, side: 'buy'|'sell', amount | qty, all } → { ok, state, fill } | { ok: false, reason, status }
+ *  qty: 1주 단위 수량(정수). 금액 = 수량 × 그 주 시세라서 딱 그 수량만큼 사고팝니다. */
 export function trade(game, pf, req, now) {
   const st = marketState(game, now);
   if (!st.open) return { ok: false, reason: st.reason, status: 409 };
@@ -74,7 +75,16 @@ export function trade(game, pf, req, now) {
   const side = req.side;
   if (side !== 'buy' && side !== 'sell') return { ok: false, reason: '사기인지 팔기인지 알 수 없어요.', status: 400 };
   const all = side === 'sell' && req.all === true;
-  const amount = Number(req.amount);
+  let amount = Number(req.amount);
+  if (!all && req.qty != null) {
+    const q = req.qty;
+    if (!(typeof q === 'number' && Number.isInteger(q) && q > 0 && q <= 1e9)) return { ok: false, reason: '수량을 확인해 주세요.', status: 400 };
+    const s = M.stockById.get(id);
+    if (!s) return { ok: false, reason: '없는 종목이에요.', status: 400 };
+    const pr = M.price(s, LAST);
+    if (!pr) return { ok: false, reason: side === 'buy' ? '지금은 이 종목을 살 수 없어요.' : '이번 주 시세가 없어 팔 수 없어요.', status: 400 };
+    amount = q * pr;
+  }
   if (!all && !(Number.isFinite(amount) && amount > 0 && amount <= 1e12)) return { ok: false, reason: '금액을 확인해 주세요.', status: 400 };
   if (pf.tx.length >= MAX_TX) return { ok: false, reason: `거래 기록이 ${MAX_TX.toLocaleString('ko-KR')}건이 됐어요. 더 거래하려면 내 자산에서 처음부터 다시 해 주세요.`, status: 400 };
   // 거래 기록은 빼고 계산합니다(엔진이 상태를 통째로 복사하므로, 긴 기록을 매번 복사하지 않게)

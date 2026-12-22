@@ -67,7 +67,7 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/views.js', 'js/card.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
 if (BAL) copy('data/balance.js');
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
 
@@ -122,8 +122,11 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <script src="${root}data/market.js"></script>
   ${BAL ? `<script src="${root}data/balance.js"></script>` : ''}
   <script src="${root}js/engine.js"></script>
+  <script src="${root}js/pics.js"></script>
   <script src="${root}js/views.js"></script>
   <script src="${root}js/card.js"></script>
+  <script src="${root}js/live.js"></script>
+  <script src="${root}js/community.js"></script>
   <script src="${root}js/app.js"></script>
 </body>
 </html>
@@ -197,8 +200,9 @@ for (const q of DATA.questions || []) {
   });
 }
 
-// 찾을 수 없는 주소 (GitHub Pages가 씁니다. 어느 깊이에서 열릴지 몰라서 절대 경로를 씁니다)
-const base = new URL(SITE).pathname;
+// 찾을 수 없는 주소 (어느 깊이에서 열릴지 몰라서 절대 경로를 씁니다)
+// GitHub Pages는 /저장소이름/ 아래, 서버(Cloudflare Worker)는 도메인 맨 앞(/)에서 열립니다.
+const base = SERVER_MODE ? '/' : new URL(SITE).pathname;
 write('404.html', `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>찾을 수 없어요 | AI 브랜드 증시</title><meta name="robots" content="noindex"><link rel="stylesheet" href="${base}css/app.css"></head>
 <body><main class="app"><section class="sec" style="padding-top:48px"><h1>찾을 수 없는 주소예요</h1>

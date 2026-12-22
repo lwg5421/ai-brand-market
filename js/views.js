@@ -4,12 +4,12 @@
  *
  * 주소
  *   첫 화면 ./            업종 c/{업종}/            종목 c/{업종}/{브랜드}/            질문 q/{질문}/
- *   내 자산·연습은 첫 화면의 #/me, #/practice (이 기기에만 있는 기록이라 따로 페이지를 만들지 않습니다)
+ *   내 자산은 첫 화면의 #/me (사람마다 다른 기록이라 따로 페이지를 만들지 않습니다)
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Views = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./pics.js'));
+  else root.Views = factory(root.PICS);
+})(typeof self !== 'undefined' ? self : this, function (PICS) {
   'use strict';
 
   // env: { DATA, CFG, E, M, root: 이 페이지에서 첫 화면까지의 상대 경로('./', '../../' …), fileMode: file://로 열었는지, now: () => Date }
@@ -20,6 +20,8 @@
     const now = env.now || (() => new Date());
     // 서버와 함께 배포한 사이트인지 (window.SITE.api). 서버가 있으면 기록을 서버에 두고, 주간 순위표를 엽니다.
     const SERVER = !!env.server;
+    // 커뮤니티 탭을 여는지 (서버가 있거나, 이 컴퓨터의 미리보기)
+    const COMMUNITY = !!env.community;
     const LAST = M.last;
     const IS_SAMPLE = DATA.source !== 'genrank';
     // 출처 문구. 예시 데이터를 GenRank.com의 결과처럼 보이게 하지 않습니다.
@@ -43,7 +45,8 @@
     const pct = (x, d = 1) => (x == null || isNaN(x) ? '–' : signedFixed(x * 100, d) + '%');
     const pp = (x, d = 1) => (x == null || isNaN(x) ? '–' : signedFixed(x * 100, d) + '%p');
     const arrow = (x) => (x > 0.00005 ? '▲' : x < -0.00005 ? '▼' : '');
-    const qtyFmt = (q) => (q >= 100 ? num(q) : q.toLocaleString('ko-KR', { maximumFractionDigits: 4 }));
+    // 수량: 금액으로 사면 소수점이 생깁니다. 100주가 넘어도 반올림해 부풀리지 않게 소수 둘째 자리까지 보여 줍니다.
+    const qtyFmt = (q) => q.toLocaleString('ko-KR', { maximumFractionDigits: q >= 100 ? 2 : 4 });
 
     function weekDate(wk) {
       const d = new Date(wk + 'T00:00:00Z');
@@ -57,6 +60,36 @@
     const md = (d) => `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
     const measured = (w) => `${weekDate(M.weeks[w])} 주 측정`;
 
+    /* ---------- 용어 설명: 용어 옆 ⓘ에 마우스를 대거나 누르면 말풍선 (app.js가 띄움) ---------- */
+    // [용어, 설명]. 화면의 용어는 그대로 두고 여기서만 풀어 씁니다.
+    function termText(key, opts = {}) {
+      const lv = CFG.live || {};
+      const T = {
+        index: ['AI 지수', `상장 종목을 모두 같은 금액씩 사 두었다면 얼마가 됐을지 보여 주는 숫자예요. ${weekDate(M.weeks[0])} 주를 1,000으로 잡았어요. 내 수익률이 AI 지수보다 높으면 이겨요.`],
+        vs: ['AI 지수보다 %p', '내 수익률에서 같은 기간 AI 지수 수익률을 뺀 차이예요. +면 AI 지수보다 잘하고 있는 거예요. %p(퍼센트포인트)는 두 수익률의 차이를 나타내는 단위예요.'],
+        week: ['이번 주 장', `월요일부터 토요일까지 사고팔 수 있어요. 일요일은 AI ${N_AI}곳의 답을 모아 순위를 다시 매기는 날(측정)이라 휴장이고, 월요일에 새 결과로 값이 바뀌어요.`],
+        base: ['기준가', `월요일마다 새 AI 측정 결과로 정해지는 이번 주 값이에요.${opts.live
+          ? ` 평일에는 참가자 거래로 위아래 ${Math.round((lv.cap || 0.1) * 100)}%까지 움직이고, 거래가 없으면 다시 기준가 쪽으로 돌아가요.`
+          : ' 한 주 동안 이 값으로 사고팔아요.'}`],
+        share: ['AI 점유율', `AI ${N_AI}곳에 이 업종 질문을 했을 때, 답에 나온 브랜드 점수 가운데 이 브랜드가 차지한 몫이에요. 클수록 값이 높아요.`],
+        listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
+        theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
+        value: ['평가금액', '가진 주식을 지금 값으로 계산한 금액이에요. 지금 팔면 여기서 수수료만 빠져요.'],
+        qty: ['수량', '가진 주식 수예요. 사기 창에서 ‘금액’으로 사면 1주보다 작게 나눠서도 살 수 있어서, 소수점까지 보일 수 있어요.'],
+        live: ['지금 움직이는 종목', `평일에는 참가자가 사면 값이 오르고 팔면 내려요. ${Math.round((lv.depth || 1e8) / 100 / 10000)}만 원어치 거래가 약 1%를 움직여요. 기준가에서 위아래 ${Math.round((lv.cap || 0.1) * 100)}%까지만 움직이고, 거래가 없으면 ${Math.round((lv.halfLifeMin || 180) / 60)}시간마다 기준가와의 차이가 절반으로 줄어요.`],
+        fee: ['수수료', `사고팔 때마다 금액의 ${(CFG.feeRate * 100).toFixed(1)}%를 내요. 너무 자주 사고팔면 그만큼 손해예요.`],
+        cap: ['한 종목 최대', `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요. 여러 종목에 나눠 담게 하는 규칙이에요.`],
+        avg: ['예상 평균 가격', '사는 동안에는 값이 조금씩 오르고, 파는 동안에는 조금씩 내려요. 그래서 실제로는 이 평균 가격으로 거래돼요.'],
+        after: ['주문 뒤 가격', '내 주문이 끝난 뒤 이 종목의 값이에요. 다른 사람이 거래하지 않으면 몇 시간에 걸쳐 기준가 쪽으로 돌아가요.'],
+      };
+      return T[key] || null;
+    }
+    // 용어 바로 옆에 두는 작은 ⓘ. 링크(a) 안에는 넣지 않습니다(누르면 링크로 넘어가 버림).
+    const info = (key) => {
+      const t = termText(key);
+      return t ? `<button type="button" class="info" data-term="${key}" aria-label="${esc(t[0])} 설명" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/></svg></button>` : '';
+    };
+
     /* ---------- 주소 ---------- */
 
     const dir = (p) => ROOT + p + (FILE ? 'index.html' : '');
@@ -64,8 +97,8 @@
     const link = {
       home: () => dir(''),
       me: () => dir('') + '#/me',
-      practice: () => dir('') + '#/practice',
       rank: () => dir('') + '#/rank',
+      community: (q) => dir('') + '#/community' + (q || ''),
       cat: (key) => dir(`c/${encodeURIComponent(key)}/`),
       stock: (s) => dir(`c/${encodeURIComponent(s.cat)}/${encodeURIComponent(slugOf(s))}/`),
       question: (slug) => dir(`q/${encodeURIComponent(slug)}/`),
@@ -77,9 +110,8 @@
         question: (slug) => `q/${slug}/`,
       },
     };
-    // 연습 모드는 첫 화면 안에서만 움직입니다(#/practice/...).
-    const catHref = (ctx, key) => (ctx.mode === 'practice' ? `#/practice/cat/${encodeURIComponent(key)}` : link.cat(key));
-    const stockHref = (ctx, s) => (ctx.mode === 'practice' ? `#/practice/stock/${encodeURIComponent(s.id)}` : link.stock(s));
+    const catHref = (ctx, key) => link.cat(key);
+    const stockHref = (ctx, s) => link.stock(s);
 
     // GenRank.com 원래 페이지 (실제 데이터일 때만. 예시 데이터의 브랜드는 GenRank에 없습니다)
     const G = CFG.genrankLinks || {};
@@ -116,21 +148,26 @@
       back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
       market: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M6 15l4-4 3 3 5-6"/></svg>',
       wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="13" rx="3"/><path d="M16 12.5h2"/><path d="M6 6l9-3 1.5 3"/></svg>',
-      practice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>',
       rank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20h17"/><path d="M5 20v-6h4.5v6"/><path d="M9.5 20V8h5v12"/><path d="M14.5 20v-9H19v9"/></svg>',
       logo: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#15171c"/><path d="M7 21l6-6 4 4 8-9" fill="none" stroke="#e0323c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+      community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 4.5h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H9.5l-4 3.5V14h-1a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z"/><path d="M19.5 9.5h.5a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 20 18h-.5v2.5L16.5 18H13a1.5 1.5 0 0 1-1.5-1.5"/></svg>',
+      pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-4-4l-10 10z"/><path d="M13.5 6.5l4 4"/></svg>',
+      comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5z"/></svg>',
+      more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
+      close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     };
 
     // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
     // crumbs: [{ href, label }] 지금 화면의 상위 경로. PC에서만 제목 위에 보입니다 (휴대폰은 뒤로 버튼).
-    function topbar(title, back, crumbs) {
+    // extra: 제목 옆에 붙일 조각 (종목 화면의 작은 가격)
+    function topbar(title, back, crumbs, extra) {
       const trail = crumbs && crumbs.length
         ? `<nav class="crumbs" aria-label="현재 위치"><ol>${crumbs.map((c) => `<li><a href="${esc(c.href)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>`
         : '';
       return `<header class="topbar${trail ? ' has-crumbs' : ''}">
         ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="뒤로">${ICON.back}</a>` : ''}
-        <h1>${esc(title)}</h1>${trail}
+        <h1>${esc(title)}</h1>${extra || ''}${trail}
       </header>`;
     }
 
@@ -141,19 +178,19 @@
       const src = IS_SAMPLE
         ? '<p class="tab-src">화면 확인용 예시 데이터</p>'
         : `<p class="tab-src">출처 <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a><br>${esc(measured(LAST))}</p>`;
-      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${SERVER ? tab(link.rank(), 'rank', '순위') : ''}${tab(link.practice(), 'practice', '연습')}
+      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${COMMUNITY ? tab(link.community(), 'community', '커뮤니티') : ''}${SERVER ? tab(link.rank(), 'rank', '순위') : ''}
         <div class="tab-foot"><div data-slot="side-asset"></div>${src}</div></nav>`;
     }
 
     // PC 왼쪽 메뉴의 내 자산 요약. 시작 전이면 시작 안내.
     function sideAsset(ctx) {
       if (!ctx || !ctx.pf) {
-        return `<a class="side-asset" href="${esc(link.start(''))}"><span class="side-label">아직 시작 전이에요</span><strong>가상 돈 1,000만 원 받기</strong></a>`;
+        return `<a class="side-asset" href="${esc(link.start(''))}" data-action="start"><span class="side-label">아직 시작 전이에요</span><strong>가상 돈 1,000만 원 받기</strong></a>`;
       }
-      const v = pfValue(ctx.pf, ctx.w);
+      const v = ctx.value ? ctx.value() : pfValue(ctx.pf, ctx.w);
       const r = v / CFG.startCash - 1;
       return `<a class="side-asset" href="${esc(link.me())}"><span class="side-label">${esc(ctx.nick)}님의 자산</span>
-        <strong class="num">${won(v)}</strong><span class="${sign(Number((r * 100).toFixed(2)) / 100)} num">${esc(pct(r, 2))}</span></a>`;
+        <strong class="num" data-live-total>${won(v)}</strong><span class="${sign(Number((r * 100).toFixed(2)) / 100)} num" data-live-ret>${esc(pct(r, 2))}</span></a>`;
     }
 
     // PC에서 두 칸으로 나눌 묶음. 휴대폰에서는 묶음이 없는 것처럼(display: contents) a, b 순서대로 이어집니다.
@@ -179,29 +216,51 @@
 
     function changeText(x, d = 1) {
       const r = Number((x * 100).toFixed(d)) / 100; // 보이는 숫자가 0이면 화살표·색도 없음
-      return `<span class="${sign(r)} num">${arrow(r)} ${esc(pct(x, d))}</span>`;
+      return `<span class="${sign(r)} num">${esc(pct(x, d))}</span>`;
     }
 
+    // 지난주보다 +2,920원 (+13.3%)
+    function diffText(p, p0, d = 1) {
+      if (p == null || !p0) return '<span class="flat">이번 주 새로 상장</span>';
+      const r = p / p0 - 1;
+      const diff = Math.round(p - p0);
+      return `<span class="${sign(r)} num">${diff > 0 ? '+' : diff < 0 ? '-' : ''}${won(Math.abs(diff))} (${esc(pct(r, d))})</span>`;
+    }
+
+    // 업종 그림 (같은 분야는 같은 색 계열, js/pics.js)
+    function pic(catKey, big) {
+      const c = M.catByKey.get(catKey);
+      const sec = c ? c.sector : '';
+      return `<span class="pic${big ? ' pic-lg' : ''}" data-fam="${PICS.family(sec)}" aria-hidden="true">${PICS.svg(catKey, sec)}</span>`;
+    }
+
+    // opts.dev: 변화 대신 '이번 주 기준가보다' (지금 움직이는 종목)
+    // opts.base: 실시간 값 대신 기준가와 GenRank 결과의 변화 (결과 순서로 늘어놓은 목록)
     function stockRow(ctx, s, opts = {}) {
       const w = ctx.w;
-      const p = M.price(s, w);
-      const c = M.change(s, w);
+      const live = !!ctx.px && !opts.base;
+      const p = live ? ctx.px(s) : M.price(s, w);
+      const c = live ? ctx.chg(s) : M.change(s, w);
       const rank = s.ranks[w];
       const cat = M.catByKey.get(s.cat);
-      const sub = opts.showCat ? cat.name : rank != null ? `GenRank ${rank}위` : '순위권 밖';
+      const n = opts.dev && ctx.live ? ctx.live.people(s.id) : 0;
+      const sub = opts.showCat ? cat.name + (n ? ` · 오늘 ${n}명` : '') : rank != null ? `GenRank ${rank}위` : '순위권 밖';
       const lead = opts.showRank
-        ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>`
-        : `<span class="avatar" aria-hidden="true">${esc(s.name.trim().charAt(0))}</span>`;
+        ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>${pic(s.cat)}`
+        : pic(s.cat);
       const spark = opts.spark ? `<span>${sparkline(s, w)}</span>` : '';
-      return `<li><a class="row${opts.spark ? ' with-spark' : ''}" href="${esc(stockHref(ctx, s))}">
+      const chg = opts.dev
+        ? `<span class="row-chg"${live ? ` data-pd="${esc(s.id)}"` : ''}>${changeText(ctx.live.dev(s), 2)}</span>`
+        : `<span class="row-chg"${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span>`;
+      return `<li><a class="row${opts.spark ? ' with-spark' : ''}${opts.showRank ? ' with-rank' : ''}" href="${esc(stockHref(ctx, s))}">
         ${lead}
         <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(sub)}</span></span>
         ${spark}
-        <span class="row-end"><span class="row-price num">${p != null ? won(p) : '–'}</span><span class="row-chg">${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span></span>
+        <span class="row-end"><span class="row-price num"${live ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</span>${chg}</span>
       </a></li>`;
     }
 
-    // 작은 추세선: 최근 8주, 회색 선과 끝점 색
+    // 작은 추세선: 최근 8주 회색 선. 끝점 색은 옆에 적힌 '지난주보다'와 같은 뜻 (오름 빨강, 내림 파랑, 그대로 회색)
     function sparkline(s, w) {
       const from = Math.max(0, w - 7);
       const vals = [];
@@ -215,7 +274,8 @@
       const y = (v) => (hi === lo ? H / 2 : pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad));
       const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
       const [li, lv] = pts[pts.length - 1];
-      const col = lv >= pts[0][1] ? 'var(--rise)' : 'var(--fall)';
+      const prev = pts[pts.length - 2][1];
+      const col = lv > prev ? 'var(--rise)' : lv < prev ? 'var(--fall)' : 'var(--ink-3)';
       return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="#c4c8d0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="2.6" fill="${col}"/></svg>`;
     }
 
@@ -271,7 +331,8 @@
       const ink = CHART_INK[opts.dark ? 'dark' : 'light'];
       const n = series.length;
       const last = n - 1;
-      const col = vals[last] >= vals[0] ? ink.up : ink.down;
+      const ref = opts.ref != null ? opts.ref : null;
+      const col = vals[last] >= (ref != null ? ref : vals[0]) ? ink.up : ink.down;
       const pts = series.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`);
       const d = 'M' + pts.join('L');
       const area = n > 1 ? `M${x(0).toFixed(1)},${g.base}L${pts.join('L')}L${x(last).toFixed(1)},${g.base}Z` : '';
@@ -286,16 +347,19 @@
             + `<text x="${W - 2}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(tickText(v, step))}</text>`;
         }
       }
-      // 아래 날짜: 자리만큼만, 처음과 마지막은 늘 보이게
+      // 아래 날짜: 자리만큼만, 처음과 마지막은 늘 보이게. 눈금 자리를 정해 둔 점(p.tick)이 있으면 그 자리에만 (실시간 차트)
       const maxLabels = Math.max(2, Math.floor(plotW / 58));
-      const every = Math.max(1, Math.ceil(last / (maxLabels - 1)));
-      const idx = [];
-      for (let i = 0; i <= last; i += every) idx.push(i);
-      if (idx[idx.length - 1] !== last) { if (last - idx[idx.length - 1] < every * 0.6) idx.pop(); idx.push(last); }
+      let idx = series.map((p, i) => (p.tick ? i : -1)).filter((i) => i >= 0);
+      if (idx.length < 2) {
+        const every = Math.max(1, Math.ceil(last / (maxLabels - 1)));
+        idx = [];
+        for (let i = 0; i <= last; i += every) idx.push(i);
+        if (idx[idx.length - 1] !== last) { if (last - idx[idx.length - 1] < every * 0.6) idx.pop(); idx.push(last); }
+      }
       const ticks = n > 1 ? idx.map((i) => {
-        const anchor = i === 0 ? 'start' : i === last ? 'end' : 'middle';
+        const anchor = x(i) < padX + 14 ? 'start' : x(i) > padX + plotW - 14 ? 'end' : 'middle';
         return `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${g.base}" y2="${g.base + 4}" stroke="${ink.axis}" stroke-width="1"/>`
-          + `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(shortDate(series[i].label))}</text>`;
+          + `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(series[i].tick || shortDate(series[i].label))}</text>`;
       }).join('') : '';
 
       const label = (i, v, above) => {
@@ -305,10 +369,11 @@
         return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="11" font-weight="600" fill="${ink.text}">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
       };
       return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-roledescription="차트"
-          aria-label="${esc(opts.label)}. ${esc(series[0].label)} ${esc(opts.fmt(vals[0]))}에서 ${esc(series[last].label)} ${esc(opts.fmt(vals[last]))}. 방향키로 주마다 값을 볼 수 있어요."
+          aria-label="${esc(opts.label)}. ${esc(series[0].label)} ${esc(opts.fmt(vals[0]))}에서 ${esc(series[last].label)} ${esc(opts.fmt(vals[last]))}. 방향키로 ${opts.unit || '주'}마다 값을 볼 수 있어요."
           data-chart="${esc(opts.id)}">
         ${grid}
         <line x1="${padX}" x2="${W - padR + 6}" y1="${g.base}" y2="${g.base}" stroke="${ink.axis}" stroke-width="1"/>
+        ${ref != null && ref >= g.lo - g.span * 0.06 && ref <= g.hi + g.span * 0.06 ? `<line class="ref-line" x1="${padX}" x2="${padX + plotW}" y1="${y(ref).toFixed(1)}" y2="${y(ref).toFixed(1)}" stroke="${ink.text}" stroke-width="1" stroke-dasharray="2 3" opacity="0.7"/>` : ''}
         ${ticks}
         ${area ? `<path d="${area}" fill="${col}" fill-opacity="${ink.fill}" stroke="none"/>` : ''}
         <path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -351,7 +416,7 @@
       const series = indexSeries(w);
       const r = w > 0 ? M.indexReturn(w) : null;
       return `<section class="index-panel" aria-labelledby="idx-title">
-        <div class="idx-head"><h2 id="idx-title">AI 지수</h2><span>${esc(measured(w))}</span></div>
+        <div class="idx-head"><h2 id="idx-title">AI 지수${info('index')}</h2><span>${esc(measured(w))}</span></div>
         <p class="idx-value num" id="idx-value">${idxFmt(series[w].v)}</p>
         <p class="idx-chg" id="idx-chg">${r == null ? '<span>첫 주</span>' : changeText(r, 2) + '<span class="stock-when">지난주보다</span>'}</p>
         ${series.length >= 2 ? `<div class="idx-chart">${chartSvg(series, { id: 'index', label: 'AI 지수 주간 흐름', fmt: idxFmt, dark: true })}</div>` : ''}
@@ -367,14 +432,14 @@
 
     function assetCard(ctx, href) {
       const pf = ctx.pf;
-      const v = pfValue(pf, ctx.w);
+      const v = ctx.value ? ctx.value() : pfValue(pf, ctx.w);
       const r = v / CFG.startCash - 1;
       const idx = indexReturn(weekIndex(pf.startWeek), ctx.w);
       const alpha = r - idx;
-      const inner = `<p class="asset-label">${ctx.mode === 'practice' ? '연습 자산' : esc(ctx.nick) + '님의 자산'}</p>
-        <p class="asset-value num">${won(v)}</p>
-        <div class="asset-meta"><span class="${sign(r)} num">${esc(pct(r, 2))}</span>
-        <span class="chip-vs ${sign(alpha)} num">AI 지수보다 ${esc(pp(alpha, 2))}</span></div>`;
+      const inner = `<p class="asset-label">${esc(ctx.nick)}님의 자산</p>
+        <p class="asset-value num"${ctx.value ? ' data-live-total' : ''}>${won(v)}</p>
+        <div class="asset-meta"><span class="${sign(r)} num"${ctx.value ? ' data-live-ret' : ''}>${esc(pct(r, 2))}</span>
+        <span class="chip-vs ${sign(alpha)} num">AI 지수보다 ${esc(pp(alpha, 2))}</span>${href ? '' : info('vs')}</div>`;
       return href ? `<a class="asset" href="${esc(href)}">${inner}</a>` : `<div class="asset">${inner}</div>`;
     }
 
@@ -397,7 +462,7 @@
       const L = M.listed(ctx.w).filter((s) => M.change(s, ctx.w) != null);
       L.sort((a, b) => M.change(b, ctx.w) - M.change(a, ctx.w));
       const pick = tab === 'down' ? L.slice(-5).reverse() : L.slice(0, 5);
-      return pick.length ? `<ul class="list">${pick.map((s) => stockRow(ctx, s, { showCat: true })).join('')}</ul>` : '<p class="empty">이번 주는 비교할 지난주 시세가 없어요.</p>';
+      return pick.length ? `<ul class="list">${pick.map((s) => stockRow(ctx, s, { showCat: true, base: true })).join('')}</ul>` : '<p class="empty">이번 주는 비교할 지난주 시세가 없어요.</p>';
     }
 
     function catChange(key, w) {
@@ -426,7 +491,7 @@
         const ch = chOf.has(c.key) ? chOf.get(c.key) : catChange(c.key, w);
         const bar = ch == null ? '' : `<span class="chg-bar" aria-hidden="true"><i class="${ch >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(ch) / maxAbs * 50).toFixed(1)}%"></i></span>`;
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">
-          <span class="avatar" aria-hidden="true">${esc(c.name.charAt(0))}</span>
+          ${pic(c.key)}
           <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-sub">1위 ${esc(top ? top.name : '–')}</span></span>
           <span class="row-end">${bar}${ch == null ? '' : `<span class="row-chg">${changeText(ch)}</span>`}</span>
         </a></li>`;
@@ -434,17 +499,57 @@
       return { themes, bySector, catRow, w };
     }
 
+    // 실시간 상태 글자: '● 실시간', '휴장'
+    function livePill(L) {
+      if (!L) return '';
+      return L.status === 'live'
+        ? `<span class="live-pill"><span class="live-dot" aria-hidden="true"></span>실시간${L.preview ? ' 미리보기' : ''}</span>`
+        : `<span class="live-pill off">${L.status === 'connecting' ? '연결 중' : '휴장'}</span>`;
+    }
+
+    // 종목 화면 가격 아래 한 줄: 기준가와 참가자 거래
+    function liveLine(L, s) {
+      const B = M.price(s, LAST);
+      if (B == null) return '';
+      const d = L.dev(s);
+      const n = L.people(s.id);
+      const moved = Math.abs(d) >= 0.00005;
+      return `${livePill(L)}<span class="live-text">기준가${info('base')} <span class="num">${won(B)}</span>${moved ? ` · 참가자 거래로 ${changeText(d, 2)}` : ' 그대로'}${n ? ` · 오늘 <span class="num">${n}</span>명 거래` : ''}</span>`;
+    }
+
+    // 지금 움직이는 종목: 평일 참가자 거래로 기준가에서 벗어난 종목 (실시간이 있을 때만)
+    function liveMovers(ctx, tab) {
+      const L = ctx.live;
+      if (!L) return '';
+      return `<section class="sec" id="live-movers">
+        <div class="sec-head"><h2 class="sec-title">지금 움직이는 종목${info('live')}</h2>${livePill(L)}</div>
+        <p class="sec-sub">평일에는 참가자 거래로 값이 움직여요. 이번 주 기준가와 비교했어요.</p>
+        <div class="seg" role="group" aria-label="오르는 종목, 내리는 종목">
+          <button type="button" data-action="live-movers" data-tab="up" aria-pressed="${tab !== 'down'}">오르는 중</button>
+          <button type="button" data-action="live-movers" data-tab="down" aria-pressed="${tab === 'down'}">내리는 중</button>
+        </div>
+        <div data-slot="live-movers-list">${liveMoversList(ctx, tab)}</div>
+      </section>`;
+    }
+    function liveMoversList(ctx, tab) {
+      const list = ctx.live.movers(5, tab === 'down' ? 'down' : 'up');
+      return list.length
+        ? `<ul class="list">${list.map((s) => stockRow(ctx, s, { showCat: true, dev: true })).join('')}</ul>`
+        : '<p class="empty">아직 움직인 종목이 없어요. 누가 사고팔면 여기에 바로 보여요.</p>';
+    }
+
     function marketSections(ctx, tab) {
       const p = marketParts(ctx, tab);
-      return p.themes + p.movers + p.cats;
+      return p.live + p.themes + p.movers + p.cats;
     }
 
     // 시장 화면 조각: 테마 시장, 많이 움직인 종목, 업종 목록 (PC에서 칸을 나눠 담습니다)
     function marketParts(ctx, tab) {
       const { themes, bySector, catRow, w } = marketPre(ctx);
       return {
+        live: liveMovers(ctx, ctx.liveTab),
         themes: themes.length ? `<section class="sec">
-        <h2 class="sec-title">이번 주 테마 시장</h2>
+        <h2 class="sec-title">이번 주 테마 시장${info('theme')}</h2>
         <p class="sec-sub">철학이나 야생동물처럼 정답을 아는 사람이 없는 업종이 매주 바뀌어 열려요.</p>
         <div class="chips">${themes.map((c) => {
           const top = M.ranking(c.key, w)[0];
@@ -458,7 +563,7 @@
           <button type="button" data-action="movers" data-tab="down" aria-pressed="${tab === 'down'}">많이 내린</button>
         </div>
         <div id="movers">${moversList(ctx, tab)}</div>
-        <p class="small muted" style="margin:8px 0 0">${esc(measured(w))}</p>
+        <p class="small muted" style="margin:8px 0 0">${esc(measured(w))}${ctx.px ? ' 결과, 이번 주 기준가로 비교' : ''}</p>
       </section>`,
         cats: `<section class="sec">
         <h2 class="sec-title">업종</h2>
@@ -475,45 +580,144 @@
       return `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`;
     }
 
-    // 처음 온 사람: 무엇을 하는 서비스인지, 누가 언제 여는지, 시작하기, 그리고 이번 주 시장
+    // 처음 온 사람: 무엇을 하는 서비스인지, 시작하기 버튼, 그리고 이번 주 시장.
+    // 사용법(시세가 왜·어떻게 바뀌는지)과 닉네임은 시작 창(tour)에서 한 번에 봅니다.
     function viewHomeGuest(opts = {}) {
-      const ctx = guestCtx();
+      const ctx = opts.ctx || guestCtx();
+      const mp = marketParts(ctx, opts.tab);
       return `${sampleNotice()}
       <section class="intro">
         <h1>AI가 추천하는 브랜드에 투자하는 가상 증시</h1>
         <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요. 다음 주에 AI가 어떤 브랜드를 더 말할지 먼저 읽는 사람이 이겨요.</p>
+        <a class="btn intro-cta" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a>
       </section>
       ${cols(`<section class="sec">
-        <h2 class="sec-title">이렇게 해요</h2>
-        <ol class="steps">
-          <li><strong>월요일부터 토요일까지 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 시작해요. 금액만 정하면 돼요.</span></li>
-          <li class="measure"><strong>일요일에는 AI가 측정해요</strong><span>이날은 휴장이에요. AI ${N_AI}곳의 답을 모아 순위를 다시 매겨요.</span></li>
-          <li><strong>월요일 아침에 결과를 확인해요</strong><span>${esc(nextResultText())} 내 수익률이 AI 지수(상장 종목 평균)보다 높으면 이겨요.</span></li>
-        </ol>
-        <p class="small" style="margin:14px 0 0;color:var(--ink-2)">AI 추천 순위표는 한 번 보면 끝이에요. 내 판단을 걸어 두면 매주 결과를 다시 보게 되고, AI가 브랜드를 어떻게 고르는지 감이 생겨요.</p>
-      </section>
-      <section class="sec" id="start">
-        <form data-form="start">
-          <div class="field">
-            <label for="nick">닉네임</label>
-            <input id="nick" name="nick" maxlength="12" autocomplete="nickname" placeholder="예: 순위탐험대" required>
-          </div>
-          <button class="btn block" type="submit">1,000만 원 받고 시작하기</button>
-          <p class="form-error" id="start-err" role="alert"></p>
-        </form>
-        <p class="small muted" style="margin:12px 0 0">${SERVER
-          ? '가입 없이 닉네임만으로 시작해요. 기록은 서버에 저장되고, 닉네임은 주간 순위표에 보여요(내 자산에서 숨길 수 있어요).'
-          : '가입 없이 이 기기에 저장돼요.'}${opts.next ? ' 시작하면 보던 종목으로 돌아가요.' : ''}</p>
-        ${SERVER ? '<p class="small" style="margin:10px 0 0">다른 기기에서 하던 기록이 있나요? <button class="link-btn small" type="button" data-action="pair-in">연결 코드로 이어 하기</button></p>' : ''}
-      </section>`, `<section class="sec">
-        <div class="week-head"><h2 class="week-name">이번 주 장</h2><span class="week-date">${esc(measured(LAST))}</span></div>
+        <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
+        ${weekStrip()}
         ${statusLine()}
       </section>
       ${indexPanel(ctx)}
-      ${marketSections(ctx, opts.tab)}
-      ${maker()}`, 'wide-b stick-a')}
+      ${mp.live}
+      ${mp.movers}`, mp.themes + mp.cats + maker())}
       ${footer()}
       ${tabbar('market')}`;
+    }
+
+    /* ---------- 시작 창: 시세가 왜, 어떻게 바뀌는지 몇 장으로 보여 준 뒤 닉네임 ---------- */
+
+    // 예시 업종 하나: 이번 주 AI 점유율 상위 3개. 점유율 순서와 값 순서가 같은 업종을 고릅니다(처음 보는 사람이 헷갈리지 않게).
+    function tourTop() {
+      for (const c of DATA.categories) {
+        if (c.kind === 'theme' || !M.isOpen(c.key, LAST)) continue;
+        const top = M.listed(LAST).filter((s) => s.cat === c.key && M.price(s, LAST) != null && M.share(s, LAST) != null)
+          .sort((a, b) => M.share(b, LAST) - M.share(a, LAST)).slice(0, 3);
+        if (top.length === 3 && M.price(top[0], LAST) > M.price(top[1], LAST) && M.price(top[1], LAST) > M.price(top[2], LAST)) return { c, top };
+      }
+      return null;
+    }
+
+    // 지난 측정에서 실제로 오른 종목 하나, 내린 종목 하나 (순위·점유율·값이 같은 쪽으로 움직인 것).
+    // 순위가 많이 움직이고 값도 꽤 움직인 것을 고릅니다(순위 칸 수 × 값 변화).
+    function tourMoves() {
+      if (LAST < 1) return [];
+      const d = (s) => Math.sign(M.change(s, LAST));
+      const score = (s) => Math.abs(s.ranks[LAST - 1] - s.ranks[LAST]) * Math.abs(M.change(s, LAST));
+      const ok = M.listed(LAST).filter((s) => {
+        const r0 = s.ranks[LAST - 1], ch = M.change(s, LAST), a = M.share(s, LAST - 1), b = M.share(s, LAST);
+        return r0 != null && ch != null && a != null && b != null && d(s) !== 0
+          && Math.sign(r0 - s.ranks[LAST]) === d(s) && Math.sign(b - a) === d(s);
+      }).sort((a, b) => score(b) - score(a));
+      return [ok.find((s) => d(s) > 0), ok.find((s) => d(s) < 0)].filter(Boolean);
+    }
+
+    // 평일 움직임 그림: 사면 오르고, 팔면 내리고, 거래가 없으면 기준가로 돌아감. 위아래 한도 안에서만.
+    function tourBand() {
+      const W = 300, H = 128, mid = 64, k = 4.8, half = 38, x1 = 46, x2 = 170;
+      const Y = (v) => +(mid - v * k).toFixed(1);
+      const a = (x) => 5 * Math.pow(0.5, (x - x1) / half);
+      const rest = a(x2) - 4;
+      const b = (x) => rest * Math.pow(0.5, (x - x2) / half);
+      const up = [`M0 ${Y(0)}`, `L${x1} ${Y(0)}`, `L${x1} ${Y(5)}`];
+      for (let x = x1 + 4; x <= x2; x += 4) up.push(`L${x} ${Y(a(x))}`);
+      const down = [`M${x2} ${Y(a(x2))}`, `L${x2} ${Y(rest)}`];
+      for (let x = x2 + 4; x <= W - 44; x += 4) down.push(`L${x} ${Y(b(x))}`);
+      const cap = Math.round((CFG.live && CFG.live.cap || 0.1) * 100);
+      return `<svg class="tour-band" viewBox="0 0 ${W} ${H}" role="img" aria-label="누가 사면 값이 오르고 팔면 내려요. 거래가 없으면 기준가로 돌아가요. 기준가에서 위아래 ${cap}%까지만 움직여요.">
+        <rect class="tb-band" x="0" y="${Y(10)}" width="${W}" height="${(20 * k).toFixed(1)}" rx="12"/>
+        <line class="tb-base" x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/>
+        <text class="tb-lim" x="${W - 10}" y="${Y(10) + 15}" text-anchor="end">+${cap}%</text>
+        <text class="tb-lim" x="${W - 10}" y="${Y(0) - 6}" text-anchor="end">기준가</text>
+        <text class="tb-lim" x="${W - 10}" y="${Y(-10) - 7}" text-anchor="end">−${cap}%</text>
+        <path class="tb-up" d="${up.join(' ')}"/>
+        <path class="tb-down" d="${down.join(' ')}"/>
+        <text class="tb-ev tb-up-t" x="${x1 + 6}" y="${Y(5) - 7}">누가 사면</text>
+        <text class="tb-ev tb-down-t" x="${x2 + 6}" y="${Y(rest) + 17}">누가 팔면</text>
+      </svg>`;
+    }
+
+    // opts.live: 평일 실시간 값이 켜져 있으면(서버·미리보기) 평일 움직임 장을 넣습니다.
+    // opts.review: 이미 시작한 사람이 사용법만 다시 볼 때(닉네임 장 없이, 마지막 버튼은 '다 봤어요').
+    function tour(opts = {}) {
+      const src = (text) => `<p class="tour-src">${IS_SAMPLE ? '화면 확인용 예시 데이터예요. 실제 GenRank.com 순위가 아니에요.' : text}</p>`;
+      const steps = [];
+      const t = tourTop();
+      const top = t ? (() => {
+        const max = Math.max(...t.top.map((s) => M.share(s, LAST)));
+        return `<div class="tour-card">
+          <p class="tour-cap">${pic(t.c.key)}<span>${esc(t.c.name)}<small>이번 주 AI 점유율</small></span></p>
+          <ol class="tour-rank">${t.top.map((s) => {
+            const sh = M.share(s, LAST);
+            return `<li><span class="tour-main"><span class="tour-name">${esc(s.name)}</span><span class="tour-bar"><i style="width:${Math.max(8, sh / max * 100).toFixed(0)}%"></i></span></span>
+              <span class="tour-end"><strong class="num">${won(M.price(s, LAST))}</strong><small class="num">${(sh * 100).toFixed(1)}%</small></span></li>`;
+          }).join('')}</ol>
+          ${src(`순위·점수 출처 GenRank.com, ${esc(measured(LAST))}. 값은 이 게임의 시세예요.`)}
+        </div>`;
+      })() : '';
+      steps.push(`<h2 id="sheet-title" tabindex="-1">AI가 자주 추천할수록<br>값이 높아요</h2>
+        <p class="tour-sub">GenRank가 매주 AI ${N_AI}곳에 업종마다 같은 질문을 해요. 답에 자주 나온 브랜드일수록 AI 점유율이 크고, 이 게임의 값도 높아요.</p>
+        <div class="tour-visual">${top}</div>`);
+
+      const moves = tourMoves();
+      steps.push(`<h2 tabindex="-1">월요일마다 새 측정 결과로<br>값이 바뀌어요</h2>
+        <p class="tour-sub">일요일에는 AI가 다시 측정해서 쉬어요. 월요일이 되면 점유율이 커진 브랜드는 오르고 줄어든 브랜드는 내려요. 오르는 걸 보고 사면 늦어요. 다음 주를 먼저 읽어야 벌어요.</p>
+        <div class="tour-visual">${weekStrip()}
+          ${moves.length ? `<ul class="tour-moves">${moves.map((s) => `<li>${pic(s.cat)}<span class="tour-main"><span class="tour-name">${esc(s.name)}</span><small class="num">${s.ranks[LAST - 1]}위 → ${s.ranks[LAST]}위</small></span><span class="tour-chg ${sign(M.change(s, LAST))} num">${esc(pct(M.change(s, LAST), 1))}</span></li>`).join('')}</ul>
+          ${src(`${esc(measured(LAST))} 결과로 실제로 바뀐 값이에요.`)}` : ''}</div>`);
+
+      if (opts.live && CFG.live) {
+        const lv = CFG.live;
+        steps.push(`<h2 tabindex="-1">평일에는 참가자 거래로<br>조금씩 움직여요</h2>
+          <p class="tour-sub">누가 사면 오르고 팔면 내려요. ${esc(num(lv.depth / 100 / 10000))}만 원어치면 약 1%예요. 기준가에서 위아래 ${Math.round(lv.cap * 100)}%까지만 움직이고, 거래가 없으면 ${Math.round(lv.halfLifeMin / 60)}시간마다 차이가 절반으로 줄어요.</p>
+          <div class="tour-visual">${tourBand()}</div>`);
+      }
+
+      if (!opts.review) steps.push(`<h2 tabindex="-1">닉네임을 정해 주세요</h2>
+        <p class="tour-sub">가상 돈 1,000만 원을 받아요. 다음 주에 AI가 더 자주 추천할 브랜드를 골라 담고, 내 수익률이 AI 지수(상장 종목 평균)보다 높으면 이겨요.</p>
+        <form data-form="start" id="start-form" novalidate>
+          <div class="field">
+            <label for="nick">닉네임</label>
+            <input id="nick" name="nick" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="예: 순위탐험대" required>
+          </div>
+          <p class="form-error" id="start-err" role="alert"></p>
+        </form>
+        <p class="small muted tour-note">${SERVER
+          ? '가입 없이 시작해요. 기록은 서버에 저장되고, 닉네임은 주간 순위표에 보여요(내 자산에서 숨길 수 있어요).'
+          : '가입 없이 이 기기에 저장돼요.'} 실명이나 연락처는 쓰지 마세요.</p>
+        ${SERVER ? '<p class="small tour-note">다른 기기에서 하던 기록이 있나요? <button class="link-btn small" type="button" data-action="pair-in">연결 코드로 이어 하기</button></p>' : ''}`);
+
+      const n = steps.length;
+      return `<div class="tour">
+        <div class="tour-top">
+          <button class="icon-btn sm tour-prev" type="button" data-tour="back" aria-label="이전" hidden>${ICON.back}</button>
+          <ol class="tour-dots" aria-hidden="true">${steps.map((_, i) => `<li${i ? '' : ' class="on"'}></li>`).join('')}</ol>
+          <button class="icon-btn sm tour-close" type="button" data-action="close-sheet" aria-label="닫기">${ICON.close}</button>
+        </div>
+        ${steps.map((h, i) => `<section class="tour-step${i === n - 1 && !opts.review ? ' tour-form' : ''}"${i ? ' hidden' : ''}>${h}</section>`).join('')}
+        <div class="tour-foot">
+          <button class="btn block" type="button" data-tour="next">다음</button>
+          <button class="link-btn small tour-skip" type="button" data-tour="skip">건너뛰고 닉네임 정하기</button>
+        </div>
+      </div>`;
     }
 
     // 만든 사람의 관점: 왜 이렇게 만들었는지 (화면에서 확인할 수 있어야 점수가 됩니다)
@@ -534,20 +738,21 @@
       const mp = marketParts(ctx, tab);
       return `${sampleNotice()}
       ${cols(`<section class="sec">
-        <div class="week-head"><h1 class="week-name">이번 주 장</h1><span class="week-date">${esc(measured(LAST))}</span></div>
+        <div class="week-head"><h1 class="week-name">이번 주 장${info('week')}</h1><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
         ${statusLine()}
       </section>
       ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
       ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
+      ${mp.live}
       ${mp.movers}`, mp.themes + mp.cats)}
       ${footer()}
       ${tabbar('market')}`;
     }
 
     function viewNotFound(ctx) {
-      const home = ctx && ctx.mode === 'practice' ? '#/practice' : link.home();
+      const home = link.home();
       return `${topbar('찾을 수 없어요', home)}<section class="sec"><p>이 종목이나 업종은 지금 데이터에 없어요. 순위권 밖으로 나갔거나 주소가 바뀌었을 수 있어요.</p><a class="btn block" href="${esc(home)}">시장으로 가기</a></section>${tabbar('market')}`;
     }
 
@@ -566,9 +771,9 @@
       const held = ctx.pf ? (M.stocksByCat.get(key) || []).filter((s) => ctx.pf.pos[s.id] && !listed.includes(s)) : [];
       const ch = catChange(key, w);
       const open = M.isOpen(key, w);
-      const back = ctx.mode === 'practice' ? '#/practice' : link.home();
-      const qs = ctx.mode === 'practice' ? [] : questionsOf(key);
-      return `${topbar(c.name, back, [{ href: back, label: ctx.mode === 'practice' ? '연습' : '시장' }])}${sampleNotice()}
+      const back = link.home();
+      const qs = questionsOf(key);
+      return `${topbar(c.name, back, [{ href: back, label: '시장' }])}${sampleNotice()}
       ${cols(`<section class="sec">
         <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
           ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
@@ -576,7 +781,7 @@
         ${!open ? '<p class="small" style="margin:12px 0 0;color:var(--warn);font-weight:600">이번 주에는 열리지 않은 테마 시장이에요. 가진 종목은 팔 수 있어요.</p>' : ''}
       </section>
       <section class="sec">
-        <h2 class="sec-title">상장 종목 ${listed.length}개</h2>
+        <h2 class="sec-title">상장 종목 ${listed.length}개${info('listed')}</h2>
         <p class="sec-sub">GenRank 순위 ${CFG.listTop}위까지 사고팔 수 있어요. ${esc(measured(w))}</p>
         ${listed.length ? `<ul class="list">${listed.map((s) => stockRow(ctx, s, { showRank: true, spark: true })).join('')}</ul>`
           : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
@@ -589,7 +794,7 @@
           <span class="row-main"><span class="row-name q-text">${esc(q.text)}</span><span class="row-sub">${esc(q.week ? weekDate(q.week) + ' 주 답변' : '')}</span></span>
           <span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
       </section>` : '')}
-      ${footer()}${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
+      ${footer()}${tabbar('market')}`;
     }
 
     /* ---------- 화면: 종목 ---------- */
@@ -639,25 +844,26 @@
       if (!s) return viewNotFound(ctx);
       const w = ctx.w;
       const c = M.catByKey.get(s.cat);
-      const p = M.price(s, w);
-      const ch = M.change(s, w);
+      const L = ctx.px && ctx.live ? ctx.live : null; // 평일 실시간 (실전에서만)
+      const p = ctx.px ? ctx.px(s) : M.price(s, w);
+      const p0 = w > 0 ? M.price(s, w - 1) : null;
       const rank = s.ranks[w];
       const prevRank = w > 0 ? s.ranks[w - 1] : null;
       const share = M.share(s, w);
       const drift = M.expectedDrift(s, w);
       const listed = M.isListed(s, w);
       const pos = ctx.pf ? ctx.pf.pos[s.id] : null;
-      const series = priceSeries(s, w); // 연습은 그 주까지만(미래가 보이면 안 됨)
+      const series = priceSeries(s, w);
 
       const rankText = rank == null ? '순위권 밖' : `${rank}위`;
       const posHtml = pos ? (() => {
         const val = pos.qty * p;
         const r = val / pos.cost - 1;
-        return `<section class="sec"><h2 class="sec-title">내가 가진 ${esc(s.name)}</h2>
+        return `<section class="sec" id="my-stock"><h2 class="sec-title">내 주식</h2>
           <dl class="hold">
-            <div><dt>평가금액</dt><dd class="num">${won(val)}</dd></div>
-            <div><dt>수익</dt><dd class="${sign(r)} num">${won(val - pos.cost)} (${esc(pct(r, 2))})</dd></div>
-            <div><dt>수량</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>
+            <div><dt>평가금액${info('value')}</dt><dd class="num"${L ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</dd></div>
+            <div><dt>수익</dt><dd class="${sign(r)} num"${L ? ` data-pr="${esc(s.id)}"` : ''}>${won(val - pos.cost)} (${esc(pct(r, 2))})</dd></div>
+            <div><dt>수량${info('qty')}</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>
             <div><dt>산 금액</dt><dd class="num">${won(pos.cost)}</dd></div>
           </dl></section>`;
       })() : '';
@@ -668,7 +874,7 @@
         cta = `<div class="cta-bar">
           <div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 닉네임만 정하면 돼요.</p></div>
           ${why ? `<p class="cta-note">${esc(why)}</p>` : ''}
-          <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}">${listed ? `시작하고 ${esc(s.name)} 사기` : '가상 돈 1,000만 원으로 시작하기'}</a></div>`;
+          <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}" data-action="start"${listed && !why ? ` data-then="buy:${esc(s.id)}"` : ''}>${listed ? `시작하고 ${esc(s.name)} 사기` : '가상 돈 1,000만 원으로 시작하기'}</a></div>`;
       } else {
         let note = '';
         if (!ctx.canTrade) note = ctx.closedReason;
@@ -679,7 +885,7 @@
         cta = `<div class="cta-bar">
           <div class="cta-info"><p class="cta-head">주문</p>
             <dl class="cta-facts">
-              <div><dt>1주</dt><dd class="num">${p != null ? won(p) : '–'}</dd></div>
+              <div><dt>1주</dt><dd class="num"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</dd></div>
               <div><dt>가진 현금</dt><dd class="num">${won(ctx.pf.cash)}</dd></div>
               <div><dt>더 살 수 있는 금액</dt><dd class="num">${won(room)}</dd></div>
               ${pos ? `<div><dt>가진 수량</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>` : ''}
@@ -693,26 +899,42 @@
       }
 
       const gBrand = genrank.brand(s);
-      const home = ctx.mode === 'practice' ? '#/practice' : link.home();
-      return `${topbar(s.name, catHref(ctx, s.cat), [{ href: home, label: ctx.mode === 'practice' ? '연습' : '시장' }, { href: catHref(ctx, s.cat), label: c.name }])}${sampleNotice()}
+      const home = link.home();
+      // 차트: 실시간(이번 주 평일 참가자 거래)과 주간(GenRank 결과마다)
+      const tabLive = !!L && ctx.chartTab !== 'week';
+      const lseries = tabLive ? L.series(s) : null;
+      const chartTabs = L ? `<div class="seg chart-seg" role="group" aria-label="차트 기간">
+          <button type="button" data-action="chart-tab" data-tab="live" aria-pressed="${tabLive}">실시간</button>
+          <button type="button" data-action="chart-tab" data-tab="week" aria-pressed="${!tabLive}">주간</button>
+        </div>` : '';
+      const chart = tabLive
+        ? (lseries.length >= 2 ? `<div class="chart-wrap" data-slot="stock-chart">
+          ${chartSvg(lseries, { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), unit: '시간' })}
+          <div class="chart-tools">${chartTabs}<span class="small muted chart-note">점선은 이번 주 기준가</span></div>
+        </div>` : '')
+        : (series.length >= 2 ? `<div class="chart-wrap" data-slot="stock-chart">
+          ${chartSvg(series, { id: 'stock', label: s.name + ' 주간 시세', fmt: won })}
+          <p class="chart-cap small muted">${esc(series[0].label)} 주보다 ${changeText(series[series.length - 1].v / series[0].v - 1, 2)}</p>
+          <div class="chart-tools">${chartTabs}<button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button></div>
+          <div id="tbl" hidden>${chartTable(series.slice().reverse(), won, '시세')}</div>
+        </div>` : '');
+
+      const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
+      return `${topbar(s.name, catHref(ctx, s.cat), [{ href: home, label: '시장' }, { href: catHref(ctx, s.cat), label: c.name }], mini)}${sampleNotice()}
       ${cols(`<section class="stock-head">
-        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${esc(c.name)}</a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</p>
-        <p class="stock-price num" id="big-price">${p != null ? won(p) : '–'}</p>
-        <p class="stock-chg" id="big-chg">${ch == null ? '<span class="flat">이번 주 새로 상장</span>' : changeText(ch, 2) + '<span class="stock-when">지난주보다</span>'}</p>
-        <p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>
+        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</p>
+        <p class="stock-price num" id="big-price"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</p>
+        <p class="stock-chg" id="big-chg">${p0 ? '<span class="stock-when">지난주보다</span> ' : ''}<span${L ? ` data-pdiff="${esc(s.id)}"` : ''}>${diffText(p, p0, 2)}</span></p>
+        ${L ? `<p class="live-line" data-live-line="${esc(s.id)}">${liveLine(L, s)}</p>` : `<p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>`}
       </section>
-      ${series.length >= 2 ? `<div class="chart-wrap">
-        ${chartSvg(series, { id: 'stock', label: s.name + ' 주간 시세', fmt: won })}
-        <div class="chart-tools"><button class="link-btn small" data-action="toggle-table" aria-expanded="false" aria-controls="tbl">표로 보기</button></div>
-        <div id="tbl" hidden>${chartTable(series.slice().reverse(), won, '시세')}</div>
-      </div>` : ''}
+      ${chart}
       ${posHtml}
       <section class="sec">
         <h2 class="sec-title">이번 주 순위</h2>
         <dl class="facts">
           <div class="fact"><dt>이번 주</dt><dd class="num">${esc(rankText)}</dd></div>
           <div class="fact"><dt>지난주</dt><dd class="num">${prevRank != null ? esc(prevRank + '위') : rank != null ? '<small style="margin:0">새로 진입</small>' : '–'}</dd></div>
-          <div class="fact"><dt>AI 점유율</dt><dd class="num">${share != null ? (share * 100).toFixed(1) + '<small>%</small>' : '–'}</dd></div>
+          <div class="fact"><dt>AI 점유율${info('share')}</dt><dd class="num">${share != null ? (share * 100).toFixed(1) + '<small>%</small>' : '–'}</dd></div>
         </dl>
         <p class="small muted" style="margin:10px 0 0">${IS_SAMPLE ? `화면 확인용 예시 순위예요(${esc(measured(w))}). 실제 GenRank.com 순위가 아니에요.` : `순위는 GenRank.com 그대로예요(${esc(measured(w))}). AI 점유율은 GenRank 점수로 이 게임이 계산했어요.`}</p>
         ${gBrand ? `<p class="small" style="margin:8px 0 0">${outLink(gBrand, `GenRank.com에서 ${s.name} 보기`)}</p>` : ''}
@@ -725,16 +947,18 @@
               <div><span>AI 점유율</span><strong>${share != null ? (share * 100).toFixed(2) + '%' : '–'}</strong></div>
               <div><span>최근 흐름 반영</span><strong>${esc(pct(Math.exp(drift) - 1, 1))}</strong></div>
               <div><span>업종 민감도</span><strong>${esc(M.gammaOf(s.cat).toFixed(2))}</strong></div>
-              <div><span>게임 시세</span><strong>${p != null ? won(p) : '–'}</strong></div>
+              <div><span>이번 주 기준가</span><strong>${M.price(s, w) != null ? won(M.price(s, w)) : '–'}</strong></div>
             </div>
             <p style="margin:8px 0 0">GenRank 순위는 최근 4주를 합쳐 매겨요. 그래서 새 변화는 몇 주에 걸쳐 들어오고, 한 주만 튄 숫자는 4주 뒤 빠져요. 이미 보이는 이 흐름은 시세에 미리 넣었어요. 오르는 걸 보고 사면 늦어요. 아직 아무도 모르는 변화를 먼저 읽어야 벌어요.</p>
             <p style="margin:8px 0 0">업종마다 순위가 바뀌는 정도가 달라서, 한 주 움직임이 비슷해지도록 업종 민감도를 맞췄어요. 어느 업종을 골라도 공평하게요.</p>
+            ${L ? `<p style="margin:8px 0 0">평일에는 참가자가 사고팔 때마다 값이 움직여요. ${esc(num((CFG.live.depth || 1e8) / 100))}원어치를 사면 약 1% 올라요. 기준가에서 위아래 ${Math.round((CFG.live.cap || 0.1) * 100)}%까지만 움직이고, 거래가 없으면 ${Math.round((CFG.live.halfLifeMin || 180) / 60)}시간마다 기준가와의 차이가 절반으로 줄어요. 순위는 기준가로만 매겨요.</p>` : ''}
             <p style="margin:8px 0 0">AI 점유율과 게임 시세는 이 게임이 계산한 값이에요. GenRank가 발표한 숫자가 아니에요.</p>
           </div>
         </details>
-      </section>`, cta + (ctx.mode === 'practice' ? '<section class="sec"><p class="small muted" style="margin:0">연습 중에는 지금 기준의 AI 의견과 답변을 숨겨요. 그 주에는 몰랐던 정보라서요.</p></section>' : aiPanel(s) + reportPanel(s)))}
+      </section>
+      ${COMMUNITY ? `<section class="sec" data-slot="stock-talk" data-id="${esc(s.id)}"></section>` : ''}`, cta + aiPanel(s) + reportPanel(s))}
       ${footer()}
-      ${tabbar(ctx.mode === 'practice' ? 'practice' : 'market')}`;
+      ${tabbar('market')}`;
     }
 
     /* ---------- 화면: 질문 ---------- */
@@ -831,10 +1055,12 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
-      topbar, tabbar, sampleNotice, footer, changeText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries,
-      assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref,
+      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries,
+      assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
-      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta,
+      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,
+      // 용어 설명 ⓘ
+      info, termText,
     };
   }
 

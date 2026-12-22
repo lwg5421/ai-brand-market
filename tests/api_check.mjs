@@ -39,6 +39,8 @@ const s = g.M.listed(g.LAST)[0];
 const b = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 1_000_000, price: 1 }, A);
 check(b.status === 200 && b.data.fill.price === g.M.price(s, g.LAST), '사면 서버가 그 주 시세로 체결 (보낸 가격은 무시)');
 check(b.data.me.live.cash === 10_000_000 - 1_000_000 - Math.round(1_000_000 * g.CFG.feeRate), '현금이 금액과 수수료만큼 줄어듦');
+const q3 = await call('POST', '/api/trade', { id: s.id, side: 'buy', qty: 3 }, A);
+check(q3.status === 200 && q3.data.fill.qty === 3 && q3.data.fill.amount === 3 * g.M.price(s, g.LAST), '1주 단위로 사면 딱 그 수량 (금액 = 수량 × 그 주 시세)');
 const over = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 5_000_000 }, A);
 check(over.status === 400 && /30%/.test(over.data.error), '종목당 30% 한도를 넘으면 거절');
 const bad = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 'lots' }, A);
@@ -49,7 +51,7 @@ const p = await call('POST', '/api/pair', null, A);
 check(p.status === 200 && /^[2-9A-HJKMNP-Z]{8}$/.test(p.data.code), `연결 코드 8자리 (${p.data.code})`);
 const code = p.data.code.slice(0, 4) + '-' + p.data.code.slice(4).toLowerCase();
 const peek = await call('POST', '/api/pair/peek', { code });
-check(peek.status === 200 && peek.data.nick === 'API시험' && peek.data.trades === 1, '코드로 누구의 기록인지 미리 봄 (대시·소문자 괜찮음)');
+check(peek.status === 200 && peek.data.nick === 'API시험' && peek.data.trades === 2, '코드로 누구의 기록인지 미리 봄 (대시·소문자 괜찮음)');
 const cl = await call('POST', '/api/pair/claim', { code }, null, PHONE);
 check(cl.status === 200 && cl.data.token && cl.data.token !== A, '코드로 연결하면 이 기기의 새 열쇠를 받음');
 const B = cl.data.token;
@@ -57,7 +59,7 @@ check((await call('POST', '/api/pair/claim', { code })).status === 404, '코드�
 const sold = await call('POST', '/api/trade', { id: s.id, side: 'sell', all: true }, B);
 check(sold.status === 200, '연결한 기기에서 팔기');
 const meA = await call('GET', '/api/me', null, A);
-check(Object.keys(meA.data.me.live.pos).length === 0 && meA.data.me.live.tx.length === 2, '처음 기기에서도 판 기록이 보임 (기록이 같이 움직임)');
+check(Object.keys(meA.data.me.live.pos).length === 0 && meA.data.me.live.tx.length === 3, '처음 기기에서도 판 기록이 보임 (기록이 같이 움직임)');
 const dev = await call('GET', '/api/devices', null, A);
 check(dev.data.devices.length === 2 && dev.data.devices.some((d) => d.label === '휴대폰'), '연결된 기기 2대 (PC, 휴대폰)');
 
@@ -77,7 +79,7 @@ forged.cash += 5_000_000;
 const f = await call('POST', '/api/players', { nick: '조작', live: forged });
 check(f.status === 400 && f.data.code === 'badState', '숫자를 고친 기록으로는 시작할 수 없음');
 const honest = await call('POST', '/api/players', { nick: '옮김', live: meA.data.me.live });
-check(honest.status === 201 && honest.data.me.live.tx.length === 2, '진짜 기록은 그대로 옮겨짐');
+check(honest.status === 201 && honest.data.me.live.tx.length === 3, '진짜 기록은 그대로 옮겨짐 (1주 단위 거래 포함)');
 // 사고팔기 규칙을 거치지 않고 만든 기록: 한 종목에 90%
 const w1 = g.LAST - 1;
 const s1 = g.M.listed(w1)[0];

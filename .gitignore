@@ -21,3 +21,4 @@ _site/
 .wrangler/
 server/gen/
 .dev.vars
+__pycache__/

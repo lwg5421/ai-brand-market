@@ -327,7 +327,7 @@
     return {
       data, cfg, weeks, last,
       stockById, catByKey, stocksByCat,
-      share, priceShare, weeklyRate, rate4, hasWeekly, model: MODEL, logStep, expectedDrift, fairShare, gammaOf, windowOf, price, change, isOpen, isListed, listed, ranking, openCategories,
+      share, priceShare, weeklyRate, rate4, hasWeekly, model: MODEL, logStep, expectedDrift, fairShare, gammaOf, windowOf, price, roundTick, change, isOpen, isListed, listed, ranking, openCategories,
       indexReturn, indexLevel,
     };
   }

@@ -7,7 +7,7 @@
  * 페이지마다 window.PAGE가 있습니다 (tools/build_site.mjs가 넣음).
  *   { kind: 'home' | 'cat' | 'stock' | 'question', key, id, slug, root }
  * 업종·종목·질문 페이지는 내용이 HTML에 미리 들어 있고(검색엔진과 처음 온 사람용), 이 파일이 내 기록에 맞춰 다시 그립니다.
- * 첫 화면 안에서는 #/me(내 자산), #/practice(연습)로 움직입니다.
+ * 첫 화면 안에서는 #/me(내 자산), #/community(커뮤니티), #/rank(순위)로 움직입니다.
  */
 (function () {
   'use strict';
@@ -33,7 +33,21 @@
   const FILE_MODE = location.protocol === 'file:';
   const SERVER = !!(window.SITE && window.SITE.api) && !FILE_MODE;
   const M = E.createMarket(DATA, CFG);
-  const V = window.Views.create({ DATA, CFG, E, M, root: PAGE.root || './', fileMode: FILE_MODE, server: SERVER });
+  // 미리보기: 이 컴퓨터(localhost)에서 ?preview=1로 열면 가짜 거래와 예시 글로 실시간 화면과 커뮤니티를 봅니다.
+  // 화면에 늘 '미리보기'라고 보이고, 배포한 사이트에서는 켜지지 않습니다. ?preview=0이면 끕니다.
+  const PREVIEW = (() => {
+    if (FILE_MODE || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return false;
+    const q = new URLSearchParams(location.search).get('preview');
+    try {
+      if (q != null) sessionStorage.setItem('abm.preview', q === '0' ? '' : '1');
+      return sessionStorage.getItem('abm.preview') === '1';
+    } catch (e) { return q === '1'; }
+  })();
+  const LV = window.LIVE;
+  const LS = LV ? LV.createStore({ M, CFG }) : null; // 평일 실시간 값 (서버 또는 미리보기에서 받음)
+  const COMMUNITY = PREVIEW && !!window.Community;   // 서버 커뮤니티를 붙이면 SERVER일 때도 켭니다
+  let comm = null;
+  const V = window.Views.create({ DATA, CFG, E, M, root: PAGE.root || './', fileMode: FILE_MODE, server: SERVER, community: COMMUNITY });
   const { esc, won, num, sign, pct, qtyFmt, weekDate, ICON, link } = V;
   const LAST = M.last;
   const IS_SAMPLE = V.IS_SAMPLE;
@@ -49,10 +63,11 @@
     return null;
   }
   let S = load();
-  let practiceSent = S ? JSON.stringify(S.practice || null) : 'null'; // 서버에 마지막으로 보낸 연습 기록
-  function save(sync = true) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { toast('이 브라우저에서는 저장할 수 없어요. 시크릿 창이면 일반 창에서 열어 주세요.'); }
-    if (sync && serverPlay() && JSON.stringify(S.practice || null) !== practiceSent) queuePractice();
+  // 저장이 막힌 브라우저(시크릿 창 등)인지. 막혔으면 다른 페이지로 넘어가는 순간 기록이 사라지니 알려 줍니다.
+  let storageBroken = false;
+  const STORAGE_MSG = '이 브라우저에서는 저장할 수 없어요. 시크릿 창이면 일반 창에서 열어 주세요.';
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); storageBroken = false; } catch (e) { storageBroken = true; toast(STORAGE_MSG); }
   }
 
   /* ---------- 서버 ---------- */
@@ -85,75 +100,22 @@
   let startKey = null;
   const serverPlay = () => SERVER && linked();
 
-  // 서버가 보낸 내 기록을 이 기기 사본에 반영. 연습 기록은 더 새로운 쪽을 씁니다.
+  // 서버가 보낸 내 기록을 이 기기 사본에 반영
   function applyMe(me) {
     S.nick = me.nick;
     S.live = me.live;
     S.public = me.public;
     S.joinedWeek = me.joinedWeek;
-    if ((me.practiceAt || 0) > (S.practiceAt || 0)) {
-      S.practice = me.practice;
-      S.practiceAt = me.practiceAt;
-      practiceSent = JSON.stringify(S.practice || null);
-    }
-    save(false);
+    save();
   }
 
   // 다른 기기에서 연결을 끊었거나 기록이 없어졌을 때: 이 기기의 사본을 지우고 첫 화면으로
   function handleUnlinked(e) {
     S = null;
-    practiceSent = 'null';
     try { localStorage.removeItem(STORE_KEY); } catch (x) { /* 저장소를 못 쓰는 브라우저 */ }
     closeSheet();
     render();
     toast(e.message);
-  }
-
-  let practiceTimer = null;
-  let practiceBusy = false;
-  let practiceAgain = false;
-  function queuePractice() {
-    if (!S.practicePending) { S.practicePending = true; save(false); } // 보내기 전에 창을 닫아도 다음에 보냄
-    clearTimeout(practiceTimer);
-    practiceTimer = setTimeout(pushPractice, 600);
-  }
-  // 한 번에 하나만 보냅니다. 보내는 동안 또 바뀌면, 끝난 뒤 새 저장 시각으로 다시 보냅니다
-  // (겹쳐 보내면 뒤의 것이 앞의 것과 부딪혀 방금 한 연습을 잃을 수 있어서).
-  async function pushPractice() {
-    if (!serverPlay()) return;
-    if (practiceBusy) { practiceAgain = true; return; }
-    practiceBusy = true;
-    try { await pushPracticeOnce(); } finally {
-      practiceBusy = false;
-      if (practiceAgain) { practiceAgain = false; if (S && S.practicePending) pushPractice(); }
-    }
-  }
-  async function pushPracticeOnce() {
-    const body = S.practice || null;
-    const sent = JSON.stringify(body);
-    try {
-      const r = await api('practice', 'PUT', { practice: body, baseAt: S.practiceAt || 0 });
-      S.practiceAt = r.practiceAt;
-      practiceSent = sent;
-      if (JSON.stringify(S.practice || null) === sent) delete S.practicePending; else practiceAgain = true;
-      save(false);
-    } catch (e) {
-      if (e.status === 409 && e.data.code === 'race') practiceAgain = true; // 다른 기기와 같은 순간에 저장: 한 번 더
-      else if (e.status === 400 && e.data.code === 'badPractice') {
-        delete S.practicePending;
-        save(false);
-        toast('연습 기록이 지금 시세와 맞지 않아 서버에 저장하지 못했어요.');
-      } else if (e.status === 409 && e.data.code === 'stale') {
-        delete S.practicePending;
-        S.practice = e.data.practice;
-        S.practiceAt = e.data.practiceAt;
-        practiceSent = JSON.stringify(S.practice || null);
-        save(false);
-        toast('다른 기기에서 한 연습 기록으로 맞췄어요.');
-        if (!sheetRoot.querySelector('.sheet')) render();
-      } else if (e.status === 401) handleUnlinked(e);
-      // 서버에 닿지 않으면 다음에 저장할 때 다시 보냅니다.
-    }
   }
 
   // 화면을 열 때, 다시 볼 때: 서버의 내 기록으로 맞춥니다.
@@ -169,11 +131,11 @@
   }
   async function syncOnce() {
     lastSync = performance.now();
-    const before = JSON.stringify([S.nick, S.live, S.practice, S.public]);
+    const before = JSON.stringify([S.nick, S.live, S.public]);
     try {
       if (!linked()) {
-        if (!S.createKey) { S.createKey = newKey(); save(false); }
-        const r = await api('players', 'POST', { nick: S.nick, live: S.live, practice: S.practice, createKey: S.createKey });
+        if (!S.createKey) { S.createKey = newKey(); save(); }
+        const r = await api('players', 'POST', { nick: S.nick, live: S.live, createKey: S.createKey });
         S.server = { token: r.token };
         delete S.createKey;
         applyMe(r.me);
@@ -181,7 +143,6 @@
       } else {
         const r = await api('me');
         applyMe(r.me);
-        if (S.practicePending) queuePractice();
       }
     } catch (e) {
       if (e.status === 401 && (e.data.code === 'unlinked' || e.data.code === 'noToken')) { handleUnlinked(e); return; }
@@ -191,24 +152,24 @@
       }
       if (e.data && e.data.code === 'badState') {
         S.server = { local: true };
-        save(false);
+        save();
         toast('이 기기의 기록이 지금 시세와 맞지 않아 서버로 옮기지 못했어요. 이 기기에서만 이어 가요.');
         return;
       }
       if (!toldOffline) { toldOffline = true; toast('서버에 닿지 않아 이 기기에 저장된 기록을 보여 드려요.'); }
       return;
     }
-    if (JSON.stringify([S.nick, S.live, S.practice, S.public]) !== before && !sheetRoot.querySelector('.sheet')) render();
+    if (JSON.stringify([S.nick, S.live, S.public]) !== before && !sheetRoot.querySelector('.sheet')) render();
   }
   const weekIndex = V.weekIndex;
 
-  /* ---------- 실전·연습 ---------- */
+  /* ---------- 실전 ---------- */
 
   // 실전: 최신 측정 주, 일요일(한국 시간)은 휴장
   function liveCtx() {
     const closed = V.isClosed();
     const stopped = V.tradeStopped();
-    return {
+    return Object.assign({
       mode: 'live',
       w: LAST,
       pf: S.live,
@@ -216,21 +177,141 @@
       canTrade: !stopped,
       closedReason: closed ? V.CLOSED_REASON : stopped ? V.STALE_REASON : '',
       setPf(pf) { S.live = pf; save(); },
-    };
+    }, liveHooks(S.live));
   }
-  function practiceCtx() {
-    const P = S.practice;
+  // 둘러보는 사람도 실시간 값을 봅니다
+  const guestLive = () => Object.assign(V.guestCtx(), liveHooks(null));
+  const pageCtx = () => (S ? liveCtx() : guestLive());
+
+  /* ---------- 평일 실시간 값 (js/live.js) ---------- */
+
+  let liveTab = 'up';     // 지금 움직이는 종목: 오르는 중 / 내리는 중
+  let chartTab = 'live';  // 종목 차트: 실시간 / 주간
+  let scrubbing = false;  // 차트를 훑는 동안에는 큰 숫자를 바꾸지 않음
+  let previewCtl = null;
+
+  function liveView() {
     return {
-      mode: 'practice',
-      w: weekIndex(P.week),
-      pf: P.pf,
-      nick: S.nick,
-      canTrade: true,
-      closedReason: '',
-      setPf(pf) { S.practice.pf = pf; save(); },
+      status: LS.status,
+      preview: LS.source === 'preview',
+      base: (s) => LS.base(s),
+      dev: (s) => LS.dev(s),
+      people: (id) => LS.people(id),
+      movers: (n, d) => LS.movers(n, d),
+      series: (s) => liveSeries(s),
     };
   }
-  const pageCtx = () => (route()[0] === 'practice' ? practiceCtx() : S ? liveCtx() : V.guestCtx());
+  // 실전·둘러보기 화면에 넘기는 도구
+  function liveHooks(pf) {
+    if (!LS || !LS.active()) return {};
+    const h = { px: (s) => LS.price(s), chg: (s) => LS.change(s), live: liveView(), liveTab, chartTab };
+    if (pf) h.value = () => liveValue(pf);
+    return h;
+  }
+  function liveValue(pf) {
+    let v = pf.cash;
+    for (const [id, p] of Object.entries(pf.pos)) {
+      const s = M.stockById.get(id);
+      const pr = s ? LS.price(s) : null;
+      if (pr) v += p.qty * pr;
+    }
+    return v;
+  }
+  const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  // 이번 주 장(측정 다음 날 월요일 0시, 한국 시간)부터 지금까지. 점은 딱 떨어지는 시각에 찍고, 눈금은 0시(요일)와 몇 시간마다.
+  function liveSeries(s) {
+    const t1 = Date.now();
+    const t0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
+    const span = t1 - t0;
+    if (!(span > 10 * 60000)) return [];
+    const step = [5, 10, 15, 20, 30, 60, 120, 180, 360].find((m) => span / (m * 60000) <= 160) || 720;
+    const every = span <= 14 * 3600e3 ? 3 : span <= 40 * 3600e3 ? 6 : span <= 4 * 86400e3 ? 12 : 24; // 눈금 간격(시간)
+    const times = [];
+    for (let t = t0; t < t1; t += step * 60000) times.push(t);
+    times.push(t1);
+    return LS.series(s, times).map((p, i) => {
+      const d = new Date(p.t + 9 * 3600e3);
+      const h = d.getUTCHours();
+      const m = d.getUTCMinutes();
+      const onGrid = i < times.length - 1 && m === 0 && h % every === 0;
+      return {
+        label: `${DAYS[d.getUTCDay()]} ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+        tick: onGrid ? (h === 0 ? DAYS[d.getUTCDay()] + '요일' : `${h}시`) : null,
+        v: p.v,
+        t: p.t,
+      };
+    });
+  }
+
+  // 화면의 숫자만 바꿉니다(다시 그리지 않음). 값이 바뀐 칸은 잠깐 빨강·파랑으로 깜빡입니다. id가 없으면 보이는 것 모두.
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function flash(el, dir) {
+    if (!dir || reduceMotion()) return;
+    el.classList.remove('flash-up', 'flash-down');
+    void el.offsetWidth; // 같은 칸이 연달아 바뀌어도 다시 깜빡이게
+    el.classList.add(dir > 0 ? 'flash-up' : 'flash-down');
+  }
+  const digits = (t) => Number(String(t).replace(/[^\d]/g, '')) || 0;
+  function setMoney(el, v) {
+    const text = won(v);
+    if (el.textContent === text) return;
+    const before = digits(el.textContent);
+    el.textContent = text;
+    flash(el, Math.sign(Math.round(v) - before));
+  }
+  function patchLive(id) {
+    if (!LS || !LS.active()) return;
+    const each = (attr, fn) => document.querySelectorAll(id ? `[${attr}="${CSS.escape(id)}"]` : `[${attr}]`).forEach((el) => {
+      const s = M.stockById.get(el.getAttribute(attr));
+      if (s) fn(el, s);
+    });
+    const html = (el, h) => { if (el.innerHTML !== h) el.innerHTML = h; };
+    each('data-px', (el, s) => { if (!(scrubbing && el.id === 'big-price')) setMoney(el, LS.price(s)); });
+    each('data-pc', (el, s) => { const c = LS.change(s); html(el, c == null ? '<span class="flat">새로 상장</span>' : V.changeText(c)); });
+    each('data-pd', (el, s) => html(el, V.changeText(LS.dev(s), 2)));
+    each('data-pdiff', (el, s) => { if (!scrubbing) html(el, V.diffText(LS.price(s), M.price(s, LAST - 1), 2)); });
+    each('data-live-line', (el, s) => html(el, V.liveLine(liveView(), s)));
+    if (!S || !S.live) return;
+    const posOf = (s) => S.live.pos[s.id];
+    each('data-pv', (el, s) => { const p = posOf(s); if (p) setMoney(el, p.qty * LS.price(s)); });
+    each('data-pr', (el, s) => {
+      const p = posOf(s);
+      if (!p) return;
+      const v = p.qty * LS.price(s);
+      const r = v / p.cost - 1;
+      el.className = `${sign(r)} num`;
+      el.textContent = `${won(v - p.cost)} (${pct(r, 2)})`;
+    });
+    each('data-hr', (el, s) => { const p = posOf(s); if (p) html(el, V.changeText((p.qty * LS.price(s)) / p.cost - 1, 2)); });
+    if (tipFor && !tipFor.isConnected) hideTip();
+    const total = liveValue(S.live);
+    document.querySelectorAll('[data-live-total]').forEach((el) => setMoney(el, total));
+    const r = total / CFG.startCash - 1;
+    document.querySelectorAll('[data-live-ret]').forEach((el) => { el.className = `${sign(r)} num`; el.textContent = pct(r, 2); });
+  }
+
+  // 지금 움직이는 종목 목록과 실시간 차트는 조금 모아서 다시 그립니다
+  let moversTimer = null;
+  function refreshMovers() {
+    if (moversTimer) return;
+    moversTimer = setTimeout(() => {
+      moversTimer = null;
+      const slot = app.querySelector('[data-slot="live-movers-list"]');
+      if (slot && LS.active() && !slot.contains(document.activeElement)) slot.innerHTML = V.liveMoversList(pageCtx(), liveTab);
+    }, 1500);
+  }
+  function redrawLiveChart() {
+    const svg = app.querySelector('[data-chart="stock-live"]');
+    if (!svg || scrubbing || document.activeElement === svg || PAGE.kind !== 'stock') return;
+    const s = M.stockById.get(PAGE.id);
+    const series = s ? liveSeries(s) : [];
+    if (series.length < 2) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = V.chartSvg(series, { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), unit: '시간' });
+    const next = tmp.firstElementChild;
+    svg.replaceWith(next);
+    bindStockChart(next, series, true);
+  }
 
   /* ---------- 자산 계산 ---------- */
 
@@ -296,27 +377,124 @@
     });
   }
 
+  let headObserver = null;
   function afterStock(ctx, id) {
     const s = M.stockById.get(id);
-    const svg = app.querySelector('[data-chart="stock"]');
-    if (!s || !svg) return;
-    const series = V.priceSeries(s, ctx.w);
+    if (!s) return;
+    // 큰 가격이 화면 위로 지나가면 머리글 제목 옆에 작은 가격을 보입니다 (토스처럼)
+    if (headObserver) headObserver.disconnect();
+    const bigEl = document.getElementById('big-price');
+    const bar = app.querySelector('.topbar');
+    if (bigEl && bar && 'IntersectionObserver' in window) {
+      headObserver = new IntersectionObserver(([e]) => bar.classList.toggle('show-price', !e.isIntersecting && e.boundingClientRect.top < 80), { rootMargin: '-56px 0px 0px 0px' });
+      headObserver.observe(bigEl);
+    }
+    const liveSvg = app.querySelector('[data-chart="stock-live"]');
+    const svg = liveSvg || app.querySelector('[data-chart="stock"]');
+    if (svg) bindStockChart(svg, liveSvg ? liveSeries(s) : V.priceSeries(s, ctx.w), !!liveSvg);
+  }
+
+  // 차트를 훑으면 위의 큰 숫자가 그때 값으로 바뀌고, 손을 떼면 지금 값으로 돌아옵니다.
+  function bindStockChart(svg, series, isLive) {
     const big = document.getElementById('big-price');
     const chg = document.getElementById('big-chg');
-    const orig = [big.innerHTML, chg.innerHTML];
+    let saved = null;
     bindChart(svg, series, (i) => {
-      if (i == null) { big.innerHTML = orig[0]; chg.innerHTML = orig[1]; return; }
+      if (i == null) {
+        scrubbing = false;
+        if (saved) { big.innerHTML = saved[0]; chg.innerHTML = saved[1]; saved = null; }
+        if (PAGE.kind === 'stock') patchLive(PAGE.id);
+        return;
+      }
+      if (!saved) saved = [big.innerHTML, chg.innerHTML];
+      scrubbing = true;
       const pt = series[i];
       big.textContent = won(pt.v);
       const since = series[series.length - 1].v / pt.v - 1;
-      chg.innerHTML = `<span class="muted">${esc(pt.label)} 주</span>${i === series.length - 1 ? '' : ` <span class="stock-when">그 뒤로</span> ${V.changeText(since, 1)}`}`;
+      chg.innerHTML = `<span class="muted">${esc(pt.label)}${isLive ? '' : ' 주'}</span>${i === series.length - 1 ? '' : ` <span class="stock-when">그 뒤로</span> ${V.changeText(since, isLive ? 2 : 1)}`}`;
     });
   }
+
+  /* ---------- 용어 설명: ⓘ에 마우스를 대면(휴대폰은 누르면) 말풍선 ---------- */
+
+  const tip = document.createElement('div');
+  tip.className = 'term-pop';
+  tip.setAttribute('role', 'status'); // 화면 읽기 프로그램이 설명을 읽어 줌
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  let tipFor = null;
+  let tipMode = null; // hover: 마우스를 떼면 닫힘, focus: 키보드로 떠나면 닫힘, click: 다시 누르거나 바깥을 누를 때까지
+  function hideTip() {
+    if (!tipFor) return;
+    tipFor.setAttribute('aria-expanded', 'false');
+    tipFor = null;
+    tipMode = null;
+    tip.hidden = true;
+    tip.innerHTML = '';
+  }
+  function showTip(btn, mode) {
+    if (tipFor === btn) { if (mode === 'click') tipMode = 'click'; return; }
+    hideTip();
+    const t = V.termText(btn.dataset.term, { live: !!(LS && LS.active()) });
+    if (!t) return;
+    tip.innerHTML = `<strong>${esc(t[0])}</strong><span>${esc(t[1])}</span>`;
+    tip.hidden = false;
+    tipFor = btn;
+    tipMode = mode;
+    btn.setAttribute('aria-expanded', 'true');
+    placeTip();
+  }
+  // 말풍선 자리: 아이콘 아래(자리가 없으면 위), 화면 밖으로 나가지 않게
+  function placeTip() {
+    const btn = tipFor;
+    const r = btn.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const w = Math.min(288, vw - 24);
+    tip.style.width = w + 'px';
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, vw - w - 12));
+    tip.style.left = left + 'px';
+    tip.style.setProperty('--tip-x', `${Math.round(r.left + r.width / 2 - left)}px`);
+    const h = tip.offsetHeight;
+    const below = r.bottom + 10 + h <= window.innerHeight - 8 || r.top - 10 - h < 8;
+    tip.style.top = `${Math.round(below ? r.bottom + 10 : r.top - 10 - h)}px`;
+    tip.dataset.side = below ? 'below' : 'above';
+  }
+  document.addEventListener('pointerover', (ev) => {
+    if (ev.pointerType !== 'mouse') return;
+    const b = ev.target.closest && ev.target.closest('.info');
+    if (b) showTip(b, 'hover');
+  });
+  document.addEventListener('pointerout', (ev) => {
+    if (ev.pointerType !== 'mouse' || tipMode !== 'hover') return;
+    const b = ev.target.closest && ev.target.closest('.info');
+    if (b && b === tipFor && !b.contains(ev.relatedTarget)) hideTip();
+  });
+  document.addEventListener('focusin', (ev) => {
+    const b = ev.target.closest && ev.target.closest('.info');
+    if (b && b.matches(':focus-visible')) showTip(b, 'focus');
+  });
+  document.addEventListener('focusout', (ev) => { if (tipMode === 'focus' && ev.target === tipFor) hideTip(); });
+  // Esc는 말풍선부터 닫습니다(열린 시트는 그대로).
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && tipFor) { hideTip(); ev.stopImmediatePropagation(); } }, true);
+  // 스크롤하면 말풍선이 아이콘을 따라가고, 아이콘이 화면 밖으로 나가면 닫힘
+  let tipRaf = 0;
+  window.addEventListener('scroll', () => {
+    if (!tipFor || tipRaf) return;
+    tipRaf = requestAnimationFrame(() => {
+      tipRaf = 0;
+      if (!tipFor) return;
+      const r = tipFor.getBoundingClientRect();
+      if (!tipFor.isConnected || r.bottom < 0 || r.top > window.innerHeight) hideTip();
+      else placeTip();
+    });
+  }, { passive: true, capture: true });
+  window.addEventListener('resize', () => { if (tipFor) hideTip(); });
 
   /* ---------- 사기·팔기 시트 ---------- */
 
   let sheetCleanup = null;
   function closeSheet() {
+    hideTip();
     sheetRoot.innerHTML = '';
     if (sheetCleanup) { sheetCleanup(); sheetCleanup = null; }
     placeToast();
@@ -331,10 +509,11 @@
     const onKey = (ev) => {
       if (ev.key === 'Escape') closeSheet();
       if (ev.key === 'Tab') {
-        const f = sheet.querySelectorAll('button, input, a[href]');
+        const f = [...sheet.querySelectorAll('button, input, textarea, a[href]')].filter((el) => !el.disabled && el.getClientRects().length);
         if (!f.length) return;
         const first = f[0], last = f[f.length - 1];
-        if (ev.shiftKey && document.activeElement === first) { last.focus(); ev.preventDefault(); }
+        if (!sheet.contains(document.activeElement)) { (ev.shiftKey ? last : first).focus(); ev.preventDefault(); } // 창이 막 열려 초점이 아직 밖에 있을 때
+        else if (ev.shiftKey && document.activeElement === first) { last.focus(); ev.preventDefault(); }
         else if (!ev.shiftKey && document.activeElement === last) { first.focus(); ev.preventDefault(); }
       }
     };
@@ -347,98 +526,227 @@
     if (onOpen) onOpen(sheet);
   }
 
+  // 사고파는 단위: 'qty' 수량(1주씩, 기본) | 'won' 금액. 바꾸면 이 화면에 있는 동안은 그대로예요.
+  let tradeUnit = 'qty';
+  const STEP_ICON = {
+    minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>',
+  };
+
   function openTrade(ctx, id, side, opener) {
     const s = M.stockById.get(id);
     const w = ctx.w;
-    const p = M.price(s, w);
+    const live = ctx.mode === 'live' && !!ctx.px;
+    const p = live ? ctx.px(s) : M.price(s, w); // 지금 1주 값 (실시간이면 참가자 거래로 움직인 값)
+    const pe = M.price(s, w);                    // 이번 주 시세: 주문은 이 값으로 체결돼요
+    const B = live ? M.price(s, LAST) : null;    // 실시간 값이 출발하는 기준가
     const pos = ctx.pf.pos[id];
     const have = pos ? pos.qty * p : 0;
     const maxBuy = E.maxBuy(M, ctx.pf, id, w);
     const limitByWeight = maxBuy < Math.floor(ctx.pf.cash / (1 + CFG.feeRate));
     const isBuy = side === 'buy';
-    const max = isBuy ? maxBuy : Math.floor(have);
-    const quick = isBuy
-      ? [['+10만', 100000], ['+50만', 500000], ['+100만', 1000000], ['최대', 'max']]
-      : [['10%', 0.1], ['25%', 0.25], ['50%', 0.5], ['전부', 'all']];
-    const html = `<h2 id="sheet-title">${esc(s.name)} ${isBuy ? '얼마나 살까요?' : '얼마나 팔까요?'}</h2>
-      <p class="sheet-sub num">1주 ${won(p)}${pos ? `, 가진 금액 ${won(have)}` : ''}</p>
-      <form data-form="trade" novalidate>
-        <label class="amount" for="amt"><span class="visually-hidden">${isBuy ? '살' : '팔'} 금액</span>
-          <input id="amt" name="amt" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="trade-info trade-err"><span>원</span>
-        </label>
+    const fee = CFG.feeRate;
+    const overMsg = limitByWeight ? `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요.` : '현금이 모자라요.';
+    // 수량으로 살 때 최대: 이번 주 시세로 살 수 있는 만큼 (실시간이면 값이 오르며 사지는 것까지 따져 작은 쪽)
+    const maxQty = isBuy
+      ? (pe ? Math.min(Math.floor(maxBuy / pe), live && B ? Math.floor(LV.buyMove(B, LS.x(id), maxBuy, LS.R).qty + 1e-9) : Infinity) : 0)
+      : (pos ? pos.qty : 0);
+    const top = Math.floor(maxQty + 1e-9); // 1주씩 고를 수 있는 가장 큰 수
+    const capNote = limitByWeight ? ` (한 종목 최대 ${Math.round(CFG.maxWeight * 100)}%)${V.info('cap')}` : '';
+
+    const formHtml = (unit) => {
+      const byQty = unit === 'qty';
+      const quick = isBuy && !byQty
+        ? [['+10만', 100000], ['+50만', 500000], ['+100만', 1000000], ['최대', 'max']]
+        : [['10%', 0.1], ['25%', 0.25], ['50%', 0.5], isBuy ? ['최대', 'max'] : ['전부', 'all']];
+      const head = isBuy
+        ? (byQty ? [`살 수 있는 최대 수량${capNote}`, `${num(top)}주`] : [`살 수 있는 최대 금액${capNote}`, won(maxBuy)])
+        : (byQty ? ['가진 수량', `${esc(qtyFmt(pos.qty))}주`] : ['팔 수 있는 금액', won(Math.floor(have))]);
+      return `<div class="amount">
+          <label class="visually-hidden" for="amt">${isBuy ? '살' : '팔'} ${byQty ? '수량' : '금액'}</label>
+          <input id="amt" name="amt" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="trade-info trade-err"><span>${byQty ? '주' : '원'}</span>
+          ${byQty ? `<span class="stepper"><button type="button" data-step="-1" aria-label="1주 빼기">${STEP_ICON.minus}</button><button type="button" data-step="1" aria-label="1주 더하기">${STEP_ICON.plus}</button></span>` : ''}
+        </div>
         <div class="quick">${quick.map(([l, v]) => `<button type="button" data-q="${v}">${esc(l)}</button>`).join('')}</div>
         <ul class="info-rows" id="trade-info">
-          <li><span>${isBuy ? (limitByWeight ? `살 수 있는 최대 금액 (한 종목 최대 ${Math.round(CFG.maxWeight * 100)}%)` : '살 수 있는 최대 금액') : '팔 수 있는 금액'}</span><strong class="num">${won(max)}</strong></li>
+          <li><span>${head[0]}</span><strong class="num">${head[1]}</strong></li>
           ${isBuy ? `<li><span>가진 현금</span><strong class="num">${won(ctx.pf.cash)}</strong></li>` : ''}
-          <li><span>수수료 ${(CFG.feeRate * 100).toFixed(1)}%</span><strong class="num" id="fee">0원</strong></li>
-          <li><span>${isBuy ? '받을 수량' : '팔 수량'}</span><strong class="num" id="qty">0주</strong></li>
+          ${byQty ? '<li><span>주문 금액</span><strong class="num" id="sum">0원</strong></li>' : ''}
+          <li><span>수수료 ${(fee * 100).toFixed(1)}%${V.info('fee')}</span><strong class="num" id="fee">0원</strong></li>
+          ${byQty ? '' : `<li><span>${isBuy ? '받을 수량' : '팔 수량'}</span><strong class="num" id="qty">0주</strong></li>`}
+          ${live ? `<li><span>예상 평균 가격${V.info('avg')}</span><strong class="num" id="avg">–</strong></li>
+          <li><span>주문 뒤 가격${V.info('after')}</span><strong class="num" id="after">–</strong></li>` : ''}
         </ul>
+        ${live ? `<p class="small muted" style="margin:-4px 0 12px">${isBuy ? '사는 만큼 값이 올라서, 많이 살수록 평균 가격이 조금 높아져요.' : '파는 만큼 값이 내려서, 많이 팔수록 평균 가격이 조금 낮아져요.'} ${esc(num((CFG.live.depth || 1e8) / 100))}원에 약 1%예요.</p>` : ''}
         <p class="form-error" id="trade-err" role="alert"></p>
-        <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>
-      </form>`;
+        <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
+    };
+
+    const html = `<h2 id="sheet-title">${esc(s.name)} ${isBuy ? '얼마나 살까요?' : '얼마나 팔까요?'}</h2>
+      <p class="sheet-sub num">1주 <span${live ? ` data-px="${esc(id)}"` : ''}>${won(p)}</span>${pos ? `, 가진 금액 ${won(have)}` : ''}${live ? ` ${V.livePill(ctx.live)}` : ''}</p>
+      <div class="seg unit-seg" role="group" aria-label="주문 단위">
+        <button type="button" data-unit="qty" aria-pressed="${tradeUnit === 'qty'}">수량</button>
+        <button type="button" data-unit="won" aria-pressed="${tradeUnit === 'won'}">금액</button>
+      </div>
+      <form data-form="trade" novalidate>${formHtml(tradeUnit)}</form>`;
     openSheet(html, (sheet) => {
-      const input = sheet.querySelector('#amt');
-      const go = sheet.querySelector('#trade-go');
-      const err = sheet.querySelector('#trade-err');
-      let sellAll = false;
-      const read = () => Number(input.value.replace(/[^\d]/g, '')) || 0;
-      const update = () => {
-        const a = read();
-        input.value = a ? num(a) : '';
-        sheet.querySelector('#fee').textContent = won(a * CFG.feeRate);
-        sheet.querySelector('#qty').textContent = (p ? qtyFmt(a / p) : 0) + '주';
-        let msg = '';
-        if (a > max) msg = isBuy ? (a > ctx.pf.cash ? '현금이 모자라요.' : `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요.`) : '가진 금액보다 많이 팔 수 없어요.';
-        err.textContent = msg;
-        go.disabled = !a || a > max;
-      };
-      input.addEventListener('input', () => { sellAll = false; update(); });
-      sheet.querySelector('.quick').addEventListener('click', (ev) => {
-        const b = ev.target.closest('button[data-q]');
-        if (!b) return;
-        const q = b.dataset.q;
-        sellAll = q === 'all';
-        let a = read();
-        if (q === 'max') a = max;
-        else if (q === 'all') a = max;
-        else if (!isBuy) a = Math.floor(have * Number(q));
-        else a = Math.min(max, a + Number(q));
-        input.value = String(a);
-        update();
-      });
+      const form = sheet.querySelector('form');
+      const $ = (sel) => sheet.querySelector(sel);
+      let unit = tradeUnit;
+      let sellAll = false; // '전부': 소수점까지 모두 팖
+      let hint = '';       // 1주씩 더하다 한도에 닿았을 때 한 번 보여 줄 말
       let busy = false;
-      sheet.querySelector('form').addEventListener('submit', async (ev) => {
+      // 입력 읽기: 수량은 1주 단위 정수, 금액은 원
+      const read = () => {
+        const v = $('#amt').value;
+        return unit === 'qty' ? parseInt(v.replace(/[^\d.]/g, ''), 10) || 0 : Number(v.replace(/[^\d]/g, '')) || 0;
+      };
+      // 실시간: 예상 평균 가격과 주문 뒤 가격
+      const liveRows = (n, sum, x1) => {
+        const avgEl = $('#avg');
+        const afterEl = $('#after');
+        if (!n || !sum || x1 == null) { avgEl.textContent = '–'; afterEl.textContent = '–'; return; }
+        const after = Math.max(CFG.minPrice, M.roundTick(B * (1 + x1)));
+        avgEl.textContent = won(sum / n);
+        afterEl.innerHTML = `${won(after)} ${V.changeText(after / p - 1, 2)}`;
+      };
+      const update = () => {
+        const input = $('#amt');
+        let msg = '';
+        let ok;
+        if (unit === 'qty') {
+          const n = sellAll ? pos.qty : read();
+          input.value = sellAll ? qtyFmt(n) : n ? num(n) : '';
+          let sum = n * (pe || 0);
+          let x1 = null;
+          if (live && B && n) {
+            const r = isBuy ? LV.buyCost(B, LS.x(id), n, LS.R) : LV.sellMove(B, LS.x(id), n, LS.R);
+            sum = isBuy ? r.amount : r.gross;
+            x1 = r.x1;
+          }
+          $('#sum').textContent = won(sum);
+          $('#fee').textContent = won(sum * fee);
+          if (live) liveRows(n, sum, x1);
+          // 1주보다 적게 남았을 때(금액으로 샀거나 정수만 팔고 남은 조각): 1주 단위로는 못 파니 '전부'를 알려 줌
+          if (!isBuy && top < 1 && !sellAll) msg = `가진 수량이 ${qtyFmt(pos.qty)}주라 1주씩은 팔 수 없어요. ‘전부’를 누르면 모두 팔아요.`;
+          else if (n > maxQty + 1e-9) msg = isBuy ? overMsg : '가진 수량보다 많이 팔 수 없어요.';
+          // 1주도 못 살 때: 한도 때문이면 한도를, 현금 때문이면 금액으로 조금 사는 길을 알려 줌
+          else if (isBuy && top < 1) msg = maxBuy > 0 && pe && !limitByWeight ? '1주 값이 가진 현금보다 커요. ‘금액’으로 바꾸면 1주보다 적게 살 수 있어요.' : overMsg;
+          ok = n > 0 && n <= maxQty + 1e-9;
+        } else {
+          const a = read();
+          input.value = a ? num(a) : '';
+          $('#fee').textContent = won(a * fee);
+          let qty = pe ? a / pe : 0;
+          let x1 = null;
+          if (live && B && a) {
+            const x0 = LS.x(id);
+            if (isBuy) ({ qty, x1 } = LV.buyMove(B, x0, a, LS.R));
+            else {
+              qty = sellAll ? pos.qty : Math.min(pos.qty, LV.sellQty(B, x0, a, LS.R));
+              x1 = LV.sellMove(B, x0, qty, LS.R).x1;
+            }
+          }
+          $('#qty').textContent = qtyFmt(qty) + '주';
+          if (live) liveRows(qty, a, x1);
+          const max = isBuy ? maxBuy : Math.floor(have);
+          if (a > max) msg = isBuy ? overMsg : '가진 금액보다 많이 팔 수 없어요.';
+          ok = a > 0 && a <= max;
+        }
+        $('#trade-err').textContent = msg || hint;
+        hint = '';
+        $('#trade-go').disabled = !ok;
+      };
+      // − / + : 1주씩
+      const step = (d) => {
+        if (sellAll && d > 0) { hint = `가진 수량은 ${qtyFmt(pos.qty)}주예요.`; update(); return; }
+        const cur = sellAll ? pos.qty : read();
+        const want = d < 0 ? Math.ceil(cur - 1e-9) - 1 : Math.floor(cur + 1e-9) + 1;
+        if (d > 0 && want > top && top >= 1) hint = isBuy ? `최대 ${num(top)}주까지 살 수 있어요.` : `가진 수량은 ${qtyFmt(pos.qty)}주예요.`;
+        const n = Math.max(0, Math.min(top, want));
+        sellAll = false;
+        $('#amt').value = n ? String(n) : '';
+        update();
+      };
+      const quick = (q) => {
+        const input = $('#amt');
+        sellAll = q === 'all';
+        if (unit === 'qty') {
+          if (q === 'max') input.value = top ? String(top) : '';
+          else if (q !== 'all') {
+            const n = Math.min(top, Math.max(1, Math.floor(maxQty * Number(q))));
+            input.value = n ? String(n) : '';
+          }
+        } else {
+          let a = read();
+          if (q === 'max' || q === 'all') a = isBuy ? maxBuy : Math.floor(have);
+          else if (!isBuy) a = Math.floor(have * Number(q));
+          else a = Math.min(maxBuy, a + Number(q));
+          input.value = String(a);
+        }
+        update();
+      };
+      const setUnit = (u) => {
+        if (u === unit) return;
+        unit = tradeUnit = u;
+        sellAll = false;
+        hideTip();
+        sheet.querySelectorAll('[data-unit]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.unit === u)));
+        form.innerHTML = formHtml(u);
+        update();
+        $('#amt').focus();
+      };
+      sheet.addEventListener('click', (ev) => {
+        const t = ev.target;
+        const u = t.closest('[data-unit]');
+        const st = t.closest('[data-step]');
+        const q = t.closest('.quick button[data-q]');
+        if (u) setUnit(u.dataset.unit);
+        else if (st) step(Number(st.dataset.step));
+        else if (q) quick(q.dataset.q);
+        else if (t.closest('.amount') && !t.closest('button, input')) $('#amt').focus();
+      });
+      form.addEventListener('input', (ev) => { if (ev.target.id === 'amt') { sellAll = false; update(); } });
+      form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         if (busy) return;
-        const a = read();
+        const byQty = unit === 'qty';
+        const n = byQty && !sellAll ? read() : null;
+        const a = byQty ? (sellAll ? null : n * pe) : read();
         const res = isBuy ? E.buy(M, ctx.pf, id, a, w, Date.now()) : E.sell(M, ctx.pf, id, sellAll ? null : a, w, Date.now());
-        if (!res.ok) { err.textContent = res.reason; return; }
-        let amount = res.fill.amount;
+        if (!res.ok) { $('#trade-err').textContent = res.reason; return; }
+        let fill = res.fill;
         if (ctx.mode === 'live' && serverPlay()) {
           // 실전은 서버가 같은 규칙으로 다시 계산해 체결합니다 (순위표가 있으니 기기 계산을 그대로 믿지 않음).
           busy = true;
-          go.disabled = true;
+          $('#trade-go').disabled = true;
+          const body = { id, side: isBuy ? 'buy' : 'sell' };
+          if (sellAll) body.all = true;
+          else if (byQty) body.qty = n;
+          else body.amount = a;
           try {
-            const r = await api('trade', 'POST', { id, side: isBuy ? 'buy' : 'sell', amount: a, all: !isBuy && sellAll });
+            const r = await api('trade', 'POST', body);
             applyMe(r.me);
-            amount = r.fill.amount;
+            fill = r.fill;
           } catch (e) {
             busy = false;
-            go.disabled = false;
-            err.textContent = e.message;
+            $('#trade-go').disabled = false;
+            $('#trade-err').textContent = e.message;
             if (e.status === 401) handleUnlinked(e);
             return;
           }
         } else {
-          res.fill.week = M.weeks[w];
-          delete res.fill.w;
+          fill.week = M.weeks[w];
+          delete fill.w;
           ctx.setPf(res.state);
         }
         closeSheet();
-        toast(`${s.name} ${won(amount)}어치 ${isBuy ? '샀어요' : '팔았어요'}`);
+        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}`);
+        if (previewCtl && ctx.mode === 'live') previewCtl.mine(id, isBuy ? 'buy' : 'sell', fill.amount); // 미리보기: 내 거래도 값에 반영
         render();
       });
-      setTimeout(() => input.focus(), 50);
+      update();
+      setTimeout(() => { const i = $('#amt'); if (i) i.focus(); }, 50);
     }, opener);
   }
 
@@ -592,9 +900,8 @@
       return;
     }
     // 연결에 성공한 뒤에만 이 기기의 사본을 바꿉니다.
-    S = { v: 1, nick: r.me.nick, createdAt: new Date().toISOString(), live: r.me.live, practice: null, practiceAt: 0, seenWeek: M.weeks[LAST], server: { token: r.token } };
+    S = { v: 1, nick: r.me.nick, createdAt: new Date().toISOString(), live: r.me.live, seenWeek: M.weeks[LAST], server: { token: r.token } };
     applyMe(r.me);
-    practiceSent = JSON.stringify(S.practice || null);
     pendingPair = null;
     closeSheet();
     goMe();
@@ -631,7 +938,7 @@
   function rankHtml(R) {
     const next = weekDate(new Date(Date.parse(M.weeks[LAST] + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10));
     let mine;
-    if (!R.me) mine = `<p class="rank-me">시작하면 다음 결과부터 순위에 들어요. <a href="${esc(link.start(''))}">1,000만 원 받고 시작하기</a></p>`;
+    if (!R.me) mine = `<p class="rank-me">시작하면 다음 결과부터 순위에 들어요. <a href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a></p>`;
     else if (R.me.in) mine = `<p class="rank-me"><strong>내 순위 ${R.me.rank}위</strong> / ${R.players}명, 그 주 수익률 ${V.changeText(R.me.r, 2)}</p>`;
     else if (R.me.why === 'new') mine = `<p class="rank-me">${esc(next)} 측정 결과부터 순위에 들어요. 그 전에 종목을 사 두세요.</p>`;
     else mine = '<p class="rank-me">지난 측정 뒤에 가진 종목이 없어서 이번 순위에는 없어요.</p>';
@@ -664,7 +971,7 @@
     return Object.keys(ctx.pf.pos).map((id) => {
       const s = M.stockById.get(id);
       const pos = ctx.pf.pos[id];
-      const p = s ? M.price(s, ctx.w) : null;
+      const p = s ? (ctx.px ? ctx.px(s) : M.price(s, ctx.w)) : null;
       const val = p ? pos.qty * p : 0;
       return { s, pos, val, r: pos.cost ? val / pos.cost - 1 : 0 };
     }).filter((x) => x.s).sort((a, b) => b.val - a.val);
@@ -673,10 +980,11 @@
   function holdingsList(ctx) {
     const rows = holdingRows(ctx);
     if (!rows.length) return '<p class="empty">아직 가진 종목이 없어요. 시장에서 첫 종목을 골라 보세요.</p>';
-    return `<ul class="list">${rows.map(({ s, val, r }) => `<li><a class="row" href="${esc(V.stockHref(ctx, s))}">
-      <span class="avatar" aria-hidden="true">${esc(s.name.trim().charAt(0))}</span>
-      <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(M.catByKey.get(s.cat).name)}</span></span>
-      <span class="row-end"><span class="row-price num">${won(val)}</span><span class="row-chg">${V.changeText(r, 2)}</span></span>
+    const live = !!ctx.px;
+    return `<ul class="list">${rows.map(({ s, pos, val, r }) => `<li><a class="row" href="${esc(V.stockHref(ctx, s))}">
+      ${V.pic(s.cat)}
+      <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주 · ${esc(M.catByKey.get(s.cat).name)}</span></span>
+      <span class="row-end"><span class="row-price num"${live ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</span><span class="row-chg"${live ? ` data-hr="${esc(s.id)}"` : ''}>${V.changeText(r, 2)}</span></span>
     </a></li>`).join('')}</ul>`;
   }
 
@@ -693,7 +1001,7 @@
     <section class="sec">
       <h2 class="sec-title">가진 종목</h2>
       ${holdingsList(ctx)}
-      <div class="row" style="min-height:52px"><span class="avatar" aria-hidden="true">₩</span><span class="row-main"><span class="row-name">현금</span></span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
+      <div class="row" style="min-height:52px"><span class="pic" data-fam="stone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 9.5v5M17.5 9.5v5"/></svg></span><span class="row-main"><span class="row-name">현금</span></span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
     </section>`, `<section class="sec">
       <button class="btn block soft" data-action="share-live">${ICON.share}<span>내 수익률 공유하기</span></button>
     </section>
@@ -706,128 +1014,14 @@
       <h2 class="sec-title">거래 내역</h2>
       ${txs.length ? `<ul class="list">${txs.map((t) => {
         const s = M.stockById.get(t.id);
-        return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(s ? s.name : t.id)} ${t.side === 'buy' ? '<span class="up">샀어요</span>' : '<span class="down">팔았어요</span>'}</span><span class="row-sub">${esc(weekDate(t.week))} 주, 1주 ${won(t.price)}</span></span><span class="row-end"><span class="row-price num">${won(t.amount)}</span></span></li>`;
+        return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(s ? s.name : t.id)} ${t.side === 'buy' ? '<span class="up">샀어요</span>' : '<span class="down">팔았어요</span>'}</span><span class="row-sub">${esc(weekDate(t.week))} 주 · ${esc(qtyFmt(t.qty))}주 × ${won(t.price)}</span></span><span class="row-end"><span class="row-price num">${won(t.amount)}</span></span></li>`;
       }).join('')}</ul>` : '<p class="empty">아직 거래가 없어요.</p>'}
     </section>
-    <section class="sec">
+    <section class="sec me-links">
+      <button class="link-btn" data-action="tour">사용법 다시 보기</button>
       <button class="link-btn" data-action="reset-live">처음부터 다시 하기</button>
     </section>`)}
     ${V.footer()}${V.tabbar('wallet')}`;
-  }
-
-  /* ---------- 연습 모드 ---------- */
-
-  function practiceStartW() { return Math.max(1, LAST - CFG.practiceWeeks); }
-
-  function viewPracticeIntro() {
-    const s = practiceStartW();
-    const weeks = LAST - s;
-    return `${V.topbar('연습', null)}${V.sampleNotice()}
-    <section class="intro">
-      <h1>${weeks}주 전으로 돌아가서 해 봐요</h1>
-      <p>${esc(weekDate(M.weeks[s]))} 주로 돌아가요. 실제 AI 측정 결과로 한 주씩 넘어가요. 일주일을 기다리지 않아도 돼요.</p>
-    </section>
-    <section class="sec">
-      <ol class="steps">
-        <li><strong>그 주의 시세로 사고팔아요</strong><span>그 주까지의 차트만 보여요. 미래는 안 보여요.</span></li>
-        <li class="measure"><strong>다음 주로 넘기면 AI가 측정한 결과가 나와요</strong><span>실제로 그 주에 매겨진 순위예요.</span></li>
-        <li><strong>${weeks}주 뒤 성적을 비교해요</strong><span>AI 지수, 그리고 업종 1위만 산 사람과 겨뤄요.</span></li>
-      </ol>
-      <button class="btn block" data-action="practice-start" style="margin-top:12px">${weeks}주 전으로 가기</button>
-    </section>
-    ${V.footer()}${V.tabbar('practice')}`;
-  }
-
-  function viewPractice() {
-    const P = S.practice;
-    if (!P) return viewPracticeIntro();
-    if (P.done) return viewPracticeResult();
-    const ctx = practiceCtx();
-    const s0 = weekIndex(P.startWeek);
-    const step = ctx.w - s0 + 1;
-    const total = LAST - s0;
-    const mp = V.marketParts(ctx, moversTab);
-    return `${V.topbar('연습', null)}${V.sampleNotice()}
-    ${V.cols(`<section class="sec">
-      <div class="week-head"><h1 class="week-name">${step}/${total}주차</h1><span class="week-date">${esc(weekDate(M.weeks[ctx.w]))} 주</span></div>
-      <p class="status-line" style="margin-top:8px"><span class="dot open" aria-hidden="true"></span>이 주의 시세로 사고판 뒤 다음 주로 넘기세요.</p>
-    </section>
-    ${V.indexPanel(ctx)}
-    ${V.assetCard(ctx, null)}
-    ${mp.movers}`, `<div class="cta-bar"><button class="btn" data-action="practice-next">다음 주로 넘기기</button></div>
-    ${mp.themes}${mp.cats}
-    <section class="sec"><button class="link-btn" data-action="practice-quit">연습 그만하기</button></section>`)}
-    ${V.footer()}
-    ${V.tabbar('practice')}`;
-  }
-
-  function practiceNext() {
-    const P = S.practice;
-    const w = weekIndex(P.week);
-    const before = pfValue(P.pf, w);
-    const nw = w + 1;
-    const after = pfValue(P.pf, nw);
-    const idx = M.indexReturn(nw);
-    P.week = M.weeks[nw];
-    if (nw >= LAST) P.done = true;
-    save();
-    const r = after / before - 1;
-    const movers = Object.keys(P.pf.pos).map((id) => {
-      const s = M.stockById.get(id);
-      const a = M.price(s, w), b = M.price(s, nw);
-      return { s, r: a && b ? b / a - 1 : 0 };
-    }).sort((a, b) => Math.abs(b.r) - Math.abs(a.r)).slice(0, 3);
-    openSheet(`<div class="reveal">
-        <p class="reveal-week" id="sheet-title">${esc(weekDate(M.weeks[nw]))} 주 측정 결과</p>
-        <p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
-        <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
-      </div>
-      ${movers.length ? `<ul class="list reveal-list">${movers.map(({ s, r: x }) => `<li class="row" style="grid-template-columns:1fr auto"><span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(M.catByKey.get(s.cat).name)}</span></span><span class="row-end">${V.changeText(x, 2)}</span></li>`).join('')}</ul>` : '<p class="small muted" style="text-align:center">가진 종목이 없어서 자산이 그대로예요.</p>'}
-      <button class="btn block" data-action="close-sheet">${P.done ? '최종 성적 보기' : '계속하기'}</button>`, (sheet) => countUp(sheet.querySelector('[data-count]')));
-    render();
-  }
-
-  function benchmarkTop1(s0, s1) {
-    const tops = M.listed(s0).filter((s) => s.ranks[s0] === 1 && M.price(s, s0) && M.price(s, s1));
-    if (!tops.length) return 0;
-    // 같은 금액씩 사서 끝까지 들고 있었다면 (살 때·팔 때 수수료 포함)
-    return tops.reduce((a, s) => a + M.price(s, s1) / M.price(s, s0), 0) / tops.length * (1 - CFG.feeRate) * (1 - CFG.feeRate) - 1;
-  }
-
-  // 이겼어도 돈을 잃었으면 "덜 잃었어요"라고 말합니다.
-  function resultTitle(me, idx, top1) {
-    if (me <= idx) return '이번에는 AI 지수에 졌어요';
-    const both = me > top1;
-    if (me >= 0) return both ? 'AI 지수와 1위만 산 사람을 이겼어요' : 'AI 지수는 이겼어요';
-    return both ? 'AI 지수와 1위만 산 사람보다 덜 잃었어요' : 'AI 지수보다는 덜 잃었어요';
-  }
-
-  function viewPracticeResult() {
-    const P = S.practice;
-    const s0 = weekIndex(P.startWeek);
-    const v = pfValue(P.pf, LAST);
-    const me = v / CFG.startCash - 1;
-    const idx = indexReturn(s0, LAST);
-    const top1 = benchmarkTop1(s0, LAST);
-    const rows = [['나', me], ['AI 지수', idx], ['1위만 산 사람', top1]];
-    const maxAbs = Math.max(0.01, ...rows.map(([, x]) => Math.abs(x)));
-    return `${V.topbar('연습 결과', null)}${V.sampleNotice()}
-    <section class="intro">
-      <h1>${resultTitle(me, idx, top1)}</h1>
-      <p>${LAST - s0}주 동안 ${won(CFG.startCash)}이 ${won(v)}이 됐어요.</p>
-    </section>
-    <section class="sec">
-      <h2 class="sec-title">${LAST - s0}주 수익률</h2>
-      <div class="bars">${rows.map(([l, x]) => `<div class="bar-row"><span class="bar-label">${esc(l)}</span>
-        <span class="bar-track" role="img" aria-label="${esc(l)} ${esc(pct(x, 2))}"><i class="bar-fill ${x >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(x) / maxAbs * 50).toFixed(1)}%"></i></span>
-        <span class="bar-val ${sign(x)} num">${esc(pct(x, 2))}</span></div>`).join('')}</div>
-      <button class="btn block soft" data-action="share-practice">${ICON.share}<span>결과 공유하기</span></button>
-    </section>
-    <section class="sec">
-      <button class="btn block" data-action="go-live">실전에서 해 보기</button>
-      <p style="text-align:center;margin:10px 0 0"><button class="link-btn" data-action="practice-restart">연습 다시 하기</button></p>
-    </section>
-    ${V.footer()}${V.tabbar('practice')}`;
   }
 
   /* ---------- 월요일 개장: 지난번에 본 뒤 새 결과가 나왔으면 보여 줍니다 ---------- */
@@ -944,7 +1138,7 @@
 
   /* ---------- 길 찾기 ---------- */
 
-  // 업종·종목·질문 페이지는 주소가 곧 화면입니다. 첫 화면에서만 #/me, #/practice를 봅니다.
+  // 업종·종목·질문 페이지는 주소가 곧 화면입니다. 첫 화면에서만 #/me, #/community, #/rank를 봅니다.
   function route() {
     if (PAGE.kind && PAGE.kind !== 'home') return [PAGE.kind];
     const h = location.hash.replace(/^#/, '') || '/';
@@ -967,14 +1161,15 @@
   let moversTab = 'up';
   let lastHash = null;
   function render() {
+    hideTip();
     const parts = route();
     let html;
     let after = null;
     let hasCta = false;
     if (PAGE.kind === 'cat') {
-      html = V.viewCategory(S ? liveCtx() : V.guestCtx(), PAGE.key);
+      html = V.viewCategory(S ? liveCtx() : guestLive(), PAGE.key);
     } else if (PAGE.kind === 'stock') {
-      const ctx = S ? liveCtx() : V.guestCtx();
+      const ctx = S ? liveCtx() : guestLive();
       html = V.viewStock(ctx, PAGE.id);
       after = () => afterStock(ctx, PAGE.id);
       hasCta = true;
@@ -985,19 +1180,11 @@
     } else if (parts[0] === 'rank' && SERVER) {
       html = viewRank();
       after = loadRank;
+    } else if (parts[0] === 'community' && comm) {
+      html = comm.view(parts);
+      after = () => comm.after(app, parts);
     } else if (!S) {
-      html = V.viewHomeGuest({ tab: moversTab, next: nextPath() });
-    } else if (parts[0] === 'practice') {
-      if (parts[1] === 'cat' && S.practice && !S.practice.done) html = V.viewCategory(practiceCtx(), parts[2]);
-      else if (parts[1] === 'stock' && S.practice && !S.practice.done) {
-        const ctx = practiceCtx();
-        html = V.viewStock(ctx, parts[2]);
-        after = () => afterStock(ctx, parts[2]);
-        hasCta = true;
-      } else {
-        html = viewPractice();
-        hasCta = !!(S.practice && !S.practice.done);
-      }
+      html = V.viewHomeGuest({ tab: moversTab, next: nextPath(), ctx: guestLive() });
     } else if (parts[0] === 'me') {
       html = viewMe();
       after = () => {
@@ -1008,20 +1195,29 @@
     } else {
       html = V.viewMarket(liveCtx(), moversTab);
     }
+    // 같은 화면을 다시 그릴 때(사고판 뒤 등)는 키보드 초점을 같은 자리에 돌려놓습니다
+    const fa = document.activeElement;
+    let refocus = null;
+    if (fa && fa !== document.body && app.contains(fa) && location.hash === lastHash) {
+      if (fa.id) refocus = '#' + CSS.escape(fa.id);
+      else {
+        const attrs = ['data-action', 'data-side', 'data-id', 'data-tab', 'data-term'].filter((a) => fa.hasAttribute(a));
+        if (attrs.length) refocus = fa.tagName.toLowerCase() + attrs.map((a) => `[${a}="${CSS.escape(fa.getAttribute(a))}"]`).join('');
+      }
+    }
     app.innerHTML = html;
     app.classList.toggle('has-cta', hasCta);
+    // 종목 화면(휴대폰)은 토스처럼 아래 탭 대신 사기·팔기 버튼만 둡니다
+    app.dataset.page = PAGE.kind === 'stock' ? 'stock' : parts[0] === 'community' ? 'community' : '';
     if (after) after();
     afterCommon();
     placeToast();
+    if (refocus) { const el = app.querySelector(refocus); if (el) el.focus({ preventScroll: true }); }
     if (location.hash !== lastHash) {
       if (location.hash === '#start') {
-        // 브라우저가 #start로 스크롤하면서 포커스를 지우므로, 페이지가 다 열린 뒤에 닉네임 칸에 둡니다.
-        const goStart = () => {
-          const f = document.getElementById('start');
-          if (f) { f.scrollIntoView({ block: 'center' }); const i = f.querySelector('input'); if (i) i.focus({ preventScroll: true }); }
-        };
-        if (document.readyState === 'complete') goStart();
-        else window.addEventListener('load', () => setTimeout(goStart, 0), { once: true });
+        // 시작 링크(#start)로 들어오면 시작 창을 엽니다. 주소에서 #start는 지워 둡니다(닫은 뒤 다시 그려도 또 열리지 않게).
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 파일로 열면 막힐 수 있음 */ }
+        openStart(null);
       } else if (lastHash !== null) {
         window.scrollTo(0, 0);
         const h1 = app.querySelector('h1');
@@ -1034,12 +1230,12 @@
   // 어느 화면이든: PC 왼쪽 메뉴의 내 자산 요약, AI 지수 차트 반응
   function afterCommon() {
     document.documentElement.dataset.ready = '1'; // 데이터를 받아 한 번 이상 그렸음 (화면 시험이 기다리는 표시)
+    if (comm) comm.after(app, null); // 종목 화면의 '이 종목 이야기'
     const slot = app.querySelector('[data-slot="side-asset"]');
     if (slot) slot.innerHTML = V.sideAsset(S ? liveCtx() : null);
     const svg = app.querySelector('[data-chart="index"]');
     if (svg) {
-      const w = route()[0] === 'practice' && S && S.practice && !S.practice.done ? practiceCtx().w : LAST;
-      const series = V.indexSeries(w);
+      const series = V.indexSeries(LAST);
       const val = document.getElementById('idx-value');
       const chg = document.getElementById('idx-chg');
       const v0 = val.innerHTML, c0 = chg.innerHTML;
@@ -1092,15 +1288,11 @@
       && Object.entries(pf.pos).every(([id, q]) => M.stockById.has(id) && q && n(q.qty) && n(q.cost))
       && pf.tx.every(okTx);
     if (!o || o.v !== 1 || typeof o.nick !== 'string' || !okPf(o.live)) throw new Error('모양');
-    const pr = o.practice;
-    const practice = pr && typeof pr === 'object' && okPf(pr.pf) && M.weeks.includes(pr.startWeek) && M.weeks.includes(pr.week)
-      ? { startWeek: pr.startWeek, week: pr.week, pf: pr.pf, done: !!pr.done } : null;
     return {
       v: 1,
       nick: o.nick.trim().slice(0, 12) || '투자자',
       createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
       live: o.live,
-      practice,
       seenWeek: M.weeks.includes(o.seenWeek) ? o.seenWeek : M.weeks[LAST],
     };
   }
@@ -1226,15 +1418,81 @@
 
   /* ---------- 동작 ---------- */
 
-  app.addEventListener('submit', async (ev) => {
-    const f = ev.target.closest('form[data-form="start"]');
-    if (!f) return;
-    ev.preventDefault();
-    const nick = f.nick.value.trim().slice(0, 12) || '투자자';
-    const fresh = { v: 1, nick, createdAt: new Date().toISOString(), live: E.newPortfolio(CFG, M.weeks[LAST]), practice: null, seenWeek: M.weeks[LAST] };
+  /* ---------- 처음 시작: 사용법 몇 장(시세가 왜·어떻게 바뀌는지) → 닉네임 ---------- */
+
+  const TOUR_KEY = 'ai-brand-market.tour'; // 처음 온 사람에게 시작 창을 띄운 적이 있는지
+  const tourSeen = () => { try { return !!localStorage.getItem(TOUR_KEY); } catch (e) { return true; } };
+
+  // then: 시작한 뒤 할 일. 'buy:<종목 id>'면 보던 종목의 사기 창을 바로 엽니다.
+  // review: 이미 시작한 사람이 사용법만 다시 봄(닉네임 장 없음)
+  function openStart(opener, then, review) {
+    if (S && !review) { if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/'; return; }
+    if (!review) try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
+    openSheet(V.tour({ live: !!(LS && LS.active()), review: !!review }), (sheet) => {
+      sheet.classList.add('tour-sheet');
+      const steps = [...sheet.querySelectorAll('.tour-step')];
+      const dots = [...sheet.querySelectorAll('.tour-dots li')];
+      const prev = sheet.querySelector('[data-tour="back"]');
+      const nextBtn = sheet.querySelector('[data-tour="next"]');
+      const skip = sheet.querySelector('[data-tour="skip"]');
+      const form = sheet.querySelector('form[data-form="start"]'); // 다시 보기에는 없음
+      const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let at = 0;
+      const show = (n) => {
+        if (n < 0 || n >= steps.length || n === at) return;
+        const dir = n > at ? 'tour-in' : 'tour-back';
+        steps[at].hidden = true;
+        steps[at].querySelector('h2').removeAttribute('id');
+        at = n;
+        const cur = steps[at];
+        const h = cur.querySelector('h2');
+        h.id = 'sheet-title';
+        cur.hidden = false;
+        if (motion) { cur.classList.remove('tour-in', 'tour-back'); void cur.offsetWidth; cur.classList.add(dir); }
+        dots.forEach((d, i) => d.classList.toggle('on', i === at));
+        prev.hidden = at === 0;
+        // 마지막 장(닉네임)에서는 같은 자리의 버튼이 시작하기가 됩니다. 버튼이 움직이지 않게.
+        const last = at === steps.length - 1;
+        if (form) {
+          nextBtn.type = last ? 'submit' : 'button';
+          if (last) nextBtn.setAttribute('form', form.id); else nextBtn.removeAttribute('form');
+          nextBtn.textContent = last ? '1,000만 원 받고 시작하기' : '다음';
+        } else nextBtn.textContent = last ? '다 봤어요' : '다음';
+        skip.style.visibility = last ? 'hidden' : ''; // 자리는 그대로 두어 위 버튼이 움직이지 않게
+        cur.scrollTop = 0;
+        if (last && form) setTimeout(() => form.nick.focus(), 60);
+        else h.focus({ preventScroll: true });
+      };
+      sheet.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-tour]');
+        if (!b) return;
+        // 마지막 장이 아니면 이 누름이 폼 제출로 이어지지 않게 막습니다(누르는 사이에 버튼이 '시작하기'로 바뀌므로).
+        if (b.dataset.tour === 'next') {
+          if (at < steps.length - 1) { ev.preventDefault(); show(at + 1); } else if (!form) closeSheet();
+        } else if (b.dataset.tour === 'back') show(at - 1);
+        else if (b.dataset.tour === 'skip') { if (form) show(steps.length - 1); else closeSheet(); }
+      });
+      // 휴대폰: 옆으로 밀어 넘기기
+      let x0 = null, y0 = null;
+      sheet.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+      sheet.addEventListener('touchend', (ev) => {
+        if (x0 == null || ev.target.closest('input, textarea')) { x0 = null; return; }
+        const t = ev.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+        x0 = null;
+        if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) show(at + (dx < 0 ? 1 : -1));
+      }, { passive: true });
+      if (form) form.addEventListener('submit', (ev) => { ev.preventDefault(); startGame(form, then, nextBtn); });
+      setTimeout(() => steps[0].querySelector('h2').focus({ preventScroll: true }), 50);
+    }, opener);
+  }
+
+  async function startGame(f, then, btn) {
+    const err = f.querySelector('.form-error');
+    if (!f.nick.value.trim()) { err.textContent = '닉네임을 넣어 주세요.'; f.nick.focus(); return; }
+    err.textContent = '';
+    const nick = f.nick.value.trim().slice(0, 12);
+    const fresh = { v: 1, nick, createdAt: new Date().toISOString(), live: E.newPortfolio(CFG, M.weeks[LAST]), seenWeek: M.weeks[LAST] };
     if (SERVER) {
-      const btn = f.querySelector('button[type=submit]');
-      const err = f.querySelector('#start-err');
       if (btn.disabled) return;
       btn.disabled = true;
       try {
@@ -1243,25 +1501,32 @@
         startKey = null;
         S = Object.assign(fresh, { server: { token: r.token } }); // 서버에 만든 뒤에만 이 기기에 둠
         applyMe(r.me);
-        practiceSent = 'null';
       } catch (e) {
         btn.disabled = false;
-        if (err) err.textContent = e.message; else toast(e.message);
+        err.textContent = e.message;
         return;
       }
     } else {
       S = fresh;
       save();
     }
+    closeSheet();
     const next = nextPath();
-    if (next) { location.href = (PAGE.root || './') + next + (FILE_MODE ? 'index.html' : ''); return; }
-    toast(`${nick}님, 1,000만 원을 받았어요`);
-    if (location.hash) location.hash = '#/';
+    // 저장이 막혔으면 페이지를 옮기지 않습니다 (옮기면 방금 시작한 기록이 사라짐)
+    if (next && !storageBroken) { location.href = (PAGE.root || './') + next + (FILE_MODE ? 'index.html' : ''); return; }
     render();
-    window.scrollTo(0, 0); // 시작 칸이 아래쪽에 있어도 시장 화면은 맨 위부터
-  });
+    // 종목 화면에서 "시작하고 ○○ 사기"를 눌렀으면 바로 사기 창으로
+    const buyId = then && then.startsWith('buy:') ? then.slice(4) : null;
+    const buyBtn = buyId && PAGE.kind === 'stock' ? app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])') : null;
+    if (buyBtn && !storageBroken) { openTrade(liveCtx(), buyId, 'buy', buyBtn); return; }
+    toast(storageBroken ? STORAGE_MSG : `${nick}님, 1,000만 원을 받았어요`);
+    if ((!PAGE.kind || PAGE.kind === 'home') && !route().length) window.scrollTo(0, 0);
+  }
 
   document.addEventListener('click', (ev) => {
+    const ib = ev.target.closest('.info');
+    if (ib) { ev.preventDefault(); if (tipFor === ib && tipMode === 'click') hideTip(); else showTip(ib, 'click'); return; }
+    if (tipFor) hideTip();
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const a = el.dataset.action;
@@ -1269,10 +1534,26 @@
       moversTab = el.dataset.tab;
       document.getElementById('movers').innerHTML = V.moversList(pageCtx(), moversTab);
       app.querySelectorAll('[data-action="movers"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === moversTab)));
+    } else if (a === 'live-movers') {
+      liveTab = el.dataset.tab;
+      const slot = app.querySelector('[data-slot="live-movers-list"]');
+      if (slot) slot.innerHTML = V.liveMoversList(pageCtx(), liveTab);
+      app.querySelectorAll('[data-action="live-movers"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === liveTab)));
+    } else if (a === 'chart-tab') {
+      chartTab = el.dataset.tab;
+      const y = window.scrollY;
+      render();
+      window.scrollTo(0, y);
+      const b = app.querySelector(`[data-action="chart-tab"][data-tab="${chartTab}"]`);
+      if (b) b.focus({ preventScroll: true });
+    } else if (comm && comm.action(a, el, app, route())) {
+      // 커뮤니티 버튼 (글쓰기, 주제 거르기, 메뉴)
     } else if (a === 'trade') {
       if (!S) return;
-      openTrade(route()[0] === 'practice' ? practiceCtx() : liveCtx(), el.dataset.id, el.dataset.side, el);
+      openTrade(liveCtx(), el.dataset.id, el.dataset.side, el);
     } else if (a === 'close-sheet') closeSheet();
+    else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
+    else if (a === 'tour') openStart(el, null, !!S);
     else if (a === 'move-out') { if (S) openMoveOut(el); }
     else if (a === 'pair-out') { if (serverPlay()) openPairOut(el); }
     else if (a === 'pair-in') openPairIn(el);
@@ -1292,16 +1573,7 @@
       t.hidden = !t.hidden;
       el.setAttribute('aria-expanded', String(!t.hidden));
       el.textContent = t.hidden ? '표로 보기' : '표 닫기';
-    } else if (a === 'practice-start' || a === 'practice-restart') {
-      const s0 = practiceStartW();
-      S.practice = { startWeek: M.weeks[s0], week: M.weeks[s0], pf: E.newPortfolio(CFG, M.weeks[s0]), done: false };
-      save();
-      location.hash = '#/practice';
-      render();
-    } else if (a === 'practice-next') practiceNext();
-    else if (a === 'practice-quit') {
-      if (window.confirm('연습을 그만할까요? 지금까지의 연습 기록이 지워져요.')) { S.practice = null; save(); render(); }
-    } else if (a === 'go-live') { location.hash = '#/'; }
+    }
     else if (a === 'share-live') {
       const pf = S.live;
       const s0 = weekIndex(pf.startWeek);
@@ -1319,22 +1591,6 @@
         holdings: holdingRows(liveCtx()).slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: h.r, text: pct(h.r, 2) })),
         date: `${weekDate(M.weeks[LAST])} 측정 기준`, url: shareUrl(), sample: IS_SAMPLE,
       }, `AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`, el);
-    } else if (a === 'share-practice') {
-      const P = S.practice;
-      const s0 = weekIndex(P.startWeek);
-      const v = pfValue(P.pf, LAST);
-      const me = v / CFG.startCash - 1;
-      const idx = indexReturn(s0, LAST);
-      const top1 = benchmarkTop1(s0, LAST);
-      shareWithCard({
-        kicker: `${S.nick}님의 ${LAST - s0}주 연습 성적`,
-        big: me, bigText: pct(me, 2),
-        money: `${won(CFG.startCash)} → ${won(v)}`,
-        title: resultTitle(me, idx, top1),
-        bars: [['나', me, pct(me, 2)], ['AI 지수', idx, pct(idx, 2)], ['1위만 산 사람', top1, pct(top1, 2)]],
-        holdings: [],
-        date: `${weekDate(M.weeks[s0])}부터 ${weekDate(M.weeks[LAST])}까지`, url: shareUrl(), sample: IS_SAMPLE,
-      }, `AI 브랜드 증시 ${LAST - s0}주 연습: 내 수익률 ${pct(me, 2)}, AI 지수 ${pct(idx, 2)}, 1위만 산 사람 ${pct(top1, 2)}. 너도 해 봐.`, el);
     } else if (a === 'reset-live') {
       if (window.confirm('처음부터 다시 할까요? 가진 종목과 거래 내역이 지워지고 1,000만 원으로 다시 시작해요.')) {
         const done = () => { toast('1,000만 원으로 다시 시작해요'); render(); };
@@ -1371,6 +1627,14 @@
     }
   });
 
+  // 댓글 쓰기
+  app.addEventListener('submit', (ev) => {
+    const f = ev.target.closest('form[data-form="comment"]');
+    if (!f || !comm) return;
+    ev.preventDefault();
+    comm.submitComment(f);
+  });
+
   // 다른 기기에서 사고판 것이 있으면 이 화면으로 돌아올 때 맞춥니다.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && performance.now() - lastSync > 15000) syncFromServer();
@@ -1396,11 +1660,28 @@
     }, 200);
   });
 
+  if (PREVIEW && LS) previewCtl = LV.startPreview(LS, { M });
+  if (COMMUNITY) {
+    const me = () => (S ? { nick: S.nick, pf: S.live } : null);
+    comm = window.Community.create({ V, M, CFG, store: window.Community.previewStore({ M, me: () => me() || { nick: '손님', pf: null } }), me, toast, openSheet, closeSheet, render, onPosted: () => render() });
+  }
+  if (LS) {
+    LS.on((e) => { if (e.type === 'tick') { patchLive(e.id); refreshMovers(); } });
+    // 거래가 없어도 기준가 쪽으로 돌아가는 값을 5초마다 반영
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || !LS.active() || sheetRoot.querySelector('.sheet form[data-form="post"]')) return;
+      patchLive(null);
+      redrawLiveChart();
+    }, 5000);
+  }
+
   if (location.hash.startsWith('#move=')) handleMove();
   else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {
     render();
     maybeReveal();
+    // 처음 온 사람: 첫 화면이면 시작 창(사용법 → 닉네임)을 한 번 띄웁니다. 닫으면 둘러보다가 시작 버튼으로 다시 열어요.
+    if (!S && !tourSeen() && (!PAGE.kind || PAGE.kind === 'home') && !route().length && !sheetRoot.querySelector('.sheet')) openStart(null);
   }
   if (SERVER && S) syncFromServer();
 })();

@@ -71,12 +71,13 @@ def stock_link(page, cat="products-vehicles-cars", nth=0):
     return hrefs[nth]
 
 
-def buy(page, href, amount_q="1000000"):
+def buy(page, href, qty=3):
     page.goto(href)
     page.wait_for_selector("button[data-side=buy]:not([disabled])")
     page.click("button[data-side=buy]")
     page.wait_for_selector("#amt")
-    page.click(f".quick button[data-q='{amount_q}']")
+    for _ in range(qty):
+        page.click("[data-step='1']")  # 1주씩 (서버에는 수량으로 주문)
     page.click("#trade-go")
     page.wait_for_selector(".toast.show")
     return page.inner_text(".toast")
@@ -96,14 +97,16 @@ with sync_playwright() as p:
     pc_ctx, pc = new_page(browser, False, errors)
     pc.goto(URL)
     check(pc.locator(".tabbar a[href$='#/rank']").count() == 1, "서버가 있는 사이트에는 '순위' 메뉴가 있음")
-    check("서버에 저장" in pc.inner_text("#start"), "시작 칸에 기록이 서버에 저장된다고 알려 줌")
+    pc.wait_for_selector(".tour-sheet")  # 처음 오면 시작 창(사용법 → 닉네임)이 열림
+    pc.click("[data-tour=skip]")
+    check("서버에 저장" in pc.inner_text(".tour-form"), "시작 창에 기록이 서버에 저장된다고 알려 줌")
     pc.fill("#nick", "서버PC")
-    pc.click("#start button[type=submit]")
-    pc.wait_for_selector(".week-strip")
+    pc.click("button[form=start-form]")
+    pc.wait_for_selector(".asset")
     token = pc.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).server.token")
     check(bool(token) and len(token) >= 40, "시작하면 이 기기에 열쇠만 받음")
     msg = buy(pc, stock_link(pc, nth=0))
-    check("샀어요" in msg, f"PC에서 사기 ({msg})")
+    check("3주 샀어요" in msg, f"PC에서 1주씩 3주 사기 ({msg})")
     pc_asset = asset_text(pc)
     check(pc.is_visible("[data-action=pair-out]") and pc.is_visible("input[data-toggle=public]"), "내 자산에 '다른 기기 연결하기'와 순위표 이름 보이기 스위치")
 
@@ -118,7 +121,9 @@ with sync_playwright() as p:
     # ---------- 휴대폰: 코드 넣어 연결 ----------
     ph_ctx, ph = new_page(browser, True, errors)
     ph.goto(URL)
-    ph.click("#start [data-action=pair-in]")
+    ph.wait_for_selector(".tour-sheet")
+    ph.click("[data-tour=skip]")
+    ph.click(".tour-form [data-action=pair-in]")
     ph.wait_for_selector("#pair-code")
     ph.fill("#pair-code", code[:4] + " " + code[4:].lower())
     ph.click("form[data-form=pair-in] button[type=submit]")
@@ -141,22 +146,6 @@ with sync_playwright() as p:
     check(ph_tx == 2 and pc_tx == 2, f"휴대폰에서 산 것이 PC에도 보임 (거래 {pc_tx}건)")
     check("연결된 기기 2대" in pc.inner_text("#devices"), "PC 내 자산에 연결된 기기 2대")
     pc.screenshot(path=str(OUT / "03_PC_내자산.png"), full_page=True)
-
-    # ---------- 연습 기록도 같이 ----------
-    pc.goto(URL + "#/practice")
-    pc.click("[data-action=practice-start]")
-    pc.wait_for_selector("[data-action=practice-next]")
-    pc.click("[data-action=practice-next]")
-    pc.wait_for_timeout(1500)
-    sheet = pc.query_selector(".sheet [data-action=close-sheet]")
-    if sheet:
-        sheet.click()
-    pc_week = pc.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).practice.week")
-    ph.goto(URL + "#/practice")
-    ph.reload()
-    ph.wait_for_timeout(1200)
-    ph_week = ph.evaluate("(JSON.parse(localStorage.getItem('ai-brand-market.v1')).practice || {}).week")
-    check(ph_week == pc_week, f"PC에서 한 연습이 휴대폰에도 이어짐 ({pc_week})")
 
     # ---------- 순위표 ----------
     ph.goto(URL + "#/rank")
@@ -195,12 +184,12 @@ with sync_playwright() as p:
     check("2대" in pc.inner_text(".toast"), "PC만 남기고 다른 기기 2대 연결 끊기")
     ph.goto(URL)
     ph.reload()
-    ph.wait_for_selector("#nick", timeout=8000)
+    ph.wait_for_selector(".intro-cta", timeout=8000)
     check(ph.evaluate("localStorage.getItem('ai-brand-market.v1')") is None, "끊긴 휴대폰은 기록 사본을 지우고 첫 화면으로")
 
     # ---------- 서버가 생기기 전 이 기기 기록 → 서버로 옮김 ----------
     pc_state = pc.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1'))")
-    local = {"v": 1, "nick": "옛기록", "createdAt": "2026-12-01T00:00:00Z", "live": pc_state["live"], "practice": None, "seenWeek": pc_state["seenWeek"]}
+    local = {"v": 1, "nick": "옛기록", "createdAt": "2026-12-01T00:00:00Z", "live": pc_state["live"], "seenWeek": pc_state["seenWeek"]}
     m_ctx, mig = new_page(browser, False, errors, storage=local)
     mig.goto(URL + "#/me")
     mig.wait_for_selector(".toast.show", timeout=8000)
@@ -216,8 +205,10 @@ with sync_playwright() as p:
     o_ctx, off = new_page(browser, True, errors, net_ok=True)
     off.route("**/api/**", lambda r: r.abort())
     off.goto(URL)
+    off.wait_for_selector(".tour-sheet")
+    off.click("[data-tour=skip]")
     off.fill("#nick", "오프라인")
-    off.click("#start button[type=submit]")
+    off.click("button[form=start-form]")
     off.wait_for_function("document.getElementById('start-err').textContent.length > 0")
     check("서버에 닿지 않아요" in off.inner_text("#start-err"), "서버에 닿지 않으면 시작 칸에 이유를 보여 줌")
     check(off.evaluate("localStorage.getItem('ai-brand-market.v1')") is None, "서버에 못 만들면 이 기기에도 만들지 않음")
