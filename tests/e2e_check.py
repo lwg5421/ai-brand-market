@@ -333,6 +333,19 @@ with sync_playwright() as p:
     check("샀어요" in body, "거래 내역에 산 기록")
     page.screenshot(path=str(OUT / "06_내자산.png"), full_page=True)
     no_overflow(page, "내 자산")
+    # 이미 시작한 사람의 '사용법 다시 보기': 닉네임 장도, 닉네임을 정하라는 글씨도 없음
+    page.click("button[data-action=tour]")
+    page.wait_for_selector(".tour-sheet")
+    rv = page.evaluate("""() => { const s = document.querySelector('.tour-sheet');
+      return { nick: !!s.querySelector('#nick'), word: s.textContent.includes('닉네임'), skip: s.querySelector('[data-tour=skip]').textContent.trim() }; }""")
+    check(not rv["nick"] and not rv["word"] and rv["skip"] == "닫기", f"사용법 다시 보기에는 닉네임 칸도, 닉네임을 정하라는 글씨도 없음 ({rv})")
+    n_steps = page.locator(".tour-step").count()
+    for _ in range(n_steps - 1):
+        page.click("[data-tour=next]")
+    check(page.inner_text("[data-tour=next]") == "다 봤어요", "다시 보기의 마지막 버튼은 '다 봤어요'")
+    page.click("[data-tour=next]")
+    page.wait_for_function("!document.querySelector('#sheet-root .sheet')")
+    check(page.locator("text=가진 종목").count() > 0, "'다 봤어요'를 누르면 창이 닫히고 내 자산 화면 그대로")
     page.evaluate("navigator.clipboard && (navigator.clipboard.writeText = async () => {})")
     page.evaluate("window.prompt = () => null; navigator.share = undefined")
     page.click("button[data-action=share-live]")
@@ -402,16 +415,19 @@ with sync_playwright() as p:
     ctx.close()
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
     ctx.add_init_script(TUESDAY)
-    def slow(route):
-        import time
-        time.sleep(3)
-        route.continue_()
-    ctx.route("**/data/market.js", slow)
+    # 데이터 파일을 붙잡아 두었다가, 확인을 마친 뒤에 보냅니다.
+    # (예전처럼 3초 잠재웠다 보내면, 풀리는 순간과 확인하는 순간이 몇 ms 차이로 겨뤄 WebKit에서 가끔 틀렸음)
+    held = []
+    ctx.route("**/data/market.js", lambda r: held.append(r))
     page = ctx.new_page()
     page.goto(URL + f"c/{CAT}/", wait_until="commit")
     page.wait_for_selector("a.row", timeout=4000)
+    while not held:
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(3000)  # 3초 늦는 동안
     check(page.locator("a.row").count() > 0, "데이터가 늦게 와도 미리 그려 둔 목록부터 보임")
     check(page.evaluate("document.documentElement.dataset.ready") is None, "데이터를 받기 전에는 아직 그리지 않음")
+    held[0].continue_()
     page.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=15000)
     check(page.locator("[role=alert]").count() == 0, "늦게라도 받으면 오류 알림 없이 이어짐")
     ctx.close()

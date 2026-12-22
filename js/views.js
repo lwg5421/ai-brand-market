@@ -912,7 +912,7 @@
         ${steps.map((h, i) => `<section class="tour-step${i === n - 1 && !opts.review ? ' tour-form' : ''}"${i ? ' hidden' : ''}>${h}</section>`).join('')}
         <div class="tour-foot">
           <button class="btn block" type="button" data-tour="next">다음</button>
-          <button class="link-btn small tour-skip" type="button" data-tour="skip">건너뛰고 닉네임 정하기</button>
+          <button class="link-btn small tour-skip" type="button" data-tour="skip">${opts.review ? '닫기' : '건너뛰고 닉네임 정하기'}</button>
         </div>
       </div>`;
     }
