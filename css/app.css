@@ -104,11 +104,13 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 56px;
+  min-height: 56px;
   padding: 0 8px;
   background: var(--surface);
 }
-.topbar h1 { flex: 1; margin: 0; font-size: var(--fs-lg); font-weight: 700; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 긴 상품 이름(카드·간식 등)도 다 보이게 두 줄까지 (두 줄이어도 56px 안) */
+.topbar h1 { flex: 1; margin: 0; font-size: var(--fs-lg); font-weight: 700; line-height: 1.25; padding-left: 8px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+@media (max-width: 340px) { .topbar h1 { font-size: var(--fs-md); -webkit-line-clamp: 3; line-clamp: 3; } }
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -727,7 +729,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   .notice { border-radius: var(--r-md); margin: 16px 0; }
 
   /* 머리글: 메뉴가 왼쪽에 있으니 붙여 두지 않음 */
-  .topbar { position: static; height: 52px; margin: -4px 0 12px; padding: 0; background: transparent; }
+  .topbar { position: static; min-height: 52px; margin: -4px 0 12px; padding: 0; background: transparent; }
   .topbar h1 { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -0.03em; padding-left: 4px; }
 
   /* 종목: 시세와 차트를 한 판으로 */
