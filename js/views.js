@@ -435,13 +435,23 @@
       const yNow = y(now);
 
       // 가로 눈금선과 오른쪽 가격 (지금 값 상자와 겹치는 글자는 뺌)
+      // 눈금은 차트에 보이는 높이 전체(위아래 여백 포함)에 4칸쯤
       let grid = '';
-      if (hi > lo) {
-        const step = niceStep(hi - lo, 3);
-        for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) {
+      {
+        const vlo = lo - g.span * 0.08;
+        const vhi = hi + g.span * 0.08;
+        // 1·2·2.5·5·10 × 10의 거듭제곱 가운데 4칸에 가장 가까운 간격 (50 다음이 100이라 2칸만 남는 일이 없게)
+        const target = (vhi - vlo) / 4;
+        const mag = Math.pow(10, Math.floor(Math.log10(target)));
+        let step = mag;
+        for (const m of [1, 2, 2.5, 5, 10]) if (Math.abs(Math.log((m * mag) / target)) < Math.abs(Math.log(step / target))) step = m * mag;
+        for (let k = Math.ceil(vlo / step); k * step <= vhi + step * 1e-6; k++) {
+          const v = k * step;
           const yy = y(v);
+          if (yy < padT - 0.5 || yy > priceBot + 0.5) continue;
           grid += `<line x1="${padX}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ink.grid}" stroke-width="1"/>`;
-          if (Math.abs(yy - yNow) >= 14) grid += `<text x="${W - 4}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(tickText(v, step))}</text>`;
+          // 오른쪽 상자와 같은 전체 숫자 (만 단위로 줄이면 간격이 작을 때 같은 글자가 둘 나올 수 있음)
+          if (Math.abs(yy - yNow) >= 14) grid += `<text x="${W - 4}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(num(v))}</text>`;
         }
       }
       // 아래 날짜: 눈금 자리를 정해 둔 봉(c.tick)이 있으면 거기에만, 없으면 자리만큼 고르게
