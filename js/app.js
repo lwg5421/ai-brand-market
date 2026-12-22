@@ -102,6 +102,7 @@
 
   // 서버가 보낸 내 기록을 이 기기 사본에 반영
   function applyMe(me) {
+    if (!S) return; // 응답을 기다리는 사이 다른 탭에서 연결을 끊었음
     S.nick = me.nick;
     S.live = me.live;
     S.public = me.public;
@@ -136,6 +137,7 @@
       if (!linked()) {
         if (!S.createKey) { S.createKey = newKey(); save(); }
         const r = await api('players', 'POST', { nick: S.nick, live: S.live, createKey: S.createKey });
+        if (!S) return; // 기다리는 사이 다른 탭에서 기록을 지웠음
         S.server = { token: r.token };
         delete S.createKey;
         applyMe(r.me);
@@ -159,7 +161,7 @@
       if (!toldOffline) { toldOffline = true; toast('서버에 닿지 않아 이 기기에 저장된 기록을 보여 드려요.'); }
       return;
     }
-    if (JSON.stringify([S.nick, S.live, S.public]) !== before && !sheetRoot.querySelector('.sheet')) render();
+    if (S && JSON.stringify([S.nick, S.live, S.public]) !== before && !sheetRoot.querySelector('.sheet')) render();
   }
   const weekIndex = V.weekIndex;
 
@@ -1651,6 +1653,25 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && performance.now() - lastSync > 15000) syncFromServer();
   });
+
+  // 같은 브라우저의 다른 탭에서 기록이 바뀌었거나(시작, 사고팔기, 연결 끊기), 뒤로 가기로 예전 페이지가 그대로 돌아왔을 때:
+  // 이 탭의 사본을 저장된 기록으로 맞춥니다. 옛 사본으로 사고팔면 그사이 다른 탭에서 산 것을 덮어쓰니까요.
+  function reloadIfChanged() {
+    if (storageBroken) return; // 저장이 막혔으면 이 탭의 사본이 유일한 기록
+    let raw;
+    try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return; }
+    if (raw === (S ? JSON.stringify(S) : null)) return;
+    const had = !!S;
+    S = load();
+    // 옛 기록으로 계산해 둔 사기·팔기 창, 그리고 시작했거나 기록이 지워졌는데 열려 있는 창은 닫습니다
+    if (sheetRoot.querySelector('form[data-form="trade"]') || (had !== !!S && sheetRoot.querySelector('.sheet'))) {
+      closeSheet();
+      toast('다른 창에서 기록이 바뀌어 이 화면도 새로 맞췄어요.');
+    }
+    render();
+  }
+  window.addEventListener('storage', (ev) => { if (ev.key === STORE_KEY || ev.key === null) reloadIfChanged(); });
+  window.addEventListener('pageshow', (ev) => { if (ev.persisted) reloadIfChanged(); });
 
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#move=')) { closeSheet(); handleMove(); return; }
