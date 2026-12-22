@@ -160,6 +160,8 @@
       more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
       close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
       search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>',
+      heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.2s-7.8-4.7-7.8-10.4A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.8 2.5c0 5.7-7.8 10.4-7.8 10.4z"/></svg>',
+      clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     };
 
     // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
@@ -363,18 +365,20 @@
       const r = searchAll(query);
       if (!r) {
         const ex = searchExample();
-        return { html: `<p class="search-hint">브랜드나 업종 이름을 몇 글자만 적어도 찾아요.${ex ? `<br>첫 자음만 적어도 돼요. ${esc(ex.cho)}만 적으면 ${esc(ex.name)}${ex.ga} 나와요.` : ''}</p>`, say: '' };
+        const recent = idRows(ctx, ctx.recent, 8);
+        return { html: `${recent ? `<div class="search-head"><h3 class="search-group">최근 본 종목</h3><button type="button" class="link-btn small" data-action="recent-clear">지우기</button></div>${recent}` : ''}
+          <p class="search-hint">브랜드나 업종 이름을 몇 글자만 적어도 찾아요.${ex ? `<br>첫 자음만 적어도 돼요. ${esc(ex.cho)}만 적으면 ${esc(ex.name)}${ex.ga} 나와요.` : ''}</p>`, say: '' };
       }
       if (!r.cats.length && !r.stocks.length) {
         return { html: `<p class="search-empty">‘${esc(String(query).trim())}’에 맞는 브랜드나 업종이 없어요. 글자를 줄이거나 첫 자음만 적어 보세요.</p>`, say: '맞는 브랜드나 업종이 없어요' };
       }
-      const cats = r.cats.length ? `<h3 class="search-group">업종</h3><ul class="list">${r.cats.map(({ c, m }) => {
+      const cats = r.cats.length ? `<h3 class="search-group">업종</h3><ul class="list search-hits">${r.cats.map(({ c, m }) => {
         const n = M.ranking(c.key, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop).length;
         const sub = M.isOpen(c.key, LAST) ? `상장 종목 ${n}개` : '이번 주에는 열리지 않은 테마 시장';
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">${pic(c.key)}<span class="row-main"><span class="row-name">${markName(c.name, m)}</span><span class="row-sub">${esc(sub)}</span></span></a></li>`;
       }).join('')}</ul>` : '';
       const more = r.total - r.stocks.length;
-      const stocks = r.stocks.length ? `<h3 class="search-group">종목 <span class="num">${r.total}</span></h3><ul class="list">${r.stocks.map(({ s, m }) => stockRow(ctx, s, { showCat: true, mark: m })).join('')}</ul>
+      const stocks = r.stocks.length ? `<h3 class="search-group">종목 <span class="num">${r.total}</span></h3><ul class="list search-hits">${r.stocks.map(({ s, m }) => stockRow(ctx, s, { showCat: true, mark: m })).join('')}</ul>
         ${more > 0 ? `<p class="search-more">${more}개 더 있어요. 이름을 더 적으면 좁혀져요.</p>` : ''}` : '';
       const found = [r.total ? `종목 ${r.total}개` : '', r.cats.length ? `업종 ${r.cats.length}개` : ''].filter(Boolean).join(', ');
       return { html: cats + stocks, say: `${found}를 찾았어요` };
@@ -382,6 +386,23 @@
     // 휴대폰 첫 화면 위의 검색 칸 (PC는 왼쪽 메뉴에 있어 숨김)
     function homeSearch() {
       return `<div class="home-search-wrap"><button type="button" class="home-search" data-action="search">${ICON.search}<span>브랜드나 업종 이름으로 찾기</span></button></div>`;
+    }
+
+    /* ---------- 관심 종목(♡)과 최근 본 종목 ----------
+     * 목록은 app.js가 이 기기에 저장하고 ctx.watch / ctx.recent (종목 id 배열, 최근 것이 앞)로 넘깁니다. */
+    function watchBtn(ctx, s) {
+      const on = !!(ctx.watch && ctx.watch.includes(s.id));
+      return `<button type="button" class="watch-btn" data-action="watch" data-id="${esc(s.id)}" aria-pressed="${on}" aria-label="관심 종목">${ICON.heart}<span>관심</span></button>`;
+    }
+    // id 목록 → 종목 줄 (업종 이름과 지금 값)
+    function idRows(ctx, ids, max = Infinity) {
+      const list = (ids || []).map((id) => M.stockById.get(id)).filter(Boolean).slice(0, max);
+      return list.length ? `<ul class="list">${list.map((s) => stockRow(ctx, s, { showCat: true })).join('')}</ul>` : '';
+    }
+    // 첫 화면의 관심 종목 칸 (담은 것이 있을 때만)
+    function watchSection(ctx) {
+      const rows = idRows(ctx, ctx.watch);
+      return rows ? `<section class="sec" id="watch-sec"><h2 class="sec-title">관심 종목<span class="num sec-count">${ctx.watch.filter((id) => M.stockById.has(id)).length}</span></h2>${rows}</section>` : '';
     }
 
     // 작은 추세선: 최근 8주 회색 선. 끝점 색은 옆에 적힌 '지난주보다'와 같은 뜻 (오름 빨강, 내림 파랑, 그대로 회색)
@@ -938,6 +959,7 @@
         ${weekStrip()}
         ${statusLine()}
       </section>
+      ${watchSection(ctx)}
       ${indexPanel(ctx)}
       ${mp.live}
       ${mp.movers}`, mp.themes + mp.cats + maker())}
@@ -1087,6 +1109,7 @@
       </section>
       ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
+      ${watchSection(ctx)}
       ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
       ${mp.live}
       ${mp.movers}`, mp.themes + mp.cats)}
@@ -1272,7 +1295,7 @@
       const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
       return `${topbar(s.name, catHref(ctx, s.cat), [{ href: home, label: '시장' }, { href: catHref(ctx, s.cat), label: c.name }], mini)}${sampleNotice()}
       ${cols(`<section class="stock-head">
-        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</p>
+        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}${watchBtn(ctx, s)}</p>
         <p class="stock-price num" id="big-price"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</p>
         <p class="stock-chg" id="big-chg">${p0 ? '<span class="stock-when">지난주보다</span> ' : ''}<span${L ? ` data-pdiff="${esc(s.id)}"` : ''}>${diffText(p, p0, 2)}</span></p>
         ${L ? `<p class="live-line" data-live-line="${esc(s.id)}">${liveLine(L, s)}</p>` : `<p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>`}
@@ -1405,7 +1428,7 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
-      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, stockRanges, candleTable,
+      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
       viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,

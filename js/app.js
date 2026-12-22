@@ -165,6 +165,27 @@
   }
   const weekIndex = V.weekIndex;
 
+  /* ---------- 관심 종목(♡)과 최근 본 종목: 이 기기에만 저장 (종목 id, 최근 것이 앞) ---------- */
+  const WATCH_KEY = 'abm.watch';
+  const RECENT_KEY = 'abm.recent';
+  const readIds = (k) => {
+    try {
+      const v = JSON.parse(localStorage.getItem(k) || '[]');
+      return Array.isArray(v) ? [...new Set(v.filter((id) => typeof id === 'string' && M.stockById.has(id)))] : [];
+    } catch (e) { return []; }
+  };
+  const writeIds = (k, ids) => { try { localStorage.setItem(k, JSON.stringify(ids)); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ } };
+  const watchIds = () => readIds(WATCH_KEY);
+  const recentIds = () => readIds(RECENT_KEY);
+  function toggleWatch(id) {
+    const ids = watchIds();
+    const on = !ids.includes(id);
+    writeIds(WATCH_KEY, on ? [id, ...ids].slice(0, 200) : ids.filter((x) => x !== id));
+    return on;
+  }
+  // 종목 화면을 열 때마다 맨 앞으로 (20개까지)
+  if (PAGE.kind === 'stock' && M.stockById.has(PAGE.id)) writeIds(RECENT_KEY, [PAGE.id, ...recentIds().filter((x) => x !== PAGE.id)].slice(0, 20));
+
   /* ---------- 실전 ---------- */
 
   // 실전: 최신 측정 주, 일요일(한국 시간)은 휴장
@@ -178,11 +199,12 @@
       nick: S.nick,
       canTrade: !stopped,
       closedReason: closed ? V.CLOSED_REASON : stopped ? V.STALE_REASON : '',
+      watch: watchIds(),
       setPf(pf) { S.live = pf; save(); },
     }, liveHooks(S.live));
   }
   // 둘러보는 사람도 실시간 값을 봅니다
-  const guestLive = () => Object.assign(V.guestCtx(), liveHooks(null));
+  const guestLive = () => Object.assign(V.guestCtx(), { watch: watchIds() }, liveHooks(null));
   const pageCtx = () => (S ? liveCtx() : guestLive());
 
   /* ---------- 평일 실시간 값 (js/live.js) ---------- */
@@ -573,7 +595,7 @@
   /* ---------- 종목 검색 (휴대폰: 화면 전체, PC: 위쪽 창, / 키) ---------- */
   // 적는 대로 결과가 바뀌고, ↓↑로 결과 사이를 옮기고, Enter는 맨 위 결과를 엽니다. 결과 줄의 값은 실시간으로 바뀝니다(data-px).
   function openSearch(opener) {
-    const ctx = pageCtx();
+    const ctx = Object.assign(pageCtx(), { recent: recentIds() });
     let sayTimer = null;
     openSheet(`<h2 id="sheet-title" class="visually-hidden">종목 검색</h2>
       <form class="search-top" role="search" data-form="search">
@@ -587,6 +609,13 @@
       const box = sheet.querySelector('#search-results');
       const sayEl = sheet.querySelector('#search-say');
       const rows = () => [...box.querySelectorAll('a.row')];
+      // 최근 본 종목 지우기: 빈 칸 안내만 남기고 검색 칸으로
+      box.addEventListener('click', (ev) => {
+        if (!ev.target.closest('[data-action="recent-clear"]')) return;
+        ctx.recent = [];
+        box.innerHTML = V.searchResults(ctx, input.value).html;
+        input.focus();
+      });
       input.addEventListener('input', () => {
         const r = V.searchResults(ctx, input.value);
         box.innerHTML = r.html;
@@ -1380,16 +1409,37 @@
   const pcWide = window.matchMedia('(min-width: 1440px)');
   const panelPref = () => { try { return localStorage.getItem(PANEL_KEY); } catch (e) { return null; } };
   let panelOpen = pcWide.matches && panelPref() !== 'closed';
+  // 막대 버튼: 내 자산 / 관심 / 최근 본. 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
+  const PANEL_TABS = [['asset', '내 자산', '내 자산', ICON.wallet], ['watch', '관심', '관심 종목', ICON.heart], ['recent', '최근 본', '최근 본 종목', ICON.clock]];
+  const PANEL_TAB_KEY = 'abm.panelTab';
+  const tabOk = (v) => PANEL_TABS.some(([k]) => k === v);
+  let panelTab = (() => { try { const v = localStorage.getItem(PANEL_TAB_KEY); return tabOk(v) ? v : 'asset'; } catch (e) { return 'asset'; } })();
+  const tabTitle = () => PANEL_TABS.find(([k]) => k === panelTab)[2];
+  // 키보드: 막대는 도구 막대 하나처럼 Tab 한 번(고른 버튼)에 머물고 버튼 사이는 ↑↓로 옮깁니다.
+  // 그래서 버튼에서 Tab을 누르면 바로 칸 안(닫기 버튼)으로 갑니다.
   const rail = document.createElement('div');
   rail.className = 'rp-rail';
-  rail.innerHTML = `<button type="button" class="rp-toggle" data-action="rpanel" aria-controls="rpanel" aria-expanded="false">${ICON.wallet}<span>내 자산</span><span class="rp-mini" data-slot="rail-ret"></span></button>`;
+  rail.setAttribute('role', 'toolbar');
+  rail.setAttribute('aria-label', '오른쪽 칸 메뉴');
+  rail.setAttribute('aria-orientation', 'vertical');
+  rail.innerHTML = PANEL_TABS.map(([k, short, , ic]) => `<button type="button" class="rp-toggle" data-action="rpanel" data-tab="${k}" aria-controls="rpanel" aria-expanded="false">${ic}<span>${short}</span>${k === 'asset' ? '<span class="rp-mini" data-slot="rail-ret"></span>' : ''}</button>`).join('');
   const panelEl = document.createElement('aside');
   panelEl.id = 'rpanel';
   panelEl.className = 'rpanel';
-  panelEl.setAttribute('aria-label', '내 자산');
+  panelEl.setAttribute('aria-label', tabTitle());
   panelEl.hidden = true;
   document.body.append(rail, panelEl);
-  const railBtn = rail.querySelector('.rp-toggle');
+  const railBtns = [...rail.querySelectorAll('.rp-toggle')];
+  const tabBtn = () => railBtns.find((b) => b.dataset.tab === panelTab) || railBtns[0]; // 칸을 닫으면 초점이 돌아갈 버튼
+  rail.addEventListener('keydown', (ev) => {
+    const i = railBtns.indexOf(document.activeElement);
+    const n = railBtns.length;
+    const j = i < 0 ? -1 : ev.key === 'ArrowDown' ? (i + 1) % n : ev.key === 'ArrowUp' ? (i + n - 1) % n : ev.key === 'Home' ? 0 : ev.key === 'End' ? n - 1 : -1;
+    if (j < 0) return;
+    ev.preventDefault();
+    railBtns.forEach((b, k) => { b.tabIndex = k === j ? 0 : -1; });
+    railBtns[j].focus();
+  });
   const overlayMode = () => pcMin.matches && !pcWide.matches; // 겹쳐 여는 폭
 
   // 처음보다 +12,345원 (+0.12%)
@@ -1398,8 +1448,14 @@
     return `${g > 0 ? '+' : g < 0 ? '-' : ''}${won(Math.abs(g))} (${pct(total / CFG.startCash - 1, 2)})`;
   }
 
-  function panelHtml(ctx) {
-    const head = `<div class="rp-head"><h2 class="rp-title">내 자산</h2><button type="button" class="icon-btn rp-close" data-action="rpanel-close" aria-label="내 자산 칸 닫기">${ICON.close}</button></div>`;
+  function panelHtml(ctx, tab) {
+    const head = `<div class="rp-head"><h2 class="rp-title">${tabTitle()}</h2><button type="button" class="icon-btn rp-close" data-action="rpanel-close" aria-label="${tabTitle()} 칸 닫기">${ICON.close}</button></div>`;
+    if (tab === 'watch' || tab === 'recent') {
+      // 시작 전이어도 담고 볼 수 있음
+      const rows = V.idRows(ctx || guestLive(), tab === 'watch' ? watchIds() : recentIds());
+      if (tab === 'watch') return `${head}${rows || '<p class="empty">종목 화면에서 \'관심\'을 누르면 여기에 모여요.</p>'}`;
+      return `${head}${rows ? `${rows}<button type="button" class="link-btn small rp-clear" data-action="recent-clear">최근 본 종목 지우기</button>` : '<p class="empty">종목 화면을 열면 여기에 차례로 남아요.</p>'}`;
+    }
     if (!ctx) {
       return `${head}<div class="rp-guest"><p>시작하면 여기서 내 자산과 가진 종목을 바로 볼 수 있어요.</p>
         <a class="btn block" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a></div>`;
@@ -1433,7 +1489,11 @@
     docEl.classList.add('has-rail');
     docEl.classList.toggle('rp-open', on);
     docEl.classList.toggle('rp-push', on && pcWide.matches);
-    railBtn.setAttribute('aria-expanded', String(on));
+    railBtns.forEach((b) => {
+      b.setAttribute('aria-expanded', String(on && b.dataset.tab === panelTab));
+      b.tabIndex = b.dataset.tab === panelTab ? 0 : -1;
+    });
+    panelEl.setAttribute('aria-label', tabTitle());
     panelEl.hidden = !on;
     return on;
   }
@@ -1447,10 +1507,10 @@
     // 다시 그려도 키보드로 머물던 곳을 잃지 않게
     const f = panelEl.contains(document.activeElement) ? document.activeElement : null;
     const key = f && (f.getAttribute('href') || f.dataset.action);
-    panelEl.innerHTML = on ? panelHtml(ctx) : '';
+    panelEl.innerHTML = on ? panelHtml(ctx, panelTab) : '';
     if (!f) return;
     const back = on && ([...panelEl.querySelectorAll('a[href], button')].find((el) => (el.getAttribute('href') || el.dataset.action) === key) || panelEl.querySelector('.rp-close'));
-    (back || railBtn).focus({ preventScroll: true });
+    (back || tabBtn()).focus({ preventScroll: true });
   }
 
   // 칸을 열고 닫아 내용 폭이 바뀌면 차트를 그 폭에 맞춰 다시 그립니다 (창 크기를 바꿀 때와 같은 규칙)
@@ -1461,7 +1521,11 @@
     if (now && Math.abs(now - drawn) / drawn > 0.15) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   }
 
-  function togglePanel(open) {
+  function togglePanel(open, tab) {
+    if (tabOk(tab) && tab !== panelTab) {
+      panelTab = tab;
+      try { localStorage.setItem(PANEL_TAB_KEY, tab); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
+    }
     panelOpen = typeof open === 'boolean' ? open : !panelOpen;
     if (pcWide.matches) try { localStorage.setItem(PANEL_KEY, panelOpen ? 'open' : 'closed'); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
     renderPanel();
@@ -1486,7 +1550,7 @@
     if (ev.key !== 'Escape' || !panelOpen || !overlayMode() || sheetRoot.querySelector('.sheet')) return;
     const inside = panelEl.contains(document.activeElement);
     togglePanel(false);
-    if (inside) railBtn.focus();
+    if (inside) tabBtn().focus();
   });
   document.addEventListener('pointerdown', (ev) => {
     if (panelOpen && overlayMode() && ev.target instanceof Node && app.contains(ev.target)) togglePanel(false);
@@ -1799,10 +1863,21 @@
     } else if (comm && comm.action(a, el, app, route())) {
       // 커뮤니티 버튼 (글쓰기, 주제 거르기, 메뉴)
     } else if (a === 'rpanel') {
-      togglePanel();
+      const tab = tabOk(el.dataset.tab) ? el.dataset.tab : 'asset';
+      togglePanel(!(panelOpen && tab === panelTab), tab); // 열린 버튼을 다시 누르면 닫고, 다른 버튼이면 그 내용으로
     } else if (a === 'rpanel-close') {
       togglePanel(false);
-      railBtn.focus();
+      tabBtn().focus();
+    } else if (a === 'watch') {
+      const id = el.dataset.id;
+      if (!M.stockById.has(id)) return;
+      const on = toggleWatch(id);
+      document.querySelectorAll('[data-action="watch"]').forEach((b) => { if (b.dataset.id === id) b.setAttribute('aria-pressed', String(on)); });
+      toast(on ? '관심 종목에 담았어요.' : '관심 종목에서 뺐어요.');
+      renderPanel();
+    } else if (a === 'recent-clear') {
+      writeIds(RECENT_KEY, []); // 검색 창 안이면 openSearch가 결과 칸도 고침
+      renderPanel();
     } else if (a === 'trade') {
       if (!S) return;
       openTrade(liveCtx(), el.dataset.id, el.dataset.side, el);
@@ -1927,7 +2002,10 @@
     }
     render();
   }
-  window.addEventListener('storage', (ev) => { if (ev.key === STORE_KEY || ev.key === null) reloadIfChanged(); });
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === STORE_KEY || ev.key === null) reloadIfChanged();
+    if (ev.key === WATCH_KEY || ev.key === RECENT_KEY || ev.key === null) renderPanel(); // 다른 창에서 담거나 지움
+  });
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) reloadIfChanged(); });
 
   // 페이지를 켜 둔 채 휴장(일요일)이 시작되거나 끝나면 사기·팔기 버튼을 다시 그립니다.
