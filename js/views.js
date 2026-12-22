@@ -403,12 +403,13 @@
       const padR = Math.max(big ? 60 : 50, Math.round(tag.length * 6.8 + 14));
       const base = H - 24;
       const priceBot = base - (vol ? volH + 6 : 10);
-      let lo = Infinity, hi = -Infinity, vmax = 1;
+      let lo = Infinity, hi = -Infinity, nmax = 0;
       for (const c of cs) {
         if (c.l < lo) lo = c.l;
         if (c.h > hi) hi = c.h;
-        if ((c.n || 0) > vmax) vmax = c.n;
+        if ((c.n || 0) > nmax) nmax = c.n;
       }
+      const vmax = Math.max(1, nmax);
       const span = hi - lo || hi * 0.05 || 1;
       const plotW = W - padX - padR;
       const slot = plotW / n;
@@ -417,7 +418,7 @@
       const y = (v) => padT + (1 - (v - (lo - span * 0.08)) / (span * 1.16)) * (priceBot - padT);
       const volTop = priceBot + 22;
       const yv = (k) => base - (k / vmax) * (base - volTop);
-      return { W, H, padT, padX, padR, plotW, slot, vals: cs.map((c) => c.c), lo, hi, span, x, y, ix, base, priceBot, volTop, yv, vmax, tag };
+      return { W, H, padT, padX, padR, plotW, slot, vals: cs.map((c) => c.c), lo, hi, span, x, y, ix, base, priceBot, volTop, yv, nmax, tag };
     }
 
     function candleSvg(cs, opts) {
@@ -496,7 +497,7 @@
       if (vol) {
         vols = `<line x1="${padX}" x2="${W - padR}" y1="${priceBot + 4}" y2="${priceBot + 4}" stroke="${ink.axis}" stroke-width="1"/>`
           + `<text x="${padX + 2}" y="${priceBot + 17}" font-size="10.5" fill="${ink.text}">거래 수</text>`
-          + `<text x="${W - 4}" y="${(g.volTop + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(num(g.vmax))}건</text>`;
+          + `<text x="${W - 4}" y="${(g.volTop + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(num(g.nmax))}건</text>`;
         cs.forEach((c, i) => {
           if (!c.n) return;
           const top = g.yv(c.n);
