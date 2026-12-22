@@ -159,6 +159,7 @@
       comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5z"/></svg>',
       more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>',
       close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+      search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>',
     };
 
     // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
@@ -171,6 +172,7 @@
       return `<header class="topbar${trail ? ' has-crumbs' : ''}">
         ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="뒤로">${ICON.back}</a>` : ''}
         <h1>${esc(title)}</h1>${extra || ''}${trail}
+        <button type="button" class="icon-btn top-search" data-action="search" aria-label="종목 검색">${ICON.search}</button>
       </header>`;
     }
 
@@ -181,7 +183,7 @@
       const src = IS_SAMPLE
         ? '<p class="tab-src">화면 확인용 예시 데이터</p>'
         : `<p class="tab-src">출처 <a href="https://www.genrank.com" target="_blank" rel="noopener">GenRank.com</a><br>${esc(measured(LAST))}</p>`;
-      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${COMMUNITY ? tab(link.community(), 'community', '커뮤니티') : ''}${SERVER ? tab(link.rank(), 'rank', '순위') : ''}
+      return `<nav class="tabbar" aria-label="메뉴"><a class="tab-brand" href="${esc(link.home())}">${ICON.logo}<span>AI 브랜드 증시</span></a><button type="button" class="tab-search" data-action="search" aria-keyshortcuts="/">${ICON.search}<span>종목 검색</span><kbd aria-hidden="true">/</kbd></button>${tab(link.home(), 'market', '시장')}${tab(link.me(), 'wallet', '내 자산')}${COMMUNITY ? tab(link.community(), 'community', '커뮤니티') : ''}${SERVER ? tab(link.rank(), 'rank', '순위') : ''}
         <div class="tab-foot"><div data-slot="side-asset"></div>${src}</div></nav>`;
     }
 
@@ -239,6 +241,7 @@
 
     // opts.dev: 변화 대신 '이번 주 기준가보다' (지금 움직이는 종목)
     // opts.base: 실시간 값 대신 기준가와 GenRank 결과의 변화 (결과 순서로 늘어놓은 목록)
+    // opts.mark: 검색어와 맞은 자리 [시작, 끝) (이름에서 굵게)
     function stockRow(ctx, s, opts = {}) {
       const w = ctx.w;
       const live = !!ctx.px && !opts.base;
@@ -257,10 +260,128 @@
         : `<span class="row-chg"${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span>`;
       return `<li><a class="row${opts.spark ? ' with-spark' : ''}${opts.showRank ? ' with-rank' : ''}" href="${esc(stockHref(ctx, s))}">
         ${lead}
-        <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(sub)}</span></span>
+        <span class="row-main"><span class="row-name">${markName(s.name, opts.mark)}</span><span class="row-sub">${esc(sub)}</span></span>
         ${spark}
         <span class="row-end"><span class="row-price num"${live ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</span>${chg}</span>
       </a></li>`;
+    }
+
+    /* ---------- 종목 검색 ----------
+     * 이름 일부만 적어도 찾고, 띄어쓰기·대소문자·기호(+ · 괄호 등)는 빼고 비교합니다.
+     * 한글은 첫 자음만 적어도(ㅁㅅㅌㅊ) 찾고, 치는 중인 마지막 글자도 맞춰 봅니다: '맘스ㅌ', '맘스터'(→ 맘스터치),
+     * 겹모음이 되기 전의 '고'(→ 과), 받침이 다음 글자로 넘어가기 전의 '성'(→ 서울), '달'(→ 닭), '닭'(→ 달걀).
+     */
+    const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+    // 받침 번호(1~27) → 같은 자음이 다음 글자 첫소리일 때의 번호. 겹받침은 -1 (JONG_SPLIT로 나눔)
+    const JONG_CHO = [-1, 0, 1, -1, 2, -1, -1, 3, 5, -1, -1, -1, -1, -1, -1, -1, 6, 7, -1, 9, 10, 11, 12, 14, 15, 16, 17, 18];
+    // 겹받침 → [앞 받침 번호, 뒤 자음의 첫소리 번호]
+    const JONG_SPLIT = { 3: [1, 9], 5: [4, 12], 6: [4, 18], 9: [8, 0], 10: [8, 6], 11: [8, 7], 12: [8, 9], 13: [8, 16], 14: [8, 17], 15: [8, 18], 18: [17, 9] };
+    // 겹모음 → 앞 모음 ('고' 다음에 ㅏ를 치면 '과')
+    const JUNG_FIRST = { 9: 8, 10: 8, 11: 8, 14: 13, 15: 13, 16: 13, 19: 18 };
+    const SKIP = /[\s·.,\-_'’&()+/]/;
+    const hangul = (ch) => {
+      const c = ch ? ch.charCodeAt(0) - 0xac00 : -1;
+      return c >= 0 && c < 11172 ? { cho: Math.floor(c / 588), jung: Math.floor((c % 588) / 28), jong: c % 28 } : null;
+    };
+    const foldQuery = (q) => [...String(q || '').normalize('NFC')].filter((ch) => !SKIP.test(ch)).map((ch) => ch.toLowerCase()).join('');
+    // 비교할 글자들과, 그 글자가 원래 이름의 몇 번째인지
+    function foldName(name) {
+      const chars = [], at = [];
+      for (let i = 0; i < name.length; i++) {
+        if (SKIP.test(name[i])) continue;
+        chars.push(name[i].toLowerCase());
+        at.push(i);
+      }
+      return { chars, at };
+    }
+    // 한 글자 비교. last: 검색어의 마지막 글자(아직 치는 중일 수 있음), next: 이름에서 그다음 글자
+    function charHit(q, n, last, next) {
+      if (q === n) return true;
+      const hn = hangul(n);
+      const ci = CHO.indexOf(q);
+      if (ci >= 0) return !!hn && hn.cho === ci; // 첫 자음만
+      const hq = last && hn ? hangul(q) : null;
+      if (!hq || hq.cho !== hn.cho) return false;
+      if (hq.jung !== hn.jung) return !hq.jong && JUNG_FIRST[hn.jung] === hq.jung; // '고' → 과, 괴
+      if (!hq.jong) return true; // '터' → 터, 턴, 텀
+      if (JONG_SPLIT[hn.jong] && JONG_SPLIT[hn.jong][0] === hq.jong) return true; // '달' → 닭
+      const hx = hangul(next);
+      if (!hx) return false;
+      if (!hn.jong && JONG_CHO[hq.jong] === hx.cho) return true; // '성' → 서울
+      const sp = JONG_SPLIT[hq.jong];
+      return !!sp && hn.jong === sp[0] && hx.cho === sp[1]; // '닭' → 달걀
+    }
+    // 검색어가 처음 맞는 자리 [시작, 끝) (원래 이름 기준), 없으면 null
+    function findIn(f, q) {
+      const L = q.length;
+      for (let i = 0; i + L <= f.chars.length; i++) {
+        let ok = true;
+        for (let k = 0; k < L && ok; k++) ok = charHit(q[k], f.chars[i + k], k === L - 1, f.chars[i + k + 1]);
+        if (ok) return [f.at[i], f.at[i + L - 1] + 1];
+      }
+      return null;
+    }
+    let searchIndex = null;
+    // 결과: 업종 3개까지, 종목은 이름이 똑같은 것 → 이름 앞부분부터 맞는 것 → 지금 살 수 있는 것 → GenRank 순위 → 짧은 이름 순
+    function searchAll(query, limit = 30) {
+      const q = foldQuery(query);
+      if (!q) return null;
+      if (!searchIndex) {
+        searchIndex = {
+          stocks: M.data.stocks.map((s) => ({ s, f: foldName(s.name) })),
+          cats: M.data.categories.map((c) => ({ c, f: foldName(c.name) })),
+        };
+      }
+      // tier: 0 이름이 똑같음(비교하는 글자 기준), 1 앞부분부터 맞음, 2 가운데에서 맞음
+      const hits = (list) => list.reduce((out, x) => {
+        const m = findIn(x.f, q);
+        if (m) out.push(Object.assign({ m, tier: m[0] > x.f.at[0] ? 2 : x.f.chars.length === q.length ? 0 : 1 }, x));
+        return out;
+      }, []);
+      const rankOf = (s) => (s.ranks[LAST] != null ? s.ranks[LAST] : 1e9);
+      const stocks = hits(searchIndex.stocks).sort((a, b) => a.tier - b.tier
+        || M.isListed(b.s, LAST) - M.isListed(a.s, LAST)
+        || rankOf(a.s) - rankOf(b.s)
+        || a.s.name.length - b.s.name.length
+        || a.s.name.localeCompare(b.s.name, 'ko'));
+      const cats = hits(searchIndex.cats).sort((a, b) => a.tier - b.tier || a.c.name.length - b.c.name.length).slice(0, 3);
+      return { cats, stocks: stocks.slice(0, limit), total: stocks.length };
+    }
+    function markName(name, m) {
+      return m ? `${esc(name.slice(0, m[0]))}<mark>${esc(name.slice(m[0], m[1]))}</mark>${esc(name.slice(m[1]))}` : esc(name);
+    }
+    // 빈 검색 칸 안내의 예시: 실제 데이터의 상장 종목에서 한글로만 된 3~5글자 이름
+    function searchExample() {
+      for (const c of M.data.categories) {
+        const s = M.ranking(c.key, LAST).find((x) => /^[가-힣]{3,5}$/.test(x.name));
+        if (s) return { name: s.name, cho: [...s.name].map((ch) => CHO[hangul(ch).cho]).join(''), ga: hangul(s.name.slice(-1)).jong ? '이' : '가' };
+      }
+      return null;
+    }
+    // 검색 창의 결과 칸. say: 화면 읽기 프로그램에 알려 줄 한 줄
+    function searchResults(ctx, query) {
+      const r = searchAll(query);
+      if (!r) {
+        const ex = searchExample();
+        return { html: `<p class="search-hint">브랜드나 업종 이름을 몇 글자만 적어도 찾아요.${ex ? `<br>첫 자음만 적어도 돼요. ${esc(ex.cho)}만 적으면 ${esc(ex.name)}${ex.ga} 나와요.` : ''}</p>`, say: '' };
+      }
+      if (!r.cats.length && !r.stocks.length) {
+        return { html: `<p class="search-empty">‘${esc(String(query).trim())}’에 맞는 브랜드나 업종이 없어요. 글자를 줄이거나 첫 자음만 적어 보세요.</p>`, say: '맞는 브랜드나 업종이 없어요' };
+      }
+      const cats = r.cats.length ? `<h3 class="search-group">업종</h3><ul class="list">${r.cats.map(({ c, m }) => {
+        const n = M.ranking(c.key, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop).length;
+        const sub = M.isOpen(c.key, LAST) ? `상장 종목 ${n}개` : '이번 주에는 열리지 않은 테마 시장';
+        return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">${pic(c.key)}<span class="row-main"><span class="row-name">${markName(c.name, m)}</span><span class="row-sub">${esc(sub)}</span></span></a></li>`;
+      }).join('')}</ul>` : '';
+      const more = r.total - r.stocks.length;
+      const stocks = r.stocks.length ? `<h3 class="search-group">종목 <span class="num">${r.total}</span></h3><ul class="list">${r.stocks.map(({ s, m }) => stockRow(ctx, s, { showCat: true, mark: m })).join('')}</ul>
+        ${more > 0 ? `<p class="search-more">${more}개 더 있어요. 이름을 더 적으면 좁혀져요.</p>` : ''}` : '';
+      const found = [r.total ? `종목 ${r.total}개` : '', r.cats.length ? `업종 ${r.cats.length}개` : ''].filter(Boolean).join(', ');
+      return { html: cats + stocks, say: `${found}를 찾았어요` };
+    }
+    // 휴대폰 첫 화면 위의 검색 칸 (PC는 왼쪽 메뉴에 있어 숨김)
+    function homeSearch() {
+      return `<div class="home-search-wrap"><button type="button" class="home-search" data-action="search">${ICON.search}<span>브랜드나 업종 이름으로 찾기</span></button></div>`;
     }
 
     // 작은 추세선: 최근 8주 회색 선. 끝점 색은 옆에 적힌 '지난주보다'와 같은 뜻 (오름 빨강, 내림 파랑, 그대로 회색)
@@ -811,6 +932,7 @@
         <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요. 다음 주에 AI가 어떤 브랜드를 더 말할지 먼저 읽는 사람이 이겨요.</p>
         <a class="btn intro-cta" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a>
       </section>
+      ${homeSearch()}
       ${cols(`<section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
@@ -957,6 +1079,7 @@
       const hasPos = Object.keys(ctx.pf.pos).length > 0;
       const mp = marketParts(ctx, tab);
       return `${sampleNotice()}
+      ${homeSearch()}
       ${cols(`<section class="sec">
         <div class="week-head"><h1 class="week-name">이번 주 장${info('week')}</h1><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
@@ -1282,7 +1405,7 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
       // 조각
-      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, stockRanges, candleTable,
+      topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
       viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,

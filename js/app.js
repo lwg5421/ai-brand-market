@@ -570,6 +570,54 @@
     if (onOpen) onOpen(sheet);
   }
 
+  /* ---------- 종목 검색 (휴대폰: 화면 전체, PC: 위쪽 창, / 키) ---------- */
+  // 적는 대로 결과가 바뀌고, ↓↑로 결과 사이를 옮기고, Enter는 맨 위 결과를 엽니다. 결과 줄의 값은 실시간으로 바뀝니다(data-px).
+  function openSearch(opener) {
+    const ctx = pageCtx();
+    let sayTimer = null;
+    openSheet(`<h2 id="sheet-title" class="visually-hidden">종목 검색</h2>
+      <form class="search-top" role="search" data-form="search">
+        <label class="search-field">${ICON.search}<input id="search-q" type="search" placeholder="브랜드나 업종 이름" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="브랜드나 업종 이름" aria-controls="search-results" aria-describedby="search-say"></label>
+        <button type="button" class="link-btn search-close" data-action="close-sheet">닫기</button>
+      </form>
+      <p class="visually-hidden" id="search-say" aria-live="polite"></p>
+      <div class="search-results" id="search-results">${V.searchResults(ctx, '').html}</div>`, (sheet) => {
+      sheet.classList.add('search-sheet');
+      const input = sheet.querySelector('#search-q');
+      const box = sheet.querySelector('#search-results');
+      const sayEl = sheet.querySelector('#search-say');
+      const rows = () => [...box.querySelectorAll('a.row')];
+      input.addEventListener('input', () => {
+        const r = V.searchResults(ctx, input.value);
+        box.innerHTML = r.html;
+        box.scrollTop = 0;
+        // 화면 읽기 프로그램에는 치는 동안 매번이 아니라 잠깐 멈췄을 때 한 번 알려 줌
+        clearTimeout(sayTimer);
+        sayTimer = setTimeout(() => { sayEl.textContent = r.say; }, 500);
+      });
+      sheet.querySelector('form').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const first = rows()[0];
+        if (first) first.click();
+      });
+      sheet.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+        const list = rows();
+        if (!list.length) return;
+        const i = list.indexOf(document.activeElement);
+        if (document.activeElement === input) {
+          if (ev.key === 'ArrowDown') { ev.preventDefault(); list[0].focus(); }
+          return;
+        }
+        if (i < 0) return;
+        ev.preventDefault();
+        if (ev.key === 'ArrowDown') (list[i + 1] || list[i]).focus();
+        else (i === 0 ? input : list[i - 1]).focus();
+      });
+      input.focus();
+    }, opener, () => clearTimeout(sayTimer));
+  }
+
   // 사고파는 단위: 'qty' 수량(1주씩, 기본) | 'won' 금액. 바꾸면 이 화면에 있는 동안은 그대로예요.
   let tradeUnit = 'qty';
   const STEP_ICON = {
@@ -1423,6 +1471,16 @@
   pcMin.addEventListener('change', renderPanel);
   panelState();
 
+  // / 키: 어디서든 종목 검색 (글을 쓰는 칸 안이거나 다른 창이 열려 있으면 그대로 / 글자)
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.defaultPrevented) return;
+    const t = ev.target;
+    if (t instanceof Element && (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+    if (sheetRoot.querySelector('.sheet')) return;
+    ev.preventDefault();
+    openSearch(document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  });
+
   // 겹쳐 연 칸: Esc, 내용 쪽 누르기, 칸 안의 링크로 다른 화면 가기로 닫힘 (누른 것은 그대로 동작)
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || !panelOpen || !overlayMode() || sheetRoot.querySelector('.sheet')) return;
@@ -1749,6 +1807,7 @@
       if (!S) return;
       openTrade(liveCtx(), el.dataset.id, el.dataset.side, el);
     } else if (a === 'close-sheet') closeSheet();
+    else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
     else if (a === 'tour') openStart(el, null, !!S);
     else if (a === 'move-out') { if (S) openMoveOut(el); }

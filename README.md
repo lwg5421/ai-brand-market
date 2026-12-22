@@ -36,6 +36,7 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 | `tests/state_check.py` | 기록이 어긋나기 쉬운 순간을 봅니다. 탭 두 개에서 사고팔 때, 뒤로 가기로 예전 페이지가 돌아왔을 때, 켜 둔 채 토요일 밤 자정을 넘길 때. 서버판 주소를 주면 서버판에서도 보고, 결과 대기 중 새 결과가 오면 화면이 저절로 새로 열리는지도 봅니다. |
 | `tests/panel_check.py` | PC 오른쪽 '내 자산' 칸을 봅니다. 화면 폭 14가지에서 칸이 언제 열리고 내용을 미는지, 첫 화면이 흔들리지 않는지, 키보드·Esc로 열고 닫기, 칸의 숫자가 '내 자산' 화면과 같은지(실시간으로 움직여도), 어느 화면에서 종목 줄을 눌러도 맞는 종목으로 가는지. |
 | `tests/trade_check.py` | 평단가와 차트 봉 단위를 봅니다. 사기 창에 미리 보인 평단가·'팔면 수익'이 실제와 같은지(금액으로·수량으로 살 때, 반·전부 팔 때), 목록의 'N주 · 평단 X원', 봉 단위(1분·5분·30분·1시간·주간)가 고른 대로 그려지고 기억되는지, 평단가 점선, 휴대폰에서 버튼이 한 줄에 들어가는지. |
+| `tests/search_check.py`, `tests/search_unit.mjs` | 종목 검색을 봅니다. PC 왼쪽 메뉴 검색 칸과 `/` 키, 휴대폰 첫 화면 검색 칸과 제목 줄 돋보기, ↓↑·Enter·Esc, 글을 쓰는 칸 안에서는 `/` 글자 그대로. `search_unit.mjs`는 브라우저 없이 모든 브랜드·업종 이름을 한글 자판으로 한 글자씩 쳐 나가며(중간 글자 '맘스ㅌ', '성'까지) 결과에서 빠지지 않는지 봅니다. |
 | `js/vendor/qrcode.js` | 기록 옮기기 QR 코드를 그리는 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4 (MIT, Kazuhiko Arase). 옮기기 창을 열 때만 불러옵니다. 라이선스: `js/vendor/LICENSE-qrcode-generator.txt` |
 | `server/worker.mjs` | 서버(Cloudflare Workers)입니다. `/api/…` 요청을 받고, 나머지 주소는 `_site/`의 정적 페이지를 그대로 돌려줍니다. |
 | `server/core.mjs` | 서버의 게임 규칙입니다. 사고팔기, 기기에서 올린 기록 검사, 주간 순위. 화면과 같은 `js/engine.js`로 계산합니다. |
@@ -108,6 +109,8 @@ python tests/e2e_check.py
 python tests/state_check.py   # 탭 두 개, 뒤로 가기, 켜 둔 채 자정 넘기기
 python tests/panel_check.py   # PC 오른쪽 '내 자산' 칸 (--nolive: 실시간 없이)
 python tests/trade_check.py   # 평단가, 팔면 수익, 차트 봉 단위
+python tests/search_check.py  # 종목 검색 (/ 키, 휴대폰 화면 전체 창)
+npm run test:search           # 검색 규칙: 모든 이름을 한 글자씩 쳐 보기
 ```
 
 빨리 보기만 하려면 `index.html`을 더블클릭해도 됩니다.
@@ -123,6 +126,7 @@ python tests/server_e2e.py  # PC·휴대폰 두 브라우저로 연결, 사고�
 python tests/state_check.py http://127.0.0.1:8787/  # 서버판에서 탭 두 개·자정 넘기기
 python tests/panel_check.py http://127.0.0.1:8787/  # 서버판에서 오른쪽 '내 자산' 칸
 python tests/trade_check.py http://127.0.0.1:8787/  # 서버판에서 평단가·팔면 수익
+python tests/search_check.py http://127.0.0.1:8787/  # 서버판에서 종목 검색
 ```
 
 시험에서 요일을 고정하려면 `npx wrangler dev --var NOW_OVERRIDE:2026-12-22T12:00:00+09:00`처럼 켭니다. 이 값은 로컬 시험에만 씁니다.

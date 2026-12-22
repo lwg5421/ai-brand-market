@@ -1343,3 +1343,105 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 
 /* 봉 단위 버튼 5개가 좁은 휴대폰에서도 한 줄에 (12/22) */
 @media (max-width: 380px) { .chart-periods button { padding: 0 9px; } }
+
+/* ======================================================================
+ * 종목 검색 (12/22): 휴대폰은 첫 화면 위 검색 칸과 제목 줄 돋보기 → 화면 전체 창,
+ * PC는 왼쪽 메뉴의 검색 칸(/ 키) → 위쪽에 붙은 창 (결과가 바뀌어도 창이 위아래로 움직이지 않게)
+ * ==================================================================== */
+.home-search-wrap { margin-bottom: 10px; padding: 12px 20px; background: var(--surface); }
+.home-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.home-search:active { background: var(--press); }
+.home-search svg, .tab-search svg { flex: none; width: 20px; height: 20px; }
+.top-search { flex: none; color: var(--ink-2); }
+.tabbar .tab-search { display: none; }
+
+.sheet.search-sheet {
+  inset: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) 0 0;
+  border-radius: 0;
+  transform: none;
+  animation: fade 140ms ease-out;
+}
+.search-sheet > .sheet-grip { display: none; }
+.search-top { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 8px 10px 16px; border-bottom: 1px solid var(--line); }
+.search-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-3);
+}
+.search-field:focus-within { outline: 2px solid var(--ink); outline-offset: 0; }
+.search-field svg { flex: none; width: 20px; height: 20px; }
+/* 아이폰은 16px보다 작은 글씨 칸을 누르면 화면을 확대해서 17px */
+.search-field input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
+.search-field input::placeholder { color: var(--ink-3); opacity: 1; }
+.search-close { flex: none; min-height: 44px; padding: 0 10px; font-size: var(--fs-md); }
+.search-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); }
+.search-group { margin: 18px 0 2px; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-3); }
+.search-group .num { margin-left: 2px; }
+.search-results .row-name { font-weight: 500; color: var(--ink-2); }
+.search-results mark { background: none; color: var(--ink); font-weight: 800; }
+.search-results a.row:focus-visible { outline-offset: -3px; }
+.search-hint, .search-empty { margin: 22px 0; color: var(--ink-3); line-height: 1.7; }
+.search-more { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--ink-3); }
+
+@media (min-width: 1024px) {
+  .top-search, .home-search-wrap { display: none; }
+  .tabbar .tab-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin: 0 0 14px;
+    padding: 0 8px 0 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    color: var(--ink-3);
+    font: inherit;
+    font-size: var(--fs-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .tabbar .tab-search:hover { border-color: #d3d6dd; color: var(--ink-2); }
+  .tab-search span { flex: 1; }
+  .tab-search kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+  .sheet.search-sheet {
+    inset: 10vh auto auto calc(50% + (var(--side) - var(--right)) / 2);
+    width: 560px;
+    max-height: 76vh;
+    padding: 0;
+    border-radius: var(--r-lg);
+    transform: translateX(-50%);
+    animation: fade 120ms ease-out;
+  }
+  .search-top { padding: 14px 12px 14px 18px; }
+  .search-results { padding: 4px 24px 20px; }
+}
