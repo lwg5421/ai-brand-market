@@ -75,7 +75,8 @@ export function trade(game, pf, req, now) {
   const side = req.side;
   if (side !== 'buy' && side !== 'sell') return { ok: false, reason: '사기인지 팔기인지 알 수 없어요.', status: 400 };
   const all = side === 'sell' && req.all === true;
-  let amount = Number(req.amount);
+  // 금액은 숫자로만 받습니다 ("0x10", "1e3" 같은 글자를 숫자로 바꿔 받지 않게. 수량과 같은 기준)
+  let amount = typeof req.amount === 'number' ? req.amount : NaN;
   if (!all && req.qty != null) {
     const q = req.qty;
     if (!(typeof q === 'number' && Number.isInteger(q) && q > 0 && q <= 1e9)) return { ok: false, reason: '수량을 확인해 주세요.', status: 400 };

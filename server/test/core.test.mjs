@@ -32,6 +32,7 @@ test('사기: 서버가 시세·수수료를 계산하고, 휴장일과 한도�
   assert.match(over.reason, /30%/);
   assert.equal(C.trade(g, pf, { id: 'nope', side: 'buy', amount: 1000 }, TUE).ok, false);
   assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', amount: -5 }, TUE).ok, false);
+  for (const a of ['0x10', '1000', '1e3', ' 1000 ', [1000], true]) assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', amount: a }, TUE).ok, false, `금액 ${JSON.stringify(a)}`);
   assert.equal(C.trade(g, pf, { id: s.id, side: 'steal', amount: 5 }, TUE).ok, false);
   const sold = C.trade(g, ok.state, { id: s.id, side: 'sell', all: true }, TUE);
   assert.equal(sold.ok, true);
