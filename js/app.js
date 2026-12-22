@@ -724,6 +724,12 @@
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         if (busy) return;
+        // 창을 열어 둔 사이 휴장이 됐으면(토요일 밤 자정을 넘김 등) 사고팔지 않습니다
+        if (ctx.mode === 'live' && V.tradeStopped()) {
+          $('#trade-err').textContent = V.isClosed() ? V.CLOSED_REASON : V.STALE_REASON;
+          $('#trade-go').disabled = true;
+          return;
+        }
         const byQty = unit === 'qty';
         const n = byQty && !sellAll ? read() : null;
         const a = byQty ? (sellAll ? null : n * pe) : read();
@@ -1672,6 +1678,20 @@
   }
   window.addEventListener('storage', (ev) => { if (ev.key === STORE_KEY || ev.key === null) reloadIfChanged(); });
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) reloadIfChanged(); });
+
+  // 페이지를 켜 둔 채 휴장(일요일)이 시작되거나 끝나면 사기·팔기 버튼을 다시 그립니다.
+  // 열려 있던 사기·팔기 창은 닫고, 휴장이 시작됐으면 이유를 알려 줍니다.
+  let wasStopped = V.tradeStopped();
+  setInterval(() => {
+    const stopped = V.tradeStopped();
+    if (stopped === wasStopped) return;
+    wasStopped = stopped;
+    if (sheetRoot.querySelector('form[data-form="trade"]')) {
+      closeSheet();
+      if (stopped) toast(V.isClosed() ? V.CLOSED_REASON : V.STALE_REASON);
+    }
+    render();
+  }, 20000);
 
   window.addEventListener('hashchange', () => {
     if (location.hash.startsWith('#move=')) { closeSheet(); handleMove(); return; }
