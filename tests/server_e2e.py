@@ -7,6 +7,7 @@
   python tests/server_e2e.py [http://127.0.0.1:8787/]
 """
 import json
+import os
 import pathlib
 import re
 import sys
@@ -32,6 +33,9 @@ def check(cond, msg):
 
 
 def launch(p):
+    engine = os.environ.get("E2E_ENGINE")  # 예: E2E_ENGINE=webkit (사파리와 같은 엔진)
+    if engine:
+        return getattr(p, engine).launch()
     for ch in ("msedge", "chrome", None):
         try:
             return p.chromium.launch(channel=ch) if ch else p.chromium.launch()
