@@ -288,6 +288,8 @@
     document.querySelectorAll('[data-live-total]').forEach((el) => setMoney(el, total));
     const r = total / CFG.startCash - 1;
     document.querySelectorAll('[data-live-ret]').forEach((el) => { el.className = `${sign(r)} num`; el.textContent = pct(r, 2); });
+    document.querySelectorAll('[data-live-stocks]').forEach((el) => setMoney(el, total - S.live.cash));
+    document.querySelectorAll('[data-live-gain]').forEach((el) => { el.className = `${sign(r)} num`; el.textContent = gainText(total); });
   }
 
   // 지금 움직이는 종목 목록과 실시간 차트는 조금 모아서 다시 그립니다
@@ -1253,6 +1255,7 @@
     if (comm) comm.after(app, null); // 종목 화면의 '이 종목 이야기'
     const slot = app.querySelector('[data-slot="side-asset"]');
     if (slot) slot.innerHTML = V.sideAsset(S ? liveCtx() : null);
+    renderPanel();
     const svg = app.querySelector('[data-chart="index"]');
     if (svg) {
       const series = V.indexSeries(LAST);
@@ -1267,6 +1270,121 @@
       });
     }
   }
+
+  /* ---------- PC 오른쪽 '내 자산' 칸: 토스처럼 오른쪽 막대의 버튼으로 열고 닫습니다 (1024px 이상) ---------- */
+  // 1440px 이상은 열면 내용을 옆으로 밀고(연 상태를 기억), 그보다 좁으면 내용 위에 겹쳐 엽니다(처음엔 닫힘).
+  // 첫 화면이 흔들리지 않게 페이지 머리의 짧은 스크립트(tools/build_site.mjs)가 같은 규칙으로 자리를 먼저 잡아 둡니다.
+  const PANEL_KEY = 'abm.panel';
+  const docEl = document.documentElement;
+  const pcMin = window.matchMedia('(min-width: 1024px)');
+  const pcWide = window.matchMedia('(min-width: 1440px)');
+  const panelPref = () => { try { return localStorage.getItem(PANEL_KEY); } catch (e) { return null; } };
+  let panelOpen = pcWide.matches && panelPref() !== 'closed';
+  const rail = document.createElement('div');
+  rail.className = 'rp-rail';
+  rail.innerHTML = `<button type="button" class="rp-toggle" data-action="rpanel" aria-controls="rpanel" aria-expanded="false">${ICON.wallet}<span>내 자산</span><span class="rp-mini" data-slot="rail-ret"></span></button>`;
+  const panelEl = document.createElement('aside');
+  panelEl.id = 'rpanel';
+  panelEl.className = 'rpanel';
+  panelEl.setAttribute('aria-label', '내 자산');
+  panelEl.hidden = true;
+  document.body.append(rail, panelEl);
+  const railBtn = rail.querySelector('.rp-toggle');
+  const overlayMode = () => pcMin.matches && !pcWide.matches; // 겹쳐 여는 폭
+
+  // 처음보다 +12,345원 (+0.12%)
+  function gainText(total) {
+    const g = Math.round(total - CFG.startCash);
+    return `${g > 0 ? '+' : g < 0 ? '-' : ''}${won(Math.abs(g))} (${pct(total / CFG.startCash - 1, 2)})`;
+  }
+
+  function panelHtml(ctx) {
+    const head = `<div class="rp-head"><h2 class="rp-title">내 자산</h2><button type="button" class="icon-btn rp-close" data-action="rpanel-close" aria-label="내 자산 칸 닫기">${ICON.close}</button></div>`;
+    if (!ctx) {
+      return `${head}<div class="rp-guest"><p>시작하면 여기서 내 자산과 가진 종목을 바로 볼 수 있어요.</p>
+        <a class="btn block" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a></div>`;
+    }
+    const pf = ctx.pf;
+    const live = !!ctx.value;
+    const total = live ? ctx.value() : V.pfValue(pf, ctx.w);
+    const r = total / CFG.startCash - 1;
+    const rows = holdingRows(ctx);
+    return `${head}
+      <p class="rp-label">${esc(ctx.nick)}님의 자산</p>
+      <p class="rp-total num"${live ? ' data-live-total' : ''}>${won(total)}</p>
+      <p class="rp-gain"><span class="rp-k">처음보다</span><span class="${sign(r)} num"${live ? ' data-live-gain' : ''}>${esc(gainText(total))}</span></p>
+      <dl class="rp-split">
+        <div><dt>주식</dt><dd class="num"${live ? ' data-live-stocks' : ''}>${won(total - pf.cash)}</dd></div>
+        <div><dt>현금</dt><dd class="num">${won(pf.cash)}</dd></div>
+      </dl>
+      <h3 class="rp-sub">가진 종목<span class="num">${rows.length}</span></h3>
+      ${rows.length ? `<ul class="list">${rows.map(({ s, pos, val, r: hr }) => `<li><a class="row" href="${esc(V.stockHref(ctx, s))}">
+        ${V.pic(s.cat)}
+        <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(qtyFmt(pos.qty))}주</span></span>
+        <span class="row-end"><span class="row-price num"${live ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</span><span class="row-chg"${live ? ` data-hr="${esc(s.id)}"` : ''}>${V.changeText(hr, 2)}</span></span>
+      </a></li>`).join('')}</ul>` : '<p class="empty">아직 가진 종목이 없어요. 종목 화면에서 사기를 눌러 보세요.</p>'}
+      <a class="btn block soft rp-more" href="${esc(link.me())}">내 자산 화면 열기</a>
+      <p class="rp-note">${live ? `${V.livePill(liveView())}<span>참가자 거래로 움직이는 값으로 계산해요.</span>` : `${esc(weekDate(M.weeks[ctx.w]))} 주 시세로 계산해요.`}</p>`;
+  }
+
+  // 열림 상태를 문서 맨 위(html)의 표시와 버튼에 반영
+  function panelState() {
+    const on = panelOpen && pcMin.matches;
+    docEl.classList.add('has-rail');
+    docEl.classList.toggle('rp-open', on);
+    docEl.classList.toggle('rp-push', on && pcWide.matches);
+    railBtn.setAttribute('aria-expanded', String(on));
+    panelEl.hidden = !on;
+    return on;
+  }
+
+  function renderPanel() {
+    const on = panelState();
+    const ctx = S ? liveCtx() : null;
+    const r = ctx ? (ctx.value ? ctx.value() : V.pfValue(ctx.pf, ctx.w)) / CFG.startCash - 1 : null;
+    rail.querySelector('[data-slot="rail-ret"]').innerHTML = r == null ? ''
+      : `<span class="${sign(r)} num"${ctx.value ? ' data-live-ret' : ''}>${esc(pct(r, 2))}</span>`;
+    // 다시 그려도 키보드로 머물던 곳을 잃지 않게
+    const f = panelEl.contains(document.activeElement) ? document.activeElement : null;
+    const key = f && (f.getAttribute('href') || f.dataset.action);
+    panelEl.innerHTML = on ? panelHtml(ctx) : '';
+    if (!f) return;
+    const back = on && ([...panelEl.querySelectorAll('a[href], button')].find((el) => (el.getAttribute('href') || el.dataset.action) === key) || panelEl.querySelector('.rp-close'));
+    (back || railBtn).focus({ preventScroll: true });
+  }
+
+  // 칸을 열고 닫아 내용 폭이 바뀌면 차트를 그 폭에 맞춰 다시 그립니다 (창 크기를 바꿀 때와 같은 규칙)
+  function refitChart() {
+    const svg = app.querySelector('svg.chart');
+    if (!svg || sheetRoot.querySelector('.sheet')) return;
+    const drawn = svg.viewBox.baseVal.width, now = svg.getBoundingClientRect().width;
+    if (now && Math.abs(now - drawn) / drawn > 0.15) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  }
+
+  function togglePanel(open) {
+    panelOpen = typeof open === 'boolean' ? open : !panelOpen;
+    if (pcWide.matches) try { localStorage.setItem(PANEL_KEY, panelOpen ? 'open' : 'closed'); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
+    renderPanel();
+    refitChart();
+  }
+  pcWide.addEventListener('change', () => { panelOpen = pcWide.matches && panelPref() !== 'closed'; renderPanel(); });
+  pcMin.addEventListener('change', renderPanel);
+  panelState();
+
+  // 겹쳐 연 칸: Esc, 내용 쪽 누르기, 칸 안의 링크로 다른 화면 가기로 닫힘 (누른 것은 그대로 동작)
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || !panelOpen || !overlayMode() || sheetRoot.querySelector('.sheet')) return;
+    const inside = panelEl.contains(document.activeElement);
+    togglePanel(false);
+    if (inside) railBtn.focus();
+  });
+  document.addEventListener('pointerdown', (ev) => {
+    if (panelOpen && overlayMode() && ev.target instanceof Node && app.contains(ev.target)) togglePanel(false);
+  });
+  panelEl.addEventListener('click', (ev) => {
+    const a = ev.target.closest('a[href]');
+    if (a && !a.dataset.action && overlayMode()) togglePanel(false);
+  });
 
   /* ---------- 다른 기기로 기록 옮기기 (서버 없이, 주소의 # 뒤에 담아서) ---------- */
   // # 뒤는 서버로 보내지지 않습니다. 압축(deflate) 후 base64url. 맨 앞 글자: 1 = 압축, 0 = 압축 없음.
@@ -1568,6 +1686,11 @@
       if (b) b.focus({ preventScroll: true });
     } else if (comm && comm.action(a, el, app, route())) {
       // 커뮤니티 버튼 (글쓰기, 주제 거르기, 메뉴)
+    } else if (a === 'rpanel') {
+      togglePanel();
+    } else if (a === 'rpanel-close') {
+      togglePanel(false);
+      railBtn.focus();
     } else if (a === 'trade') {
       if (!S) return;
       openTrade(liveCtx(), el.dataset.id, el.dataset.side, el);
@@ -1720,12 +1843,7 @@
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      const svg = app.querySelector('svg.chart');
-      if (!svg || sheetRoot.querySelector('.sheet')) return;
-      const drawn = svg.viewBox.baseVal.width, now = svg.getBoundingClientRect().width;
-      if (Math.abs(now - drawn) / drawn > 0.15) { const y = window.scrollY; render(); window.scrollTo(0, y); }
-    }, 200);
+    resizeTimer = setTimeout(refitChart, 200);
   });
 
   if (PREVIEW && LS) previewCtl = LV.startPreview(LS, { M });

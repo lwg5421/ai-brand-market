@@ -10,6 +10,7 @@
   --line: #e7e9ee;
   --press: #eef0f4;
   --rise: #d9303a;    /* 흰 바탕 4.7:1 */
+  --rise-ink: #c8222d; /* 회색·옅은 빨강 바탕 위 글씨용: 회색 5.2:1, 옅은 빨강 4.9:1 (기본 빨강은 4.2~4.3:1로 모자람) */
   --rise-bg: #fdecee;
   --fall: #2c64e3;
   --fall-bg: #eaf0fd;
@@ -173,7 +174,7 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
   background: var(--bg);
   color: var(--ink-2);
 }
-.chip-vs.up { background: var(--rise-bg); color: var(--rise); }
+.chip-vs.up { background: var(--rise-bg); color: var(--rise-ink); }
 .chip-vs.down { background: var(--fall-bg); color: var(--fall); }
 
 /* ---------- 버튼 ---------- */
@@ -664,15 +665,18 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 
 /* ---------- PC (1024px 이상): 왼쪽 메뉴 + 두 칸 ---------- */
 @media (min-width: 1024px) {
-  :root { --side: 232px; --content: 1080px; }
+  /* --right: 오른쪽 '내 자산' 막대(와 밀어 연 칸)가 차지하는 폭. 자바스크립트가 켜져 있을 때만(html.has-rail) 자리를 잡습니다 */
+  :root { --side: 232px; --content: 1080px; --rail: 72px; --rpanel: 328px; --right: 0px; }
+  :root.has-rail { --right: var(--rail); }
+  :root.has-rail.rp-push { --right: calc(var(--rail) + var(--rpanel)); }
   body { background: var(--bg); }
   .app,
   .app.has-cta {
     max-width: none;
     min-height: 100vh;
-    margin: 0 0 0 var(--side);
+    margin: 0 var(--right) 0 var(--side);
     /* 내용 폭은 최대 1080px, 남는 자리는 양옆에 나눠 가운데 둠 */
-    padding: 24px max(40px, calc((100vw - var(--side) - var(--content)) / 2)) 56px;
+    padding: 24px max(40px, calc((100vw - var(--side) - var(--right) - var(--content)) / 2)) 56px;
   }
 
   /* 왼쪽 메뉴 (휴대폰의 아래 탭) */
@@ -762,7 +766,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   .sheet {
     top: 50%;
     bottom: auto;
-    left: calc(50% + var(--side) / 2);
+    left: calc(50% + (var(--side) - var(--right)) / 2);
     width: 440px;
     max-height: 86vh;
     padding: 26px 28px 28px;
@@ -771,7 +775,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
     animation: pop 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .sheet-grip { display: none; }
-  .toast { left: calc(50% + var(--side) / 2); bottom: 32px; max-width: 420px; }
+  .toast { left: calc(50% + (var(--side) - var(--right)) / 2); bottom: 32px; max-width: 420px; }
 
   .foot { padding: 28px 4px 0; max-width: 64em; }
   .col-b .ai-row { grid-template-columns: minmax(0, 1.2fr) minmax(56px, 1fr) 44px; }
@@ -826,6 +830,11 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   .chg-bar i.up { left: 50%; background: var(--rise); }
   .chg-bar i.down { right: 50%; background: var(--fall); }
   .row-end:has(.chg-bar) .row-chg { min-width: 60px; }
+}
+/* 오른쪽 '내 자산' 칸이 내용을 밀어내면 내용 폭이 칸만큼(328px) 줄어듦: 막대는 내용 폭이 1360px 화면과 같아지는 1688px부터 */
+@media (min-width: 1360px) and (max-width: 1687.98px) {
+  :root.rp-push .row-end:has(.chg-bar) { display: block; }
+  :root.rp-push .chg-bar { display: none; }
 }
 
 /* 작은 PC (1024~1279px): 메뉴를 조금 좁혀 두 칸에 자리를 줌 */
@@ -1116,7 +1125,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 }
 
 @media (min-width: 1024px) {
-  .fab { right: max(32px, calc((100vw - var(--side) - var(--content)) / 2 + 8px)); bottom: 32px; }
+  .fab { right: calc(var(--right) + max(32px, (100vw - var(--side) - var(--right) - var(--content)) / 2 + 8px)); bottom: 32px; }
   .chips-row { margin: 0; padding: 0 0 2px; }
   .live-line { font-size: var(--fs-md); }
 }
@@ -1250,3 +1259,84 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .stepper button:active { background: var(--press); }
 .stepper svg { width: 18px; height: 18px; }
 @media (hover: hover) and (pointer: fine) { .stepper button:hover { background: var(--press); } }
+
+/* ======================================================================
+ * PC 오른쪽 '내 자산' 칸 (12/22): 토스처럼 오른쪽 막대의 버튼으로 열고 닫음
+ * 1440px 이상은 칸을 열면 내용을 옆으로 밀고, 그보다 좁으면 내용 위에 겹쳐 엶. 휴대폰에는 없음.
+ * ====================================================================== */
+.rp-rail, .rpanel { display: none; }
+@media (min-width: 1024px) {
+  .rp-rail {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: var(--rail);
+    padding: 22px 0;
+    border-left: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .rp-toggle {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    width: calc(var(--rail) - 12px);
+    padding: 10px 0 9px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--ink-2);
+    font: 600 var(--fs-xs)/1.25 var(--font);
+    cursor: pointer;
+  }
+  .rp-toggle svg { width: 24px; height: 24px; }
+  .rp-toggle:hover { background: var(--press); color: var(--ink); }
+  .rp-toggle[aria-expanded="true"] { background: var(--bg); color: var(--ink); }
+  .rp-mini { font-size: 11px; font-weight: 700; }
+  .rp-mini .up, .side-asset .up { color: var(--rise-ink); } /* 회색 바탕에서도 4.5:1 넘게 */
+  .rp-mini:empty { display: none; }
+
+  .rpanel {
+    position: fixed;
+    top: 0;
+    right: var(--rail);
+    bottom: 0;
+    z-index: 11;
+    display: block;
+    width: var(--rpanel);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 22px 22px 32px;
+    border-left: 1px solid var(--line);
+    background: var(--surface);
+  }
+  :root:not(.rp-push) .rpanel { box-shadow: -18px 0 40px rgba(21, 23, 28, 0.10); }
+  /* 칸을 열면 왼쪽 메뉴 아래 요약은 겹치니 숨김 */
+  .rp-open .tabbar [data-slot="side-asset"] { display: none; }
+
+  .rp-head { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 16px 0; }
+  .rp-title { margin: 0; font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.02em; }
+  .rp-label { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
+  .rp-total { margin: 2px 0 4px; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; }
+  .rp-gain { margin: 0; font-size: var(--fs-md); font-weight: 700; }
+  .rp-gain .rp-k { margin-right: 6px; color: var(--ink-2); font-weight: 600; }
+  .rp-split { display: grid; gap: 10px; margin: 18px 0 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .rp-split div { display: flex; justify-content: space-between; gap: 12px; }
+  .rp-split dt { color: var(--ink-2); }
+  .rp-split dd { margin: 0; font-weight: 700; }
+  .rp-sub { margin: 20px 0 6px; font-size: var(--fs-md); font-weight: 700; }
+  .rp-sub .num { margin-left: 4px; color: var(--ink-3); }
+  .rpanel .row { min-height: 56px; padding-top: 8px; padding-bottom: 8px; } /* 좌우는 기본 줄 그대로(배경만 10px 넓고 글자는 칸 안쪽 선에 맞음) */
+  .rpanel .row-sub { white-space: nowrap; }
+  .rpanel .empty { margin: 6px 0 0; }
+  .rp-more { margin-top: 16px; }
+  .rp-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--ink-3); }
+  .rp-guest p { margin: 0 0 14px; color: var(--ink-2); }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  :root { --rail: 64px; --rpanel: 312px; }
+}
