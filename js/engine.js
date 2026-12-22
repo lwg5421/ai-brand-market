@@ -354,71 +354,207 @@
     return v;
   }
 
-  // 이 종목을 지금 최대 얼마까지 살 수 있는지 (현금, 종목당 최대 비중 중 작은 값)
-  function maxBuy(m, state, id, w) {
-    const total = totalValue(m, state, w);
-    const room = m.cfg.maxWeight * total - positionValue(m, state, id, w);
-    return Math.max(0, Math.floor(Math.min(state.cash / (1 + m.cfg.feeRate), room)));
+  /* ---------- 평일 실시간 값 (참가자 거래로 움직이는 값) ----------
+   * x = 기준가(그 주 시세) B에서 벗어난 비율. 지금 1주 값은 B × (1 + x)입니다.
+   * 사는 동안 값이 오르고 파는 동안 내려서, 그 길을 따라 평균 가격으로 체결합니다. 깊이(depth)가 1억 원이면
+   * 100만 원어치에 약 1% 움직입니다. 기준가에서 위아래 cap까지만 움직이고, 넘는 몫은 한도 가격으로 체결합니다.
+   * 거래가 없으면 half(ms)마다 기준가와의 차이가 절반으로 줄어듭니다. 줄어드는 것은 마지막 거래 뒤 1분(step)마다 한 번씩이라,
+   * 그 사이에는 값이 그대로입니다(사기 창에 보인 금액과 체결 금액이 원 단위까지 같게).
+   * 사서 바로 팔면 같은 길로 내려와 수수료만 빠집니다. 혼자 사고팔아 돈을 벌 수 없습니다.
+   * 화면(js/live.js, app.js)과 서버(server/core.mjs)가 이 계산을 같이 씁니다.
+   */
+  function liveRules(cfg) {
+    const L = (cfg && cfg.live) || {};
+    return { cap: L.cap != null ? L.cap : 0.1, depth: L.depth || 1e8, half: (L.halfLifeMin || 180) * 60000, step: (L.stepSec || 60) * 1000 };
+  }
+
+  // 거래가 없는 동안 기준가 쪽으로 돌아감: 마지막 거래 뒤 1분(step)이 지날 때마다 한 번씩
+  function decay(x, dt, R) {
+    if (!x || !(dt > 0)) return x || 0;
+    const step = R.step || 60000;
+    const k = Math.floor(dt / step);
+    if (!k) return x;
+    const v = x * Math.pow(0.5, (k * step) / R.half);
+    return Math.abs(v) < 1e-7 ? 0 : v;
+  }
+
+  // 살 때: 금액(수수료 빼고) → 받는 수량과 움직인 뒤 x. 위 한도를 넘는 몫은 한도 가격에 삽니다.
+  function buyMove(B, x0, amount, R) {
+    const L = R.depth;
+    const a1 = Math.min(amount, L * Math.max(0, R.cap - x0));
+    const x1 = x0 + a1 / L;
+    let qty = (L / B) * Math.log((1 + x1) / (1 + x0));
+    if (amount > a1) qty += (amount - a1) / (B * (1 + x1));
+    return { qty, x1 };
+  }
+
+  // 살 때: 수량 → 드는 돈(수수료 빼기 전)과 움직인 뒤 x. buyMove의 거꾸로입니다(1주 단위로 살 때).
+  function buyCost(B, x0, qty, R) {
+    const L = R.depth;
+    const room = Math.max(0, R.cap - x0);
+    const qFull = room > 0 ? (L / B) * Math.log((1 + R.cap) / (1 + x0)) : 0;
+    if (qty <= qFull) {
+      const x1 = (1 + x0) * Math.exp((qty * B) / L) - 1;
+      return { amount: L * (x1 - x0), x1 };
+    }
+    const xTop = x0 + room;
+    return { amount: L * room + (qty - qFull) * B * (1 + xTop), x1: xTop };
+  }
+
+  // 팔 때: 수량 → 받는 돈(수수료 빼기 전)과 움직인 뒤 x. 아래 한도를 넘는 몫은 한도 가격에 팝니다.
+  function sellMove(B, x0, qty, R) {
+    const L = R.depth;
+    const floor = -R.cap;
+    const qFull = x0 > floor ? (L / B) * Math.log((1 + x0) / (1 + floor)) : 0;
+    if (qty <= qFull) {
+      const x1 = (1 + x0) * Math.exp((-qty * B) / L) - 1;
+      return { gross: L * (x0 - x1), x1 };
+    }
+    return { gross: L * Math.max(0, x0 - floor) + (qty - qFull) * B * (1 + floor), x1: floor };
+  }
+
+  // 팔 때: 받고 싶은 돈 → 팔아야 하는 수량
+  function sellQty(B, x0, amount, R) {
+    const L = R.depth;
+    const floor = -R.cap;
+    const aFull = L * Math.max(0, x0 - floor);
+    if (amount <= aFull) return (L / B) * Math.log((1 + x0) / (1 + x0 - amount / L));
+    const qFull = x0 > floor ? (L / B) * Math.log((1 + x0) / (1 + floor)) : 0;
+    return qFull + (amount - aFull) / (B * (1 + floor));
+  }
+
+  /* ---------- 사고팔기 ----------
+   * live = { x0, R }(지금 x와 위 규칙)를 주면 실시간 값으로 체결하고, 없으면 그 주 시세 그대로 체결합니다.
+   * 사기 창의 미리 보기와 실제 체결이 같은 함수(quote)를 쓰므로, 같은 x에서는 보인 금액과 낸 돈이 같습니다.
+   */
+
+  // 이 종목을 지금 최대 얼마까지 살 수 있는지: { amount: 원(수수료 빼기 전), qty: 주, cash, room }.
+  // 현금(수수료까지 낼 수 있는 금액)과 종목당 최대 비중 중 작은 쪽. 비중은 기준가로 잽니다(순위와 같은 값).
+  function buyLimit(m, state, id, w, live) {
+    const s = m.stockById.get(id);
+    const B = s ? m.price(s, w) : null;
+    const cash = Math.max(0, Math.floor(state.cash / (1 + m.cfg.feeRate)));
+    const room = Math.max(0, m.cfg.maxWeight * totalValue(m, state, w) - positionValue(m, state, id, w));
+    if (!B) return { amount: 0, qty: 0, cash, room };
+    if (!live) {
+      const amount = Math.floor(Math.min(cash, room));
+      return { amount, qty: amount / B, cash, room };
+    }
+    const qRoom = room / B;
+    const qCash = buyMove(B, live.x0, cash, live.R).qty;
+    if (qCash <= qRoom) return { amount: cash, qty: qCash, cash, room };
+    return { amount: Math.floor(buyCost(B, live.x0, qRoom, live.R).amount), qty: qRoom, cash, room };
+  }
+
+  function maxBuy(m, state, id, w, live) {
+    return buyLimit(m, state, id, w, live).amount;
   }
 
   function clone(state) {
     return JSON.parse(JSON.stringify(state));
   }
 
-  // 결과: { ok: true, state, fill } 또는 { ok: false, reason }
-  function buy(m, state, id, amount, w, now) {
+  const fail = (reason) => ({ ok: false, reason });
+  const weightMsg = (m) => '한 종목에는 총자산의 ' + Math.round(m.cfg.maxWeight * 100) + '%까지만 담을 수 있어요.';
+
+  // 주문 계산 (체결하지 않음). spec: { amount } 금액(원, 수수료 빼기 전) | { qty } 수량 | { all: true } 전부 팔기
+  // 결과: { ok: true, side, qty, amount, fee, price, x1 } 또는 { ok: false, reason }
+  //   amount: 산 금액·판 금액(수수료 빼기 전), price: 1주 평균 체결 가격, x1: 거래 뒤 x (실시간일 때)
+  //   현금·한도·가진 수량을 넘는 주문은 ok: false와 이유에 더해, 그 주문의 금액·수량도 줍니다(사기 창이 얼마인지 보여 주게).
+  function quote(m, state, id, side, spec, w, live) {
+    spec = spec || {};
     const s = m.stockById.get(id);
-    if (!s) return { ok: false, reason: '없는 종목이에요.' };
-    if (!m.isListed(s, w)) return { ok: false, reason: '지금은 이 종목을 살 수 없어요. 이번 주 상장 종목이 아니에요.' };
-    amount = Math.floor(amount);
-    if (!(amount > 0)) return { ok: false, reason: '살 금액을 입력해 주세요.' };
-    const limit = maxBuy(m, state, id, w);
-    if (amount > limit) {
-      return amount > state.cash
-        ? { ok: false, reason: '현금이 모자라요.' }
-        : { ok: false, reason: '한 종목에는 총자산의 ' + Math.round(m.cfg.maxWeight * 100) + '%까지만 담을 수 있어요.' };
+    const over = (q, reason) => Object.assign(q, { ok: false, reason });
+    if (side === 'buy') {
+      if (!s) return fail('없는 종목이에요.');
+      if (!m.isListed(s, w)) return fail('지금은 이 종목을 살 수 없어요. 이번 주 상장 종목이 아니에요.');
+      const B = m.price(s, w);
+      let qty;
+      let amount;
+      let x1 = null;
+      if (spec.qty != null) {
+        qty = spec.qty;
+        if (!(qty > 0)) return fail('살 수량을 입력해 주세요.');
+        if (live) {
+          const r = buyCost(B, live.x0, qty, live.R);
+          amount = Math.ceil(r.amount - 1e-6); // 원 단위로 올림 (그 수량을 다 받게)
+          x1 = r.x1;
+        } else amount = qty * B;
+      } else {
+        amount = Math.floor(spec.amount);
+        if (!(amount > 0)) return fail('살 금액을 입력해 주세요.');
+        if (live) ({ qty, x1 } = buyMove(B, live.x0, amount, live.R));
+        else qty = amount / B;
+      }
+      const q = { ok: true, side, qty, amount, fee: Math.round(amount * m.cfg.feeRate), price: live ? amount / qty : B, x1 };
+      const lim = buyLimit(m, state, id, w, live);
+      if (amount > lim.cash) return over(q, '현금이 모자라요.');
+      if (spec.qty != null ? qty * B > lim.room + 1e-6 : amount > lim.amount) return over(q, weightMsg(m));
+      return q;
     }
-    const pr = m.price(s, w);
-    const fee = Math.round(amount * m.cfg.feeRate);
-    const qty = amount / pr;
-    const next = clone(state);
-    const p = next.pos[id] || { qty: 0, cost: 0 };
-    p.qty += qty;
-    p.cost += amount;
-    next.pos[id] = p;
-    next.cash -= amount + fee;
-    const fill = { w, id, side: 'buy', amount, qty, price: pr, fee, at: now || null };
-    next.tx.push(fill);
-    return { ok: true, state: next, fill };
+    if (side !== 'sell') return fail('사기인지 팔기인지 알 수 없어요.');
+    const p = state.pos[id];
+    if (!s || !p) return fail('가지고 있지 않은 종목이에요.');
+    const B = m.price(s, w);
+    if (!B) return fail('이번 주 시세가 없어 팔 수 없어요.');
+    const out = (qty) => {
+      const r = live ? sellMove(B, live.x0, qty, live.R) : { gross: qty * B, x1: null };
+      return { ok: true, side, qty, amount: r.gross, fee: Math.round(r.gross * m.cfg.feeRate), price: live ? r.gross / qty : B, x1: r.x1 };
+    };
+    let qty;
+    if (spec.all) qty = p.qty;
+    else if (spec.qty != null) {
+      if (!(spec.qty > 0)) return fail('팔 수량을 입력해 주세요.');
+      if (spec.qty > p.qty + 1e-9) return over(out(spec.qty), '가진 수량보다 많이 팔 수 없어요.');
+      qty = spec.qty >= p.qty - 1e-9 ? p.qty : spec.qty;
+    } else {
+      const have = out(p.qty).amount;
+      if (spec.amount == null || spec.amount >= have - 1) qty = p.qty;
+      else {
+        const a = Math.floor(spec.amount);
+        if (!(a > 0)) return fail('팔 금액을 입력해 주세요.');
+        qty = Math.min(p.qty, live ? sellQty(B, live.x0, a, live.R) : a / B);
+      }
+    }
+    return out(qty);
   }
 
-  // amount가 null이면 전부 팝니다.
-  function sell(m, state, id, amount, w, now) {
-    const s = m.stockById.get(id);
-    const p = state.pos[id];
-    if (!s || !p) return { ok: false, reason: '가지고 있지 않은 종목이에요.' };
-    const pr = m.price(s, w);
-    if (!pr) return { ok: false, reason: '이번 주 시세가 없어 팔 수 없어요.' };
-    const have = p.qty * pr;
-    let qty;
-    if (amount == null || amount >= have - 1) qty = p.qty;
-    else {
-      amount = Math.floor(amount);
-      if (!(amount > 0)) return { ok: false, reason: '팔 금액을 입력해 주세요.' };
-      qty = amount / pr;
-    }
-    const gross = qty * pr;
-    const fee = Math.round(gross * m.cfg.feeRate);
+  // 계산한 주문을 상태에 반영. 결과: { ok: true, state, fill, x1 }
+  function apply(state, id, q, w, now) {
     const next = clone(state);
-    const np = next.pos[id];
-    const costPart = np.cost * (qty / np.qty);
-    np.qty -= qty;
-    np.cost -= costPart;
-    if (np.qty < 1e-9) delete next.pos[id];
-    next.cash += gross - fee;
-    const fill = { w, id, side: 'sell', amount: Math.round(gross), qty, price: pr, fee, at: now || null };
+    let fill;
+    if (q.side === 'buy') {
+      const p = next.pos[id] || { qty: 0, cost: 0 };
+      p.qty += q.qty;
+      p.cost += q.amount;
+      next.pos[id] = p;
+      next.cash -= q.amount + q.fee;
+      fill = { w, id, side: 'buy', amount: q.amount, qty: q.qty, price: q.price, fee: q.fee, at: now || null };
+    } else {
+      const np = next.pos[id];
+      const costPart = np.cost * (q.qty / np.qty);
+      np.qty -= q.qty;
+      np.cost -= costPart;
+      if (np.qty < 1e-9) delete next.pos[id];
+      next.cash += q.amount - q.fee;
+      fill = { w, id, side: 'sell', amount: Math.round(q.amount), qty: q.qty, price: q.price, fee: q.fee, at: now || null };
+    }
     next.tx.push(fill);
-    return { ok: true, state: next, fill };
+    return { ok: true, state: next, fill, x1: q.x1 };
+  }
+
+  // 결과: { ok: true, state, fill, x1 } 또는 { ok: false, reason }. opts: { qty: 수량으로 살 때, live }
+  function buy(m, state, id, amount, w, now, opts) {
+    const o = opts || {};
+    const q = quote(m, state, id, 'buy', o.qty != null ? { qty: o.qty } : { amount }, w, o.live);
+    return q.ok ? apply(state, id, q, w, now) : q;
+  }
+
+  // amount가 null이면 전부 팝니다. opts: { qty: 수량으로 팔 때, live }
+  function sell(m, state, id, amount, w, now, opts) {
+    const o = opts || {};
+    const q = quote(m, state, id, 'sell', o.qty != null ? { qty: o.qty } : amount == null ? { all: true } : { amount }, w, o.live);
+    return q.ok ? apply(state, id, q, w, now) : q;
   }
 
   /* ---------- 시간 ---------- */
@@ -440,5 +576,6 @@
     return new Date(date.getTime() + 9 * 3600 * 1000 - back * 86400000).toISOString().slice(0, 10);
   }
 
-  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buy, sell, kstWeekday, isClosed, expectedWeek };
+  const curve = { rules: liveRules, decay, buyMove, buyCost, sellMove, sellQty };
+  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve };
 });

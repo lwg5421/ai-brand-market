@@ -201,6 +201,8 @@
       closedReason: closed ? V.CLOSED_REASON : stopped ? V.STALE_REASON : '',
       watch: watchIds(),
       setPf(pf) { S.live = pf; save(); },
+      // 더 살 수 있는 금액: 사기 창과 같은 계산 (실시간으로 체결하면 실시간 값으로)
+      room(s) { return E.maxBuy(M, S.live, s.id, LAST, liveFills() ? { x0: LS.x(s.id), R: LS.R } : null); },
     }, liveHooks(S.live));
   }
   // 둘러보는 사람도 실시간 값을 봅니다
@@ -216,6 +218,7 @@
   let chartTab = (() => { try { const v = localStorage.getItem(CHART_KEY); return chartTabOk(v) ? v : '30'; } catch (e) { return '30'; } })();
   let scrubbing = false;  // 차트를 훑는 동안에는 큰 숫자를 바꾸지 않음
   let previewCtl = null;
+  let renderAfterSheet = false; // 창이 열려 있는 동안 실시간 표시가 켜지거나 꺼졌으면, 창을 닫은 뒤 다시 그림
 
   function liveView() {
     return {
@@ -249,7 +252,7 @@
   // 이번 주 전체 봉: 월요일 0시(한국 시간)부터 지금까지, 막대가 40개 안쪽이 되는 간격. 눈금은 0시(요일)와 몇 시간마다.
   // (범위 막대와 주간 차트의 이번 주 막대에 씀. 화면의 실시간 차트는 아래 liveCandles)
   function weekLive(s) {
-    const t1 = Date.now();
+    const t1 = LS.now();
     const t0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
     const span = t1 - t0;
     if (!(span > 10 * 60000)) return [];
@@ -272,8 +275,9 @@
 
   // 화면의 숫자만 바꿉니다(다시 그리지 않음). 값이 바뀐 칸은 잠깐 빨강·파랑으로 깜빡입니다. id가 없으면 보이는 것 모두.
   const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let calm = false; // 페이지를 열고 처음 받은 값으로 맞출 때는 깜빡이지 않음 (그 순간 값이 바뀐 게 아니라서)
   function flash(el, dir) {
-    if (!dir || reduceMotion()) return;
+    if (!dir || calm || reduceMotion()) return;
     el.classList.remove('flash-up', 'flash-down');
     void el.offsetWidth; // 같은 칸이 연달아 바뀌어도 다시 깜빡이게
     el.classList.add(dir > 0 ? 'flash-up' : 'flash-down');
@@ -358,7 +362,7 @@
   const TICK_MIN = { 1: 10, 5: 60, 30: 360, 60: 720 };
   function liveCandles(s, mins) {
     const m = TICK_MIN[mins] ? mins : 30;
-    const t1 = Date.now();
+    const t1 = LS.now();
     const week0 = Date.parse(M.weeks[LAST] + 'T00:00:00+09:00') + 86400000;
     if (!(t1 - week0 > 60000)) return [];
     const bucket = m * 60000;
@@ -564,6 +568,7 @@
     sheetRoot.innerHTML = '';
     if (sheetCleanup) { sheetCleanup(); sheetCleanup = null; }
     placeToast();
+    if (renderAfterSheet) { renderAfterSheet = false; render(); }
   }
 
   function openSheet(html, onOpen, returnFocus, onClose) {
@@ -654,36 +659,64 @@
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>',
   };
 
-  function openTrade(ctx, id, side, opener) {
+  // 사기 창이 실시간 값으로 계산하고 체결하는지. 창에 보인 금액과 실제 체결이 같은 계산(E.quote)과 같은 값을 씁니다.
+  // 서버판: 서버에 올린 기록은 서버가 실시간 값으로 체결하고, 이 기기에만 두기로 한 기록도 실시간 값으로 계산합니다.
+  //   아직 서버에 올리지 않은 기록은 그 주 시세로 체결합니다(올릴 때 서버가 그 주 시세로 다시 계산해 확인하므로).
+  // 서버 없는 판: 미리보기일 때만 (이 기기 안의 가짜 거래와 같이 움직임).
+  const liveFills = () => !!(LS && LS.active()) && (SERVER ? serverPlay() || !!(S && S.server && S.server.local) : !!previewCtl);
+  const MOVED_MSG = '그사이 값이 바뀌었어요. 바뀐 금액을 확인하고 다시 눌러 주세요.';
+  const sameQuote = (a, b) => Math.round(a.amount) === Math.round(b.amount) && a.fee === b.fee && Math.abs(a.qty - b.qty) <= 1e-9 * Math.max(1, b.qty);
+
+  // again: 창을 다시 열 때 이어 받을 입력 { value, all, msg } (창을 연 뒤 체결하는 곳이 바뀌었을 때)
+  function openTrade(ctx, id, side, opener, again) {
     const s = M.stockById.get(id);
     const w = ctx.w;
-    const live = ctx.mode === 'live' && !!ctx.px;
-    const p = live ? ctx.px(s) : M.price(s, w); // 지금 1주 값 (실시간이면 참가자 거래로 움직인 값)
-    const pe = M.price(s, w);                    // 이번 주 시세: 주문은 이 값으로 체결돼요
-    const B = live ? M.price(s, LAST) : null;    // 실시간 값이 출발하는 기준가
+    // 실시간이면 사는 만큼 오르고 파는 만큼 내리는 값으로 계산하고 체결합니다 (서버도 같은 계산)
+    const live = ctx.mode === 'live' && !!ctx.px && liveFills();
+    const B = M.price(s, w);                       // 그 주 시세(기준가): 실시간 값이 출발하는 값
+    const liveArg = () => (live ? { x0: LS.x(id), R: LS.R } : null);
+    const nowPx = () => (live ? ctx.px(s) : B);    // 지금 1주 값
     const pos = ctx.pf.pos[id];
-    const have = pos ? pos.qty * p : 0;
-    const maxBuy = E.maxBuy(M, ctx.pf, id, w);
-    const limitByWeight = maxBuy < Math.floor(ctx.pf.cash / (1 + CFG.feeRate));
     const isBuy = side === 'buy';
     const fee = CFG.feeRate;
-    const overMsg = limitByWeight ? `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요.` : '현금이 모자라요.';
-    // 수량으로 살 때 최대: 이번 주 시세로 살 수 있는 만큼 (실시간이면 값이 오르며 사지는 것까지 따져 작은 쪽)
-    const maxQty = isBuy
-      ? (pe ? Math.min(Math.floor(maxBuy / pe), live && B ? Math.floor(LV.buyMove(B, LS.x(id), maxBuy, LS.R).qty + 1e-9) : Infinity) : 0)
-      : (pos ? pos.qty : 0);
-    const top = Math.floor(maxQty + 1e-9); // 1주씩 고를 수 있는 가장 큰 수
+    const capPct = Math.round(CFG.maxWeight * 100);
     const avg0 = pos && pos.qty > 1e-9 ? pos.cost / pos.qty : null; // 지금 평단가 (가진 종목만)
-    const capNote = limitByWeight ? ` (한 종목 최대 ${Math.round(CFG.maxWeight * 100)}%)${V.info('cap')}` : '';
+    // 한도: 실시간이면 값이 움직일 때마다 다시 계산합니다
+    let lim = null;        // 살 때: E.buyLimit (amount 살 수 있는 금액, qty 수량, cash 현금으로 낼 수 있는 금액)
+    let have = 0;          // 팔 때: 전부 팔면 받는 금액(수수료 빼기 전)
+    let maxQty = 0;        // 살 수 있는 수량·가진 수량 (소수점까지)
+    let top = 0;           // 1주씩 고를 수 있는 가장 큰 수
+    let byWeight = false;  // 살 때 한도가 현금이 아니라 한 종목 비중 때문인지
+    const limits = () => {
+      const L = liveArg();
+      if (isBuy) {
+        lim = E.buyLimit(M, ctx.pf, id, w, L);
+        byWeight = lim.amount < lim.cash;
+        maxQty = lim.qty;
+        top = Math.floor(maxQty + 1e-9);
+        // 금액을 원 단위로 올려 받으므로 한도 경계에서는 1주 적을 수 있어, 실제로 살 수 있는 수로 맞춥니다
+        while (top > 0 && !E.quote(M, ctx.pf, id, 'buy', { qty: top }, w, L).ok) top--;
+      } else {
+        maxQty = pos ? pos.qty : 0;
+        top = Math.floor(maxQty + 1e-9);
+        have = pos ? E.quote(M, ctx.pf, id, 'sell', { all: true }, w, L).amount : 0;
+      }
+    };
+    limits();
+    const overMsg = () => (byWeight ? `한 종목에는 총자산의 ${capPct}%까지만 담을 수 있어요.` : '현금이 모자라요.');
+    // 맨 윗줄: 살 수 있는 최대, 가진 수량, 팔 수 있는 금액
+    const headRow = (byQty) => (isBuy
+      ? [`살 수 있는 최대 ${byQty ? '수량' : '금액'}${byWeight ? ` (한 종목 최대 ${capPct}%)${V.info('cap')}` : ''}`, byQty ? `${num(top)}주` : won(lim.amount)]
+      : (byQty ? ['가진 수량', `${qtyFmt(pos.qty)}주`] : ['팔 수 있는 금액', won(Math.floor(have))]));
+    let headWeight = byWeight; // 맨 윗줄 이름을 그릴 때의 한도 이유
 
     const formHtml = (unit) => {
       const byQty = unit === 'qty';
       const quick = isBuy && !byQty
         ? [['+10만', 100000], ['+50만', 500000], ['+100만', 1000000], ['최대', 'max']]
         : [['10%', 0.1], ['25%', 0.25], ['50%', 0.5], isBuy ? ['최대', 'max'] : ['전부', 'all']];
-      const head = isBuy
-        ? (byQty ? [`살 수 있는 최대 수량${capNote}`, `${num(top)}주`] : [`살 수 있는 최대 금액${capNote}`, won(maxBuy)])
-        : (byQty ? ['가진 수량', `${esc(qtyFmt(pos.qty))}주`] : ['팔 수 있는 금액', won(Math.floor(have))]);
+      const head = headRow(byQty);
+      headWeight = byWeight;
       return `<div class="amount">
           <label class="visually-hidden" for="amt">${isBuy ? '살' : '팔'} ${byQty ? '수량' : '금액'}</label>
           <input id="amt" name="amt" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="trade-info trade-err"><span>${byQty ? '주' : '원'}</span>
@@ -691,7 +724,7 @@
         </div>
         <div class="quick">${quick.map(([l, v]) => `<button type="button" data-q="${v}">${esc(l)}</button>`).join('')}</div>
         <ul class="info-rows" id="trade-info">
-          <li><span>${head[0]}</span><strong class="num">${head[1]}</strong></li>
+          <li><span id="lim-k">${head[0]}</span><strong class="num" id="lim">${esc(head[1])}</strong></li>
           ${isBuy ? `<li><span>가진 현금</span><strong class="num">${won(ctx.pf.cash)}</strong></li>` : ''}
           ${byQty ? '<li><span>주문 금액</span><strong class="num" id="sum">0원</strong></li>' : ''}
           <li><span>수수료 ${(fee * 100).toFixed(1)}%${V.info('fee')}</span><strong class="num" id="fee">0원</strong></li>
@@ -705,102 +738,117 @@
         <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
     };
 
+    const p0 = nowPx();
     const html = `<h2 id="sheet-title">${esc(s.name)} ${isBuy ? '얼마나 살까요?' : '얼마나 팔까요?'}</h2>
-      <p class="sheet-sub num">1주 <span${live ? ` data-px="${esc(id)}"` : ''}>${won(p)}</span>${pos ? `, 가진 금액 ${won(have)}` : ''}${live ? ` ${V.livePill(ctx.live)}` : ''}</p>
+      <p class="sheet-sub num">1주 <span${live ? ` data-px="${esc(id)}"` : ''}>${won(p0)}</span>${pos ? `, 가진 금액 <span${live ? ` data-pv="${esc(id)}"` : ''}>${won(pos.qty * p0)}</span>` : ''}${live ? ` ${V.livePill(ctx.live)}` : ''}</p>
       <div class="seg unit-seg" role="group" aria-label="주문 단위">
         <button type="button" data-unit="qty" aria-pressed="${tradeUnit === 'qty'}">수량</button>
         <button type="button" data-unit="won" aria-pressed="${tradeUnit === 'won'}">금액</button>
       </div>
       <form data-form="trade" novalidate>${formHtml(tradeUnit)}</form>`;
+    let cleanup = null;
     openSheet(html, (sheet) => {
       const form = sheet.querySelector('form');
       const $ = (sel) => sheet.querySelector(sel);
+      const setText = (sel, t) => { const el = $(sel); if (el && el.textContent !== t) el.textContent = t; };
       let unit = tradeUnit;
       let sellAll = false; // '전부': 소수점까지 모두 팖
       let hint = '';       // 1주씩 더하다 한도에 닿았을 때 한 번 보여 줄 말
       let busy = false;
+      let shown = null;    // 지금 창에 보인 주문(E.quote 결과). 누르면 다시 계산해 이것과 같을 때만 체결합니다
       // 입력 읽기: 수량은 1주 단위 정수, 금액은 원
       const read = () => {
         const v = $('#amt').value;
         return unit === 'qty' ? parseInt(v.replace(/[^\d.]/g, ''), 10) || 0 : Number(v.replace(/[^\d]/g, '')) || 0;
       };
-      // 실시간: 예상 평균 가격과 주문 뒤 가격
-      const liveRows = (n, sum, x1) => {
-        const avgEl = $('#avg');
-        const afterEl = $('#after');
-        if (!n || !sum || x1 == null) { avgEl.textContent = '–'; afterEl.textContent = '–'; return; }
-        const after = Math.max(CFG.minPrice, M.roundTick(B * (1 + x1)));
-        avgEl.textContent = won(sum / n);
-        afterEl.innerHTML = `${won(after)} ${V.changeText(after / p - 1, 2)}`;
+      // 지금 입력으로 낼 주문: { qty } | { amount } | { all: true } | null
+      const specNow = () => {
+        if (sellAll) return { all: true };
+        const v = read();
+        if (!(v > 0)) return null;
+        return unit === 'qty' ? { qty: v } : { amount: v };
       };
-      // 가진 종목: 사면 바뀔 평단가, 팔면 수익(수수료 뺌). q = 수량, m = 수수료 빼기 전 금액.
-      // 체결과 같은 기준으로 계산합니다: 지금은 주문이 이번 주 시세(pe)로 체결돼요 (E.buy·E.sell, 서버도 같음).
-      const costRows = (q, m) => {
+      // 실시간: 예상 평균 가격과 주문 뒤 가격
+      const liveRows = (q) => {
+        if (!live) return;
+        if (!q || !(q.qty > 0) || q.x1 == null) { setText('#avg', '–'); setText('#after', '–'); return; }
+        const after = Math.max(CFG.minPrice, M.roundTick(B * (1 + q.x1)));
+        setText('#avg', won(q.price));
+        const el = $('#after');
+        const h = `${won(after)} ${V.changeText(after / nowPx() - 1, 2)}`;
+        if (el.innerHTML !== h) el.innerHTML = h;
+      };
+      // 가진 종목: 사면 바뀔 평단가, 팔면 수익(수수료 뺌). 체결과 같은 계산(q)으로 보여 줍니다.
+      const costRows = (q) => {
         if (avg0 == null) return;
-        const ok = q > 0 && m > 0;
         if (isBuy) {
-          const nv = ok ? (pos.cost + m) / (pos.qty + q) : avg0;
-          $('#avgc').textContent = Math.round(nv) === Math.round(avg0) ? won(avg0) : `${won(avg0)} → ${won(nv)}`; // 그대로면 화살표 없이
+          const ok = !!(q && q.qty > 0 && q.amount > 0);
+          const nv = ok ? (pos.cost + q.amount) / (pos.qty + q.qty) : avg0;
+          setText('#avgc', Math.round(nv) === Math.round(avg0) ? won(avg0) : `${won(avg0)} → ${won(nv)}`); // 그대로면 화살표 없이
           return;
         }
         const el = $('#pnl');
-        if (!ok) { el.className = 'num'; el.textContent = '–'; return; }
-        const part = pos.cost * (Math.min(q, pos.qty) / pos.qty);
-        const net = m - Math.round(m * fee);
+        if (!(q && q.ok)) { el.className = 'num'; setText('#pnl', '–'); return; }
+        const part = pos.cost * (Math.min(q.qty, pos.qty) / pos.qty);
+        const net = q.amount - q.fee;
         const g = Math.round(net - part);
         const r = net / part - 1;
         el.className = `${sign(r)} num`;
-        el.textContent = `${g > 0 ? '+' : g < 0 ? '-' : ''}${won(Math.abs(g))} (${pct(r, 2)})`;
+        setText('#pnl', `${g > 0 ? '+' : g < 0 ? '-' : ''}${won(Math.abs(g))} (${pct(r, 2)})`);
       };
-      const update = () => {
+      // keep: 입력 칸은 그대로 두고 금액만 다시 계산 (값이 움직였을 때)
+      const update = (keep) => {
         const input = $('#amt');
-        let msg = '';
-        let ok;
-        if (unit === 'qty') {
-          const n = sellAll ? pos.qty : read();
-          input.value = sellAll ? qtyFmt(n) : n ? num(n) : '';
-          let sum = n * (pe || 0);
-          let x1 = null;
-          if (live && B && n) {
-            const r = isBuy ? LV.buyCost(B, LS.x(id), n, LS.R) : LV.sellMove(B, LS.x(id), n, LS.R);
-            sum = isBuy ? r.amount : r.gross;
-            x1 = r.x1;
-          }
-          $('#sum').textContent = won(sum);
-          $('#fee').textContent = won(sum * fee);
-          if (live) liveRows(n, sum, x1);
-          costRows(n, n * (pe || 0));
-          // 1주보다 적게 남았을 때(금액으로 샀거나 정수만 팔고 남은 조각): 1주 단위로는 못 파니 '전부'를 알려 줌
-          if (!isBuy && top < 1 && !sellAll) msg = `가진 수량이 ${qtyFmt(pos.qty)}주라 1주씩은 팔 수 없어요. ‘전부’를 누르면 모두 팔아요.`;
-          else if (n > maxQty + 1e-9) msg = isBuy ? overMsg : '가진 수량보다 많이 팔 수 없어요.';
-          // 1주도 못 살 때: 한도 때문이면 한도를, 현금 때문이면 금액으로 조금 사는 길을 알려 줌
-          else if (isBuy && top < 1) msg = maxBuy > 0 && pe && !limitByWeight ? '1주 값이 가진 현금보다 커요. ‘금액’으로 바꾸면 1주보다 적게 살 수 있어요.' : overMsg;
-          ok = n > 0 && n <= maxQty + 1e-9;
-        } else {
-          const a = read();
-          input.value = a ? num(a) : '';
-          $('#fee').textContent = won(a * fee);
-          let qty = pe ? a / pe : 0;
-          let x1 = null;
-          if (live && B && a) {
-            const x0 = LS.x(id);
-            if (isBuy) ({ qty, x1 } = LV.buyMove(B, x0, a, LS.R));
-            else {
-              qty = sellAll ? pos.qty : Math.min(pos.qty, LV.sellQty(B, x0, a, LS.R));
-              x1 = LV.sellMove(B, x0, qty, LS.R).x1;
-            }
-          }
-          $('#qty').textContent = qtyFmt(qty) + '주';
-          if (live) liveRows(qty, a, x1);
-          costRows(sellAll ? pos.qty : pe ? a / pe : 0, sellAll ? pos.qty * pe : a);
-          const max = isBuy ? maxBuy : Math.floor(have);
-          if (a > max) msg = isBuy ? overMsg : '가진 금액보다 많이 팔 수 없어요.';
-          ok = a > 0 && a <= max;
+        if (sellAll || !keep) {
+          const v = read();
+          const text = sellAll ? (unit === 'qty' ? qtyFmt(pos.qty) : num(Math.floor(have))) : v ? num(v) : '';
+          if (input.value !== text) input.value = text;
         }
-        $('#trade-err').textContent = msg || hint;
+        const spec = specNow();
+        const q = spec ? E.quote(M, ctx.pf, id, side, spec, w, liveArg()) : null;
+        const has = !!(q && q.amount != null); // 한도를 넘어도 금액은 계산해 보여 줌
+        if (unit === 'qty') setText('#sum', won(has ? q.amount : 0));
+        else setText('#qty', qtyFmt(has ? q.qty : 0) + '주');
+        setText('#fee', won(has ? q.fee : 0));
+        liveRows(has ? q : null);
+        costRows(has ? q : null);
+        let msg = '';
+        // 1주보다 적게 남았을 때(금액으로 샀거나 정수만 팔고 남은 조각): 1주 단위로는 못 파니 '전부'를 알려 줌
+        if (unit === 'qty' && !isBuy && top < 1 && !sellAll) msg = `가진 수량이 ${qtyFmt(pos.qty)}주라 1주씩은 팔 수 없어요. ‘전부’를 누르면 모두 팔아요.`;
+        else if (unit === 'won' && !isBuy && !sellAll && read() > Math.floor(have)) msg = '가진 금액보다 많이 팔 수 없어요.';
+        else if (q && !q.ok) msg = q.reason;
+        // 1주도 못 살 때: 한도 때문이면 한도를, 현금 때문이면 금액으로 조금 사는 길을 알려 줌
+        else if (unit === 'qty' && isBuy && top < 1) msg = lim.amount > 0 && !byWeight ? '1주 값이 가진 현금보다 커요. ‘금액’으로 바꾸면 1주보다 적게 살 수 있어요.' : overMsg();
+        shown = q && q.ok && !msg ? q : null;
+        setText('#trade-err', msg || hint);
         hint = '';
-        $('#trade-go').disabled = !ok;
+        $('#trade-go').disabled = !shown;
       };
+      // 값이 움직였을 때(다른 참가자의 거래, 1분마다 기준가 쪽으로): 한도와 금액을 다시 계산. 입력 칸은 그대로
+      const recalc = () => {
+        limits();
+        const h = headRow(unit === 'qty');
+        if (byWeight !== headWeight) {
+          headWeight = byWeight;
+          $('#lim-k').innerHTML = h[0];
+          if (tipFor && !tipFor.isConnected) hideTip();
+        }
+        setText('#lim', h[1]);
+        update(true);
+      };
+      let lastX = live ? LS.x(id) : 0;
+      const refresh = () => {
+        if (busy || !form.isConnected) return;
+        const x = LS.x(id);
+        if (x === lastX) return;
+        lastX = x;
+        recalc();
+      };
+      if (live) {
+        const off = LS.on((e) => { if (e.type === 'tick' && e.id === id) refresh(); });
+        const timer = setInterval(refresh, 1000);
+        cleanup = () => { off(); clearInterval(timer); };
+      }
       // − / + : 1주씩
       const step = (d) => {
         if (sellAll && d > 0) { hint = `가진 수량은 ${qtyFmt(pos.qty)}주예요.`; update(); return; }
@@ -822,10 +870,11 @@
             input.value = n ? String(n) : '';
           }
         } else {
+          const max = isBuy ? lim.amount : Math.floor(have);
           let a = read();
-          if (q === 'max' || q === 'all') a = isBuy ? maxBuy : Math.floor(have);
+          if (q === 'max' || q === 'all') a = max;
           else if (!isBuy) a = Math.floor(have * Number(q));
-          else a = Math.min(maxBuy, a + Number(q));
+          else a = Math.min(max, a + Number(q));
           input.value = String(a);
         }
         update();
@@ -856,48 +905,84 @@
         if (busy) return;
         // 창을 열어 둔 사이 휴장이 됐으면(토요일 밤 자정을 넘김 등) 사고팔지 않습니다
         if (ctx.mode === 'live' && V.tradeStopped()) {
-          $('#trade-err').textContent = V.isClosed() ? V.CLOSED_REASON : V.STALE_REASON;
+          setText('#trade-err', V.isClosed() ? V.CLOSED_REASON : V.STALE_REASON);
           $('#trade-go').disabled = true;
           return;
         }
+        // 창을 연 뒤 체결하는 곳이 바뀌었으면(서버에 올리기가 끝남, 실시간이 끊김) 그 기준으로 새로 열어 다시 보여 줍니다
+        if (live !== (ctx.mode === 'live' && liveFills())) {
+          openTrade(liveCtx(), id, side, opener, { value: $('#amt').value, all: sellAll, msg: MOVED_MSG });
+          return;
+        }
+        const spec = specNow();
+        const L = liveArg();
+        const q = spec ? E.quote(M, ctx.pf, id, side, spec, w, L) : null;
+        if (!q || !q.ok || !shown) { update(true); return; }
+        // 누르기 직전에 값이 움직여 보인 금액과 달라졌으면, 새 금액을 보여 주고 다시 누르게 합니다 (보인 금액으로만 체결)
+        if (!sameQuote(q, shown)) {
+          lastX = L ? L.x0 : 0;
+          recalc();
+          setText('#trade-err', MOVED_MSG);
+          return;
+        }
         const byQty = unit === 'qty';
-        const n = byQty && !sellAll ? read() : null;
-        const a = byQty ? (sellAll ? null : n * pe) : read();
-        const res = isBuy ? E.buy(M, ctx.pf, id, a, w, Date.now()) : E.sell(M, ctx.pf, id, sellAll ? null : a, w, Date.now());
-        if (!res.ok) { $('#trade-err').textContent = res.reason; return; }
-        let fill = res.fill;
+        let fill;
         if (ctx.mode === 'live' && serverPlay()) {
-          // 실전은 서버가 같은 규칙으로 다시 계산해 체결합니다 (순위표가 있으니 기기 계산을 그대로 믿지 않음).
+          // 실전은 서버가 같은 계산으로 다시 해서 체결합니다(순위표가 있으니 기기 계산을 그대로 믿지 않음).
+          // 서버의 지금 값이 창에 보인 1주 평균 가격(px)보다 1% 넘게 나빠졌으면 체결하지 않고 알려 줍니다.
           busy = true;
           $('#trade-go').disabled = true;
-          const body = { id, side: isBuy ? 'buy' : 'sell' };
-          if (sellAll) body.all = true;
-          else if (byQty) body.qty = n;
-          else body.amount = a;
+          const body = { id, side, px: q.price };
+          if (spec.all) body.all = true;
+          else if (spec.qty != null) body.qty = spec.qty;
+          else body.amount = spec.amount;
           try {
             const r = await api('trade', 'POST', body);
             applyMe(r.me);
             fill = r.fill;
+            if (LS && Array.isArray(r.live)) LS.sync(r.live[0], r.live[1], r.live[2], r.live[3], r.live[4], side);
           } catch (e) {
             busy = false;
+            if (e.status === 401) { handleUnlinked(e); return; }
+            if (e.data && e.data.code === 'moved') {
+              // 그사이 다른 참가자의 거래로 값이 움직임: 서버의 지금 값으로 다시 계산해 보여 줌
+              const it = e.data.live;
+              if (LS && Array.isArray(it)) LS.sync(it[0], it[1], it[2], it[3], it[4]);
+              lastX = LS ? LS.x(id) : 0;
+              recalc();
+              setText('#trade-err', e.message);
+              return;
+            }
             $('#trade-go').disabled = false;
-            $('#trade-err').textContent = e.message;
-            if (e.status === 401) handleUnlinked(e);
+            setText('#trade-err', e.message);
             return;
           }
         } else {
+          const res = isBuy
+            ? E.buy(M, ctx.pf, id, spec.amount, w, Date.now(), { qty: spec.qty, live: L })
+            : E.sell(M, ctx.pf, id, spec.all ? null : spec.amount, w, Date.now(), { qty: spec.qty, live: L });
+          if (!res.ok) { setText('#trade-err', res.reason); return; }
+          fill = res.fill;
           fill.week = M.weeks[w];
           delete fill.w;
           ctx.setPf(res.state);
+          if (previewCtl && live) previewCtl.mine(id, side, res.x1); // 미리보기: 내 거래도 값에 반영 (체결 계산이 정한 값 그대로)
         }
         closeSheet();
-        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}`);
-        if (previewCtl && ctx.mode === 'live') previewCtl.mine(id, isBuy ? 'buy' : 'sell', fill.amount); // 미리보기: 내 거래도 값에 반영
+        // 서버의 값이 1% 안에서 움직여 보인 금액과 다르게 체결됐으면 실제 금액을 알려 줌
+        const moved = Math.round(fill.amount) !== Math.round(q.amount);
+        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}${moved ? ` (그사이 값이 바뀌어 ${won(fill.amount)})` : ''}`);
         render();
       });
       update();
+      if (again) {
+        sellAll = !!again.all;
+        $('#amt').value = again.value || '';
+        update();
+        if (again.msg) setText('#trade-err', again.msg);
+      }
       setTimeout(() => { const i = $('#amt'); if (i) i.focus(); }, 50);
-    }, opener);
+    }, opener, () => { if (cleanup) cleanup(); });
   }
 
   /* ---------- 휴대폰과 PC 연결 (서버) ---------- */
@@ -2036,19 +2121,139 @@
     resizeTimer = setTimeout(refitChart, 200);
   });
 
-  if (PREVIEW && LS) previewCtl = LV.startPreview(LS, { M });
+  // 실시간 값: 서버판은 서버에서 받고(아래), 서버 없는 판은 미리보기(이 컴퓨터에서만 가짜 거래)일 때만
+  if (PREVIEW && LS && !SERVER) previewCtl = LV.startPreview(LS, { M });
+  // 서버판: 이 탭에서 몇 분 안에 받은 값이 있으면 그것부터 보여 주고(페이지를 옮길 때 기준가에서 실시간 값으로 튀지 않게), 곧 새로 받습니다
+  const liveCache = (() => {
+    const KEY = 'abm.live';
+    const HKEY = 'abm.hist';
+    const read = (k, d) => { try { return JSON.parse(sessionStorage.getItem(k)) || d; } catch (e) { return d; } };
+    const write = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 저장소를 못 쓰는 브라우저, 가득 참 */ } };
+    return {
+      save(d) { write(KEY, { at: Date.now(), skew: d.now - Date.now(), week: d.week, open: d.open, items: d.items || [] }); },
+      // 맞췄으면 true
+      load() {
+        const c = read(KEY, null);
+        const age = c ? Date.now() - c.at : -1;
+        if (!c || c.week !== M.weeks[LAST] || !(age >= 0 && age < 10 * 60000) || !Array.isArray(c.items)) return false;
+        LS.setClock(Date.now() + c.skew);
+        for (const it of c.items) LS.sync(it[0], it[1], it[2], it[3], it[4]);
+        LS.setStatus(c.open ? 'live' : 'closed', 'server');
+        return true;
+      },
+      // 종목 화면의 이번 주 흐름: 최근 연 종목 8개까지
+      saveHist(id, v, events) {
+        if (events.length > 1500) return;
+        const all = read(HKEY, {});
+        delete all[id];
+        all[id] = { week: M.weeks[LAST], v, events };
+        const ids = Object.keys(all);
+        ids.slice(0, Math.max(0, ids.length - 8)).forEach((k) => { delete all[k]; });
+        write(HKEY, all);
+      },
+      hist(id) { const c = read(HKEY, {})[id]; return c && c.week === M.weeks[LAST] && Array.isArray(c.events) ? c : null; },
+    };
+  })();
+  if (SERVER && LS && !liveCache.load()) LS.setStatus('connecting', 'server');
   if (COMMUNITY) {
     const me = () => (S ? { nick: S.nick, pf: S.live } : null);
     comm = window.Community.create({ V, M, CFG, store: window.Community.previewStore({ M, me: () => me() || { nick: '손님', pf: null } }), me, toast, openSheet, closeSheet, render, onPosted: () => render() });
   }
   if (LS) {
-    LS.on((e) => { if (e.type === 'tick') { patchLive(e.id); refreshMovers(); } });
-    // 거래가 없어도 기준가 쪽으로 돌아가는 값을 5초마다 반영
+    let liveOn = LS.active();
+    LS.on((e) => {
+      if (e.type === 'tick') { patchLive(e.id); refreshMovers(); return; }
+      if (e.type !== 'status') return;
+      if (LS.active() !== liveOn) {
+        // 실시간 칸이 생기거나 사라짐(서버에 닿지 않음, 다시 닿음): 다시 그림. 창이 열려 있으면 닫은 뒤에
+        liveOn = LS.active();
+        if (sheetRoot.querySelector('.sheet')) renderAfterSheet = true;
+        else render();
+        return;
+      }
+      // 연결 중 → 실시간 → 휴장: 표시 글자만 바꿈
+      const pill = V.livePill(liveView());
+      document.querySelectorAll('.live-pill').forEach((el) => { el.outerHTML = pill; });
+    });
+    // 거래가 없어도 기준가 쪽으로 돌아가는 값(1분마다)을 5초마다 반영
     setInterval(() => {
       if (document.visibilityState !== 'visible' || !LS.active() || sheetRoot.querySelector('.sheet form[data-form="post"]')) return;
       patchLive(null);
       redrawLiveChart();
     }, 5000);
+  }
+
+  /* ---------- 서버판 실시간 값 ----------
+   * 다른 참가자의 거래로 움직인 값을 5초마다 서버에서 받습니다. 화면이 보일 때만 받고, 3분 넘게 손대지 않으면 30초마다.
+   * 종목 화면이면 그 종목의 이번 주 흐름(차트)도 받습니다. 세 번 연달아 못 받으면 실시간 표시를 끄고 그 주 시세만 보여 줍니다.
+   */
+  let liveFails = 0;
+  let livePolling = false;
+  let livePolled = false;
+  let lastLivePoll = -Infinity;
+  let lastAct = performance.now();
+  let histVer = null;  // 종목 화면: 흐름을 받아 둔 때의 그 종목 값 판 번호
+  let histBusy = false;
+  async function pollLive() {
+    if (livePolling) return;
+    livePolling = true;
+    lastLivePoll = performance.now();
+    try {
+      const d = await api('live');
+      // 서버가 이 페이지와 다른 주 시세를 쓰고 있음(새 결과가 들어옴): 실시간 값을 섞지 않음. 페이지는 checkNewWeek가 새로 엶
+      if (d.week !== M.weeks[LAST]) { LS.setStatus('off'); return; }
+      LS.setClock(d.now);
+      calm = !livePolled;
+      try { for (const it of d.items || []) LS.sync(it[0], it[1], it[2], it[3], it[4]); } finally { calm = false; }
+      livePolled = true;
+      liveFails = 0;
+      LS.setStatus(d.open ? 'live' : 'closed', 'server');
+      liveCache.save(d);
+      loadHist();
+    } catch (e) {
+      if (++liveFails >= 3) LS.setStatus('off');
+    } finally {
+      livePolling = false;
+    }
+  }
+  async function loadHist() {
+    if (PAGE.kind !== 'stock' || !M.stockById.has(PAGE.id) || histBusy) return;
+    const v = LS.version(PAGE.id);
+    if (v === histVer) return;
+    histBusy = true;
+    try {
+      const d = await api('live/hist?id=' + encodeURIComponent(PAGE.id));
+      if (d.week === M.weeks[LAST] && Array.isArray(d.events)) {
+        LS.setHistory(PAGE.id, d.events);
+        histVer = v; // 받는 사이 새 거래가 들어왔으면 다음에 다시 받음
+        liveCache.saveHist(PAGE.id, v, d.events);
+        redrawLiveChart();
+      }
+    } catch (e) {
+      /* 다음에 받을 때 다시 */
+    } finally {
+      histBusy = false;
+    }
+  }
+  if (SERVER && LS) {
+    const h = PAGE.kind === 'stock' && liveCache.hist(PAGE.id);
+    if (h) { LS.setHistory(PAGE.id, h.events); histVer = h.v; } // 다시 연 종목: 받아 둔 흐름으로 차트를 바로 그림
+    const IDLE = 3 * 60000;
+    const act = () => {
+      const idle = performance.now() - lastAct > IDLE;
+      lastAct = performance.now();
+      if (idle && document.visibilityState === 'visible') pollLive(); // 오래 손대지 않다가 돌아오면 바로
+    };
+    for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(t, act, { passive: true, capture: true });
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (performance.now() - lastAct > IDLE && performance.now() - lastLivePoll < 30000) return;
+      pollLive();
+    }, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && performance.now() - lastLivePoll > 3000) pollLive();
+    });
+    pollLive();
   }
 
   if (location.hash.startsWith('#move=')) handleMove();

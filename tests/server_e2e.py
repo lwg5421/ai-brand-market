@@ -193,13 +193,28 @@ with sync_playwright() as p:
 
     # ---------- 서버가 생기기 전 이 기기 기록 → 서버로 옮김 ----------
     pc_state = pc.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1'))")
-    local = {"v": 1, "nick": "옛기록", "createdAt": "2026-12-01T00:00:00Z", "live": pc_state["live"], "seenWeek": pc_state["seenWeek"]}
+    # 서버 없는 판에서 하던 기록처럼: 그 주 시세로 체결한 거래로 만듦
+    # (서버판 거래는 참가자 거래로 움직인 실시간 값으로 체결되므로, 서버 기록을 복사하면 '옛 기록'이 아님)
+    old_live = pc.evaluate("""() => {
+      const CFG = Object.assign({}, window.BALANCE, { gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {} });
+      const M = Engine.createMarket(window.MARKET_DATA, CFG);
+      const w = M.last;
+      let pf = Engine.newPortfolio(CFG, M.weeks[w]);
+      for (const [s, opt] of [[M.listed(w)[0], { qty: 3 }], [M.listed(w)[1], undefined]]) {
+        const r = Engine.buy(M, pf, s.id, 700000, w, Date.now(), opt);
+        r.fill.week = M.weeks[w];
+        delete r.fill.w;
+        pf = r.state;
+      }
+      return pf;
+    }""")
+    local = {"v": 1, "nick": "옛기록", "createdAt": "2026-12-01T00:00:00Z", "live": old_live, "seenWeek": pc_state["seenWeek"]}
     m_ctx, mig = new_page(browser, False, errors, storage=local)
     mig.goto(URL + "#/me")
     mig.wait_for_selector(".toast.show", timeout=8000)
     check("서버에 올렸어요" in mig.inner_text(".toast"), "예전에 이 기기에만 있던 기록은 서버로 옮김")
     check(bool(mig.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).server.token")), "옮긴 뒤 이 기기에 열쇠가 생김")
-    forged = dict(local, live=dict(pc_state["live"], cash=pc_state["live"]["cash"] + 5_000_000))
+    forged = dict(local, live=dict(old_live, cash=old_live["cash"] + 5_000_000))
     f_ctx, fake = new_page(browser, False, errors, storage=forged, net_ok=True)
     fake.goto(URL + "#/me")
     fake.wait_for_selector(".toast.show", timeout=8000)

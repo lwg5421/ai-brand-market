@@ -4,6 +4,7 @@
 // - 사고팔기는 서버가 같은 계산 코드(js/engine.js)로 직접 처리합니다. 기기가 보낸 자산 값은 믿지 않습니다.
 // - 다른 기기 연결: 10분짜리 1회용 코드(QR 또는 직접 입력)로 같은 기록에 새 열쇠를 줍니다.
 // - 주간 순위: 그 주 수익률로만 매깁니다. 거래 횟수는 보지 않습니다.
+// - 평일 실시간 값: 종목마다 서버가 갖고(live_px), 체결도 이 값으로 합니다. 화면은 /api/live를 몇 초마다 받아 봅니다.
 //
 // 비밀 값: LIMIT_SALT 하나 (잦은 요청을 셀 때 접속 주소를 섞는 소금값). GenRank API 키는 서버에도 두지 않습니다
 // (데이터는 배포할 때 data/market.js로 들어옴).
@@ -14,6 +15,13 @@ import * as C from './core.mjs';
 
 const game = C.makeGame({ DATA, BALANCE, BY_CAT });
 const { E, M, CFG, weeks, LAST } = game;
+
+const LR = E.curve.rules(CFG); // 실시간 값 규칙 (한도, 깊이, 돌아가는 속도)
+const LIVE_TTL = 2000;           // /api/live 결과를 이 서버 조각 안에서 다시 쓰는 시간 (모두가 몇 초마다 물어도 DB를 덜 읽게)
+const HIST_TTL = 5000;
+let liveCache = null;            // { at, week, data }
+const histCache = new Map();     // '주|종목' → { at, data }
+const kstDay = (t) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
 const PAIR_TTL = 10 * 60 * 1000;
 const CODE_ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // 헷갈리는 0, O, 1, I, L은 뺌 (31자)
@@ -231,24 +239,97 @@ const routes = {
     return json({ me: meOf(await getPlayer(env, player.id)) });
   },
 
+  // 사고팔기: 종목의 지금 실시간 값(x)에서 출발해 체결하고, 참가자 기록과 종목 값을 한 묶음으로 바꿉니다.
+  // 동시에 들어온 거래가 같은 x에서 출발해 서로 덮어쓰지 않게, 둘 다 rev가 그대로일 때만 바꾸고 아니면 다시 읽어 계산합니다.
   'POST /api/trade': async (req, env, now, t) => {
     const { player } = await auth(req, env, t);
     const body = await readBody(req);
     if (!(await limit(env, 'trade:' + player.id, 120, 60 * 1000, t))) throw new HttpError(429, '거래를 너무 빨리 했어요. 잠시 뒤 다시 해 주세요.');
+    const id = typeof body.id === 'string' ? body.id : '';
+    const known = M.stockById.has(id);
+    const week = weeks[LAST];
+    const day = kstDay(t);
     let p = player;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 6; i++) {
       if (i) p = await getPlayer(env, player.id);
+      const row = known ? await env.DB.prepare('SELECT x, t, week, day, n, rev FROM live_px WHERE id = ?').bind(id).first() : null;
+      const same = !!row && row.week === week;
+      // 같이 들어온 거래가 먼저 저장돼 다시 계산할 때도 시각이 뒤로 가지 않게
+      const tt = same && row.t > t ? row.t : t;
+      const x0 = same ? E.curve.decay(row.x, tt - row.t, LR) : 0;
+      const rev0 = row ? row.rev : 0;
       const cur = JSON.parse(p.live);
-      const r = C.trade(game, cur, body, now);
-      if (!r.ok) throw new HttpError(r.status, r.reason);
+      const r = C.trade(game, cur, body, now, { x0, R: LR });
+      if (!r.ok) throw new HttpError(r.status, r.reason, r.code === 'moved' ? { code: 'moved', live: liveItem(id, row, week, day, t) } : undefined);
       const live = JSON.stringify(r.state);
       // 이번 측정 주의 첫 거래면, 거래 직전에 가진 것을 남겨 둡니다(지난주 끝에 가진 것 = 이번 주 순위의 기준)
-      const holdPrev = p.trade_week === weeks[LAST] ? p.hold_prev : JSON.stringify(C.holdOf(cur));
-      const res = await env.DB.prepare('UPDATE players SET live = ?, hold = ?, hold_prev = ?, trade_week = ?, rev = rev + 1, updated_at = ? WHERE id = ? AND rev = ?')
-        .bind(live, JSON.stringify(C.holdOf(r.state)), holdPrev, weeks[LAST], t, p.id, p.rev).run();
-      if (res.meta.changes === 1) return json({ me: meOf({ ...p, live, rev: p.rev + 1 }), fill: r.fill });
+      const holdPrev = p.trade_week === week ? p.hold_prev : JSON.stringify(C.holdOf(cur));
+      const op = crypto.randomUUID();
+      const x1 = r.x1;
+      const ours = '(SELECT op FROM live_px WHERE id = ?) = ?';
+      const res = await env.DB.batch([
+        env.DB.prepare('INSERT OR IGNORE INTO live_px (id, week, x, t, day, n, rev) VALUES (?, ?, 0, ?, ?, 0, 0)').bind(id, week, tt, day),
+        env.DB.prepare(`UPDATE players SET live = ?, hold = ?, hold_prev = ?, trade_week = ?, rev = rev + 1, op = ?, updated_at = ?
+          WHERE id = ? AND rev = ? AND (SELECT rev FROM live_px WHERE id = ?) = ?`)
+          .bind(live, JSON.stringify(C.holdOf(r.state)), holdPrev, week, op, t, p.id, p.rev, id, rev0),
+        env.DB.prepare('UPDATE live_px SET week = ?, x = ?, t = ?, rev = rev + 1, op = ? WHERE id = ? AND rev = ? AND (SELECT op FROM players WHERE id = ?) = ?')
+          .bind(week, x1, tt, op, id, rev0, p.id, op),
+        env.DB.prepare(`INSERT INTO live_ev (id, week, t, x, side) SELECT ?, ?, ?, ?, ? WHERE ${ours}`)
+          .bind(id, week, tt, x1, body.side === 'buy' ? 1 : -1, id, op),
+        env.DB.prepare(`INSERT OR IGNORE INTO live_who (id, day, player) SELECT ?, ?, ? WHERE ${ours}`).bind(id, day, p.id, id, op),
+        env.DB.prepare('UPDATE live_px SET day = ?, n = (SELECT COUNT(*) FROM live_who WHERE id = ? AND day = ?) WHERE id = ? AND op = ? RETURNING n')
+          .bind(day, id, day, id, op),
+      ]);
+      if (res[1].meta.changes === 1) {
+        const got = res[5].results && res[5].results[0];
+        liveCache = null; // 이 서버 조각에서 바로 다음 /api/live가 새 값을 보게
+        histCache.delete(week + '|' + id);
+        return json({ me: meOf({ ...p, live, rev: p.rev + 1 }), fill: r.fill, live: [id, x1, tt, got ? got.n : 1, rev0 + 1] });
+      }
     }
-    throw new HttpError(409, '다른 기기에서 동시에 거래해서 저장하지 못했어요. 다시 해 주세요.');
+    throw new HttpError(409, '거래가 몰려서 저장하지 못했어요. 다시 해 주세요.');
+  },
+
+  // 지금 실시간 값: 이번 주에 거래가 있었던 종목만 [종목, x, 마지막 거래 시각, 오늘 거래한 사람 수, rev(거래마다 1씩 느는 번호)].
+  // x는 받은 쪽에서 시간에 따라 줄여 씁니다(js/engine.js curve.decay, 1분마다).
+  'GET /api/live': async (req, env, now, t) => {
+    const week = weeks[LAST];
+    const rt = Date.now();
+    if (!(liveCache && liveCache.week === week && rt - liveCache.at >= 0 && rt - liveCache.at < LIVE_TTL)) {
+      const day = kstDay(t);
+      const { results } = await env.DB.prepare('SELECT id, x, t, day, n, rev FROM live_px WHERE week = ?').bind(week).all();
+      const items = [];
+      for (const r of results) {
+        const n = r.day === day ? r.n : 0;
+        if (!n && Math.abs(E.curve.decay(r.x, t - r.t, LR)) < 1e-6) continue;
+        items.push([r.id, r.x, r.t, n, r.rev]);
+      }
+      liveCache = { at: rt, week, data: { week, items } };
+    }
+    return json(Object.assign({ now: t, open: C.marketState(game, now).open }, liveCache.data));
+  },
+
+  // 한 종목의 이번 주 흐름 (차트용): [[시각, x, 그 1분 사이 거래 수], ...]
+  'GET /api/live/hist': async (req, env, now, t) => {
+    const id = new URL(req.url).searchParams.get('id') || '';
+    if (!M.stockById.has(id)) throw new HttpError(404, '없는 종목이에요.');
+    const week = weeks[LAST];
+    const key = week + '|' + id;
+    const rt = Date.now();
+    const c = histCache.get(key);
+    if (c && rt - c.at >= 0 && rt - c.at < HIST_TTL) return json(c.data);
+    const { results } = await env.DB.prepare('SELECT t, x FROM live_ev WHERE week = ? AND id = ? ORDER BY t DESC LIMIT 5000').bind(week, id).all();
+    results.reverse();
+    const events = [];
+    for (const r of results) {
+      const last = events[events.length - 1];
+      if (last && r.t - last[0] < 60000) events[events.length - 1] = [r.t, r.x, last[2] + 1]; // 화면 쪽 저장소와 같이 1분에 한 점
+      else events.push([r.t, r.x, 1]);
+    }
+    const data = { week, id, events };
+    if (histCache.size > 400) histCache.clear();
+    histCache.set(key, { at: rt, data });
+    return json(data);
   },
 
   // 실전 처음부터 다시: 1,000만 원으로, 순위는 다음 결과부터
@@ -360,6 +441,11 @@ const routes = {
   },
 };
 
+// 거래를 거절할 때 같이 보내는 그 종목의 지금 값 (화면이 바로 맞추게)
+function liveItem(id, row, week, day, t) {
+  return row && row.week === week ? [id, row.x, row.t, row.day === day ? row.n : 0, row.rev] : [id, 0, t, 0, row ? row.rev : 0];
+}
+
 // 연결 코드 확인 (잦은 시도를 막고, claim이면 코드를 바로 지움)
 async function pairPlayer(req, env, t, consume) {
   if (!(await limit(env, 'pair:' + (await clientKey(req, env)), 30, 10 * 60 * 1000, t))) {
@@ -397,6 +483,8 @@ export default {
         ctx.waitUntil(env.DB.batch([
           env.DB.prepare('DELETE FROM limits WHERE reset_at < ?').bind(t),
           env.DB.prepare('DELETE FROM pair_codes WHERE expires_at < ?').bind(t),
+          env.DB.prepare('DELETE FROM live_ev WHERE week < ?').bind(weeks[LAST]),
+          env.DB.prepare('DELETE FROM live_who WHERE day < ?').bind(kstDay(t - 2 * 86400000)),
         ]));
       }
       return res;

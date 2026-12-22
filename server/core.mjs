@@ -65,9 +65,16 @@ export function holdOf(pf) {
   return { c: pf.cash, q };
 }
 
-/** req: { id, side: 'buy'|'sell', amount | qty, all } → { ok, state, fill } | { ok: false, reason, status }
- *  qty: 1주 단위 수량(정수). 금액 = 수량 × 그 주 시세라서 딱 그 수량만큼 사고팝니다. */
-export function trade(game, pf, req, now) {
+// 사기 창에 보인 1주 평균 가격(px)보다 이만큼 넘게 나빠졌으면 체결하지 않고 다시 확인하게 합니다
+// (창을 보는 사이 다른 참가자의 거래로 값이 움직였을 때). 좋아진 쪽은 그대로 체결합니다.
+export const SLIP = 0.01;
+export const MOVED_REASON = '그사이 값이 바뀌었어요. 바뀐 금액을 확인하고 다시 눌러 주세요.';
+
+/** req: { id, side: 'buy'|'sell', amount | qty, all, px } → { ok, state, fill, x1 } | { ok: false, reason, status, code }
+ *  qty: 1주 단위 수량(정수), amount: 금액(원, 수수료 빼기 전), all: 전부 팔기
+ *  live: { x0, R } 이면 평일 실시간 값으로 체결합니다(사는 만큼 오르고 파는 만큼 내리는 길을 따라). 없으면 그 주 시세로.
+ *  px: 화면에 보인 1주 평균 가격. 그보다 SLIP 넘게 나쁘면 거절(code: 'moved'). */
+export function trade(game, pf, req, now, live) {
   const st = marketState(game, now);
   if (!st.open) return { ok: false, reason: st.reason, status: 409 };
   const { M, E: En, LAST, weeks } = game;
@@ -75,29 +82,37 @@ export function trade(game, pf, req, now) {
   const side = req.side;
   if (side !== 'buy' && side !== 'sell') return { ok: false, reason: '사기인지 팔기인지 알 수 없어요.', status: 400 };
   const all = side === 'sell' && req.all === true;
-  // 금액은 숫자로만 받습니다 ("0x10", "1e3" 같은 글자를 숫자로 바꿔 받지 않게. 수량과 같은 기준)
-  let amount = typeof req.amount === 'number' ? req.amount : NaN;
-  if (!all && req.qty != null) {
+  let spec;
+  if (all) spec = { all: true };
+  else if (req.qty != null) {
     const q = req.qty;
     if (!(typeof q === 'number' && Number.isInteger(q) && q > 0 && q <= 1e9)) return { ok: false, reason: '수량을 확인해 주세요.', status: 400 };
-    const s = M.stockById.get(id);
-    if (!s) return { ok: false, reason: '없는 종목이에요.', status: 400 };
-    const pr = M.price(s, LAST);
-    if (!pr) return { ok: false, reason: side === 'buy' ? '지금은 이 종목을 살 수 없어요.' : '이번 주 시세가 없어 팔 수 없어요.', status: 400 };
-    amount = q * pr;
+    spec = { qty: q };
+  } else {
+    // 금액은 숫자로만 받습니다 ("0x10", "1e3" 같은 글자를 숫자로 바꿔 받지 않게. 수량과 같은 기준)
+    const amount = typeof req.amount === 'number' ? req.amount : NaN;
+    if (!(Number.isFinite(amount) && amount > 0 && amount <= 1e12)) return { ok: false, reason: '금액을 확인해 주세요.', status: 400 };
+    spec = { amount };
   }
-  if (!all && !(Number.isFinite(amount) && amount > 0 && amount <= 1e12)) return { ok: false, reason: '금액을 확인해 주세요.', status: 400 };
+  const px = req.px;
+  if (px != null && !(typeof px === 'number' && Number.isFinite(px) && px > 0 && px <= 1e12)) return { ok: false, reason: '가격을 확인해 주세요.', status: 400 };
   if (pf.tx.length >= MAX_TX) return { ok: false, reason: `거래 기록이 ${MAX_TX.toLocaleString('ko-KR')}건이 됐어요. 더 거래하려면 내 자산에서 처음부터 다시 해 주세요.`, status: 400 };
   // 거래 기록은 빼고 계산합니다(엔진이 상태를 통째로 복사하므로, 긴 기록을 매번 복사하지 않게)
   const light = { cash: pf.cash, pos: pf.pos, tx: [], startWeek: pf.startWeek };
-  const res = side === 'buy'
-    ? En.buy(M, light, id, amount, LAST, now.getTime())
-    : En.sell(M, light, id, all ? null : amount, LAST, now.getTime());
-  if (!res.ok) return { ok: false, reason: res.reason, status: 400 };
-  res.fill.week = weeks[LAST]; // 화면과 같은 모양: 주는 날짜 문자열로
-  delete res.fill.w;
-  const state = { cash: res.state.cash, pos: res.state.pos, tx: pf.tx.concat([res.fill]), startWeek: pf.startWeek };
-  return { ok: true, state, fill: res.fill };
+  const q = En.quote(M, light, id, side, spec, LAST, live || null);
+  if (!q.ok) return { ok: false, reason: q.reason, status: 400 };
+  if (px != null && (side === 'buy' ? q.price > px * (1 + SLIP) : q.price < px * (1 - SLIP))) {
+    return { ok: false, reason: MOVED_REASON, status: 409, code: 'moved' };
+  }
+  // 체결: 위와 같은 계산(같은 x)이라 미리 본 값 그대로 반영됩니다
+  const done = side === 'buy'
+    ? En.buy(M, light, id, spec.amount, LAST, now.getTime(), { qty: spec.qty, live: live || null })
+    : En.sell(M, light, id, spec.all ? null : spec.amount, LAST, now.getTime(), { qty: spec.qty, live: live || null });
+  if (!done.ok) return { ok: false, reason: done.reason, status: 400 };
+  done.fill.week = weeks[LAST]; // 화면과 같은 모양: 주는 날짜 문자열로
+  delete done.fill.w;
+  const state = { cash: done.state.cash, pos: done.state.pos, tx: pf.tx.concat([done.fill]), startWeek: pf.startWeek };
+  return { ok: true, state, fill: done.fill, x1: done.x1 };
 }
 
 /* ---------- 들어온 기록 검사 ---------- */

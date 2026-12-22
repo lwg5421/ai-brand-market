@@ -1251,7 +1251,7 @@
         else if (!listed) note = M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
         const canBuy = ctx.canTrade && listed && p != null;
         const canSell = ctx.canTrade && !!pos && p != null;
-        const room = p != null ? E.maxBuy(M, ctx.pf, s.id, w) : 0;
+        const room = p != null ? (ctx.room ? ctx.room(s) : E.maxBuy(M, ctx.pf, s.id, w)) : 0;
         cta = `<div class="cta-bar">
           <div class="cta-info"><p class="cta-head">주문</p>
             <dl class="cta-facts">

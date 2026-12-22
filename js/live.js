@@ -2,81 +2,29 @@
  * 평일 실시간 시세
  * - 기준가: GenRank 주간 데이터로 정한 이번 주 시세 (engine.js price). 순위와 수익률은 이 값으로만 계산합니다.
  * - 평일에는 참가자가 사고팔 때마다 값이 움직입니다. 100만 원어치를 사면 약 1% 오릅니다(깊이 1억 원).
- * - 기준가에서 위아래 10%를 넘지 않고, 거래가 없으면 3시간마다 기준가와의 차이가 절반으로 줄어듭니다.
+ * - 기준가에서 위아래 10%를 넘지 않고, 거래가 없으면 3시간마다 기준가와의 차이가 절반으로 줄어듭니다(1분마다 조금씩).
  * - 사서 바로 팔면 수수료를 빼고 정확히 제자리입니다(오른 길로 그대로 내려오며 팔림). 혼자 사고팔아 돈을 벌 수 없습니다.
  *
- * 이 파일: 계산(서버와 화면이 같이 씀), 화면 쪽 저장소(받은 값 보관과 알림), 미리보기(이 컴퓨터에서만 가짜 거래 흘리기)
+ * 이 파일: 화면 쪽 저장소(받은 값 보관과 알림), 미리보기(이 컴퓨터에서만 가짜 거래 흘리기). 계산은 js/engine.js(curve)
  * 값 x = 기준가에서 벗어난 비율 (0.012 = 기준가보다 1.2% 높음)
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.LIVE = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./engine.js'));
+  else root.LIVE = factory(root.Engine);
+})(typeof self !== 'undefined' ? self : this, function (Engine) {
   'use strict';
 
-  function rules(cfg) {
-    const L = (cfg && cfg.live) || {};
-    return { cap: L.cap != null ? L.cap : 0.1, depth: L.depth || 1e8, half: (L.halfLifeMin || 180) * 60000 };
-  }
-
-  // 거래가 없는 동안 기준가 쪽으로 돌아감
-  function decay(x, dt, R) {
-    if (!x || !(dt > 0)) return x || 0;
-    const v = x * Math.pow(0.5, dt / R.half);
-    return Math.abs(v) < 1e-7 ? 0 : v;
-  }
-
-  // 살 때: 금액(수수료 빼고) → 받는 수량과 움직인 뒤 x. 위 한도를 넘는 몫은 한도 가격에 삽니다.
-  function buyMove(B, x0, amount, R) {
-    const L = R.depth;
-    const a1 = Math.min(amount, L * Math.max(0, R.cap - x0));
-    const x1 = x0 + a1 / L;
-    let qty = (L / B) * Math.log((1 + x1) / (1 + x0));
-    if (amount > a1) qty += (amount - a1) / (B * (1 + x1));
-    return { qty, x1 };
-  }
-
-  // 살 때: 수량 → 드는 돈(수수료 빼기 전)과 움직인 뒤 x. buyMove의 거꾸로입니다(1주 단위로 살 때).
-  function buyCost(B, x0, qty, R) {
-    const L = R.depth;
-    const room = Math.max(0, R.cap - x0);
-    const qFull = room > 0 ? (L / B) * Math.log((1 + R.cap) / (1 + x0)) : 0;
-    if (qty <= qFull) {
-      const x1 = (1 + x0) * Math.exp((qty * B) / L) - 1;
-      return { amount: L * (x1 - x0), x1 };
-    }
-    const xTop = x0 + room;
-    return { amount: L * room + (qty - qFull) * B * (1 + xTop), x1: xTop };
-  }
-
-  // 팔 때: 수량 → 받는 돈(수수료 빼기 전)과 움직인 뒤 x. 아래 한도를 넘는 몫은 한도 가격에 팝니다.
-  function sellMove(B, x0, qty, R) {
-    const L = R.depth;
-    const floor = -R.cap;
-    const qFull = x0 > floor ? (L / B) * Math.log((1 + x0) / (1 + floor)) : 0;
-    if (qty <= qFull) {
-      const x1 = (1 + x0) * Math.exp((-qty * B) / L) - 1;
-      return { gross: L * (x0 - x1), x1 };
-    }
-    return { gross: L * Math.max(0, x0 - floor) + (qty - qFull) * B * (1 + floor), x1: floor };
-  }
-
-  // 팔 때: 받고 싶은 돈 → 팔아야 하는 수량
-  function sellQty(B, x0, amount, R) {
-    const L = R.depth;
-    const floor = -R.cap;
-    const aFull = L * Math.max(0, x0 - floor);
-    if (amount <= aFull) return (L / B) * Math.log((1 + x0) / (1 + x0 - amount / L));
-    const qFull = x0 > floor ? (L / B) * Math.log((1 + x0) / (1 + floor)) : 0;
-    return qFull + (amount - aFull) / (B * (1 + floor));
-  }
+  // 값이 움직이는 계산은 엔진(js/engine.js)에 있습니다. 사기 창의 미리 보기와 실제 체결(화면·서버)이 같은 계산을 씁니다.
+  const { rules, decay, buyMove, buyCost, sellMove, sellQty } = Engine.curve;
 
   /* ---------- 화면 쪽 저장소 ---------- */
 
   // opts: { M, CFG, now: () => ms }
   function createStore(opts) {
     const { M, CFG } = opts;
-    const now = opts.now || (() => Date.now());
+    const clock = opts.now || (() => Date.now());
+    let skew = 0;            // 서버 시각 - 이 기기 시각 (서버에서 받은 값이 기준가 쪽으로 돌아가는 속도를 서버와 맞춤)
+    const now = () => clock() + skew;
     const R = rules(CFG);
     const LAST = M.last;
     const cur = new Map();   // id → { x, t, n }
@@ -91,11 +39,18 @@
 
     const api = {
       R,
+      now,
+      setClock(serverNow) { if (Number.isFinite(serverNow)) skew = serverNow - clock(); },
       get status() { return status; },
       get source() { return source; },
       get lastTrade() { return lastTrade; },
       on(fn) { subs.add(fn); return () => subs.delete(fn); },
-      setStatus(s, src) { status = s; if (src) source = src; emit({ type: 'status', status: s }); },
+      setStatus(s, src) {
+        const changed = s !== status;
+        status = s;
+        if (src) source = src;
+        if (changed) emit({ type: 'status', status: s });
+      },
       // 화면에 실시간 값을 쓰는지
       active() { return status !== 'off'; },
       // 값 넣기 (서버나 미리보기에서). side가 있으면 방금 거래
@@ -108,10 +63,34 @@
         if (side) lastTrade = { id, side, t };
         emit({ type: 'tick', id, side: side || null });
       },
-      setHistory(id, events) { hist.set(id, events.slice()); },
+      // 서버에서 받은 값. rev는 종목마다 거래할 때마다 1씩 늘어나는 번호입니다.
+      // 이미 받은 것보다 작으면 늦게 도착한 옛 값이라 버리고, 같으면 사람 수만 고치고(날이 바뀜), 크면 새 거래로 넣습니다(차트 점 하나).
+      // side가 있으면 이 기기에서 방금 한 거래
+      sync(id, x, t, n, rev, side) {
+        const e = cur.get(id);
+        if (e && e.rev != null && rev <= e.rev) {
+          if (rev === e.rev && e.n !== n) { e.n = n; emit({ type: 'tick', id, side: null }); }
+          return;
+        }
+        api.put(id, x, t, n, side);
+        cur.get(id).rev = rev;
+      },
+      // 받은 이번 주 흐름으로 바꿉니다. 받는 사이 더 늦은 거래를 받았으면 그 값을 끝에 붙입니다
+      setHistory(id, events) {
+        const h = events.slice();
+        const e = cur.get(id);
+        const last = h[h.length - 1];
+        if (e && (!last || e.t > last[0])) {
+          if (last && e.t - last[0] < 60000) h[h.length - 1] = [e.t, e.x, (last[2] || 1) + 1];
+          else h.push([e.t, e.x, 1]);
+        }
+        hist.set(id, h);
+      },
       clear() { cur.clear(); hist.clear(); lastTrade = null; },
       x: xOf,
       people(id) { const e = cur.get(id); return e ? e.n : 0; },
+      // 이 종목 값의 판 번호: 새 거래를 받으면 바뀜 (서버에서 받은 것은 rev, 아니면 마지막 거래 시각. 받은 것이 없으면 0)
+      version(id) { const e = cur.get(id); return e ? (e.rev != null ? e.rev : e.t) : 0; },
       base(s) { return M.price(s, LAST); },
       // 지금 값 (호가 단위로 맞춤). 실시간이 없으면 기준가
       price(s, at) {
@@ -226,15 +205,12 @@
       n.set(s.id, Math.max(1, (n.get(s.id) || 0) + (rand() < 0.6 ? 1 : 0)));
       return { x1, side: buy ? 'buy' : 'sell' };
     };
-    // 내 거래도 값에 반영 (미리보기에서 내가 산 만큼 오르는 걸 보려고)
-    const mine = (id, side, amount) => {
+    // 내 거래도 값에 반영: 체결 계산이 정한 거래 뒤 값(x1)을 그대로 씁니다 (사기 창에 보인 값 = 체결 값)
+    const mine = (id, side, x1) => {
       const s = M.stockById.get(id);
       const B = s && M.price(s, LAST);
-      if (!B) return;
+      if (!B || !Number.isFinite(x1)) return;
       const t = now();
-      const e = state.get(id) || { x: 0, t };
-      const x0 = decay(e.x, t - e.t, R);
-      const x1 = side === 'buy' ? buyMove(B, x0, amount, R).x1 : sellMove(B, x0, amount / (B * (1 + x0)), R).x1;
       state.set(id, { x: x1, t });
       n.set(id, (n.get(id) || 0) + 1);
       store.put(id, x1, t, n.get(id), side);

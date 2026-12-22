@@ -170,3 +170,109 @@ test('주간 순위: 그 주 수익률로만, 결과가 나온 뒤 들어온 사
   if (pr > 0) assert.ok(['a', 'e'].includes(R.list[0].id));
   assert.equal(R.index, g.M.indexReturn(w));
 });
+
+/* ---------- 평일 실시간 값으로 체결 (사는 만큼 오르고 파는 만큼 내림) ---------- */
+const LR = g.E.curve.rules(g.CFG);
+const L = (x0) => ({ x0, R: LR });
+const newPf = () => g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+
+test('실시간 값: 거래가 없으면 1분마다만 기준가 쪽으로 돌아감 (3시간이면 절반)', () => {
+  const { decay } = g.E.curve;
+  assert.equal(decay(0.05, 59_999, LR), 0.05); // 1분 안에는 그대로라 사기 창에 보인 값으로 체결
+  assert.ok(decay(0.05, 60_000, LR) < 0.05);
+  assert.equal(decay(0.05, 60_000, LR), decay(0.05, 119_999, LR));
+  assert.ok(Math.abs(decay(0.05, 180 * 60_000, LR) - 0.025) < 1e-12);
+  assert.equal(decay(0.05, -5, LR), 0.05); // 기기 시계가 조금 뒤여도 그대로
+});
+
+test('실시간 체결: 사기 창에 보인 금액(quote) 그대로 체결하고, 수량으로 사면 딱 그 수량', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  for (const x0 of [0, 0.03, -0.04]) {
+    const pf = newPf();
+    const q = g.E.quote(g.M, pf, s.id, 'buy', { qty: 7 }, g.LAST, L(x0));
+    assert.equal(q.ok, true);
+    assert.ok(Number.isInteger(q.amount), '수량으로 살 때 금액은 원 단위');
+    const r = C.trade(g, pf, { id: s.id, side: 'buy', qty: 7, px: q.price }, TUE, L(x0));
+    assert.equal(r.ok, true);
+    assert.equal(r.fill.qty, 7);
+    assert.equal(r.fill.amount, q.amount);
+    assert.equal(r.fill.fee, q.fee);
+    assert.equal(r.state.cash, pf.cash - q.amount - q.fee);
+    assert.equal(r.x1, q.x1);
+    // 사는 만큼 값이 오르고, 1주 평균 가격은 출발 값과 끝 값 사이
+    assert.ok(q.x1 > x0 && q.price > B * (1 + x0) && q.price < B * (1 + q.x1));
+    const qa = g.E.quote(g.M, pf, s.id, 'buy', { amount: 1_234_567 }, g.LAST, L(x0));
+    const ra = C.trade(g, pf, { id: s.id, side: 'buy', amount: 1_234_567, px: qa.price }, TUE, L(x0));
+    assert.equal(ra.fill.amount, 1_234_567);
+    assert.equal(ra.fill.qty, qa.qty);
+    assert.equal(ra.state.cash, pf.cash - 1_234_567 - qa.fee);
+    // 팔기: 수량, 전부. 산 만큼 다 팔면 값이 출발한 자리로 돌아옴
+    const qs = g.E.quote(g.M, r.state, s.id, 'sell', { qty: 3 }, g.LAST, L(r.x1));
+    const rs = C.trade(g, r.state, { id: s.id, side: 'sell', qty: 3, px: qs.price }, TUE, L(r.x1));
+    assert.equal(rs.fill.qty, 3);
+    assert.ok(Math.abs(rs.state.cash - (r.state.cash + qs.amount - qs.fee)) < 1e-6);
+    const qall = g.E.quote(g.M, rs.state, s.id, 'sell', { all: true }, g.LAST, L(rs.x1));
+    const rall = C.trade(g, rs.state, { id: s.id, side: 'sell', all: true, px: qall.price }, TUE, L(rs.x1));
+    assert.equal(Object.keys(rall.state.pos).length, 0);
+    assert.ok(Math.abs(rall.x1 - x0) < 1e-12, `${rall.x1} vs ${x0}`);
+  }
+});
+
+test('혼자 사고팔아 돈을 벌 수 없음: 바로 되팔면 수수료만 빠지고, 기다렸다 팔면 더 잃음', () => {
+  const s = firstListed(g.LAST);
+  const { decay } = g.E.curve;
+  const pf = newPf();
+  const b = C.trade(g, pf, { id: s.id, side: 'buy', amount: 2_000_000 }, TUE, L(0));
+  const now = C.trade(g, b.state, { id: s.id, side: 'sell', all: true }, TUE, L(b.x1));
+  assert.ok(Math.abs(now.fill.amount - 2_000_000) <= 1, `바로 되판 금액 ${now.fill.amount}`);
+  assert.ok(Math.abs(now.state.cash - (pf.cash - b.fill.fee - now.fill.fee)) < 1e-6);
+  const later = C.trade(g, b.state, { id: s.id, side: 'sell', all: true }, TUE, L(decay(b.x1, 30 * 60_000, LR)));
+  assert.ok(later.state.cash < now.state.cash, '30분 뒤에 팔면 더 적게 받음');
+  // 잘게 여러 번 사고팔아도 현금이 늘지 않음
+  let st = pf;
+  let x = 0;
+  for (let i = 0; i < 20; i++) {
+    const r1 = C.trade(g, st, { id: s.id, side: 'buy', amount: 100_000 + i * 7_919 }, TUE, L(x));
+    const r2 = C.trade(g, r1.state, { id: s.id, side: 'sell', all: true }, TUE, L(r1.x1));
+    assert.ok(r2.state.cash < st.cash);
+    st = r2.state;
+    x = r2.x1;
+  }
+});
+
+test('혼자 움직일 수 있는 값: 한 종목 30% 한도라 약 3%까지, 한도는 기준가로 잼', () => {
+  const s = firstListed(g.LAST);
+  const pf = newPf();
+  const lim = g.E.buyLimit(g.M, pf, s.id, g.LAST, L(0));
+  const r = C.trade(g, pf, { id: s.id, side: 'buy', amount: lim.amount }, TUE, L(0));
+  assert.equal(r.ok, true);
+  assert.ok(r.x1 > 0.02 && r.x1 <= 0.031, `혼자 올린 값 ${r.x1}`);
+  const B = g.M.price(s, g.LAST);
+  const qMax = Math.floor((g.CFG.maxWeight * g.E.totalValue(g.M, pf, g.LAST)) / B);
+  assert.equal(g.E.quote(g.M, pf, s.id, 'buy', { qty: qMax }, g.LAST, L(0.05)).ok, true);
+  const over = g.E.quote(g.M, pf, s.id, 'buy', { qty: qMax + 1 }, g.LAST, L(0.05));
+  assert.equal(over.ok, false);
+  assert.match(over.reason, /30%/);
+  assert.ok(over.amount > 0 && over.qty === qMax + 1, '한도를 넘어도 금액은 계산해 줌(사기 창에 보여 주려고)');
+  const poor = g.E.quote(g.M, pf, s.id, 'buy', { amount: 20_000_000 }, g.LAST, L(0));
+  assert.equal(poor.ok, false);
+  assert.match(poor.reason, /현금/);
+});
+
+test('그사이 값이 바뀌면 거절: 보인 1주 평균 가격보다 1% 넘게 나쁘면 다시 확인, 좋아지면 체결', () => {
+  const s = firstListed(g.LAST);
+  const pf = newPf();
+  const q = g.E.quote(g.M, pf, s.id, 'buy', { qty: 5 }, g.LAST, L(0));
+  const up = C.trade(g, pf, { id: s.id, side: 'buy', qty: 5, px: q.price }, TUE, L(0.02)); // 다른 참가자가 2% 올려 놓음
+  assert.equal(up.ok, false);
+  assert.equal(up.status, 409);
+  assert.equal(up.code, 'moved');
+  assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', qty: 5, px: q.price }, TUE, L(0.005)).ok, true);
+  assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', qty: 5, px: q.price }, TUE, L(-0.03)).ok, true);
+  const held = C.trade(g, pf, { id: s.id, side: 'buy', qty: 5 }, TUE, L(0)).state;
+  const qs = g.E.quote(g.M, held, s.id, 'sell', { all: true }, g.LAST, L(0));
+  assert.equal(C.trade(g, held, { id: s.id, side: 'sell', all: true, px: qs.price }, TUE, L(-0.02)).code, 'moved');
+  assert.equal(C.trade(g, held, { id: s.id, side: 'sell', all: true, px: qs.price }, TUE, L(0.02)).ok, true);
+  for (const bad of [-1, 0, '100', NaN, Infinity]) assert.equal(C.trade(g, pf, { id: s.id, side: 'buy', qty: 1, px: bad }, TUE, L(0)).status, 400, `px ${bad}`);
+});

@@ -1,4 +1,4 @@
-"""평단가와 차트 봉 단위를 실제 브라우저로 확인하는 점검.
+"""사기·팔기 금액, 평단가, 차트 봉 단위를 실제 브라우저로 확인하는 점검.
 
     python tests/trade_check.py                          # 서버 없는 판 + 미리보기(실시간 값): _site/를 만들어 이 컴퓨터 안에서 띄움
     python tests/trade_check.py http://127.0.0.1:8787/   # 서버판 (npm run dev 로 띄운 뒤)
@@ -12,6 +12,9 @@
 3) 차트(실시간이 있을 때): 봉 단위 1분·5분·30분·1시간·주간, 고른 것만 눌림, PC 60개·휴대폰 40개 안쪽, 단위에 맞는 눈금,
    다른 종목·새로 열기에도 기억. 평단가 점선(기준가와 같으면 한 줄로 합침), 주간 차트는 평단가까지 보이게 범위를 넓히고
    손을 대면 십자선이 그린 자리와 같은 곳에 옴. 휴대폰에서 버튼이 한 줄에 들어가고 가로로 넘치지 않음.
+0) 사기 창에 보인 금액 = 실제로 낸 돈(실시간 값으로 체결): 수량으로·금액으로 살 때 줄어든 현금 = 보인 주문 금액 + 수수료,
+   받은 수량 = 보인 수량, 산 뒤 1주 값 = 보인 '주문 뒤 가격', 팔 때 늘어난 현금 = 보인 금액 - 수수료.
+   서버판: 다른 기기(로그인하지 않은 브라우저)에서도 몇 초 안에 값이 같이 움직이고, 산 만큼 다 팔면 값이 제자리로 돌아옴.
 필요: pip install playwright
 """
 import functools
@@ -106,6 +109,35 @@ def go(pg):
     pg.wait_for_timeout(250)
 
 
+MOVED = '그사이 값이 바뀌었어요'
+
+
+def shown(pg):
+    """사기 창에 지금 보인 숫자"""
+    return pg.evaluate(r"""() => {
+      const t = (s) => { const e = document.querySelector('#sheet-root ' + s); return e ? e.textContent : null; };
+      return { sum: t('#sum'), fee: t('#fee'), qty: t('#qty'), avg: t('#avg'), after: t('#after'), err: t('#trade-err') };
+    }""")
+
+
+def go_exact(pg):
+    """누르기 직전에 보인 숫자를 읽고 체결. 누르는 순간 값이 움직여 '그사이 값이 바뀌었어요'가 나오면 새 숫자로 다시 누름"""
+    for _ in range(4):
+        before = shown(pg)
+        pg.click('#trade-go')
+        pg.wait_for_function("!!document.querySelector('.toast.show') || (document.querySelector('#sheet-root #trade-err') || {}).textContent.includes('그사이 값이 바뀌었어요')", timeout=30000)
+        if pg.locator('.toast.show').count():
+            pg.wait_for_function("!document.querySelector('#sheet-root .sheet')", timeout=30000)
+            pg.wait_for_timeout(300)
+            return before
+        pg.wait_for_timeout(200)
+    raise AssertionError('값이 계속 바뀌어 체결하지 못함')
+
+
+def big(pg):
+    return money(pg.inner_text('#big-price'))[0]
+
+
 def unit(pg, u):
     if pg.locator(f'[data-unit={u}]').count() and pg.get_attribute(f'[data-unit={u}]', 'aria-pressed') != 'true':
         pg.click(f'[data-unit={u}]')
@@ -132,6 +164,100 @@ with sync_playwright() as p:
         # 파일 요청이 끊기면(일부러 막은 app.js, 화면을 옮기며 취소된 것은 빼고) 오류로: 끊긴 채 그려진 화면을 시험하지 않게
         pg.on('requestfailed', lambda r: None if r.url.endswith('/js/app.js') or 'ERR_ABORTED' in str(r.failure) else errs.append(f'요청 끊김: {r.url} {r.failure}'))
         return c, pg
+
+    # ---------- 0. 사기 창에 보인 금액 = 실제로 낸 돈 ----------
+    c, pg = ctx(1280)
+    start(pg, '금액확인')
+    hrefs0 = buyable_stocks(pg)
+    # 미리보기는 업종 1~3위에 가짜 거래가 몰리므로, 값이 덜 흔들리는 6위 아래 종목으로
+    h0 = None
+    for cand in (hrefs0[5:] + hrefs0[:5]):
+        pg.goto(cand)
+        ready(pg)
+        settle(pg)
+        if pg.locator('button[data-side=buy]').count() and not pg.locator('button[data-side=buy]').is_disabled():
+            h0 = cand
+            break
+    check('금액 확인용 종목 찾음', h0 is not None)
+    sid0 = pg.evaluate('PAGE.id')
+    st0 = lambda: pg.evaluate(f"(() => {{ const s = JSON.parse(localStorage.getItem('{STORE}')); return [s.live.cash, s.live.pos[{json.dumps(sid0)}] || null]; }})()")
+    pg.wait_for_function("(document.querySelector('#app .live-pill') || {}).textContent === '" + ('실시간' if SERVER else '실시간 미리보기') + "'", timeout=20000)
+    check('실시간 표시: ' + ('서버판은 서버에서 받은 값(미리보기 아님)' if SERVER else '서버 없는 판은 미리보기라고 보임'), True)
+    big0 = big(pg)
+    cash_a, _ = st0()
+    # 수량으로 사기
+    open_side(pg, 'buy')
+    unit(pg, 'qty')
+    for _ in range(4):
+        pg.click("[data-step='1']")
+    v = go_exact(pg)
+    cash_b, pos_b = st0()
+    sum_, fee_ = money(v['sum'])[0], money(v['fee'])[0]
+    check(f"수량으로 살 때: 줄어든 현금 = 보인 주문 금액 {sum_:,}원 + 수수료 {fee_:,}원", round(cash_a - cash_b) == sum_ + fee_, f'{cash_a - cash_b}')
+    check('수량으로 살 때: 받은 수량 = 고른 4주', pos_b and abs(pos_b['qty'] - 4) < 1e-9, str(pos_b))
+    if v['after']:
+        check(f"산 뒤 1주 값 = 사기 창의 주문 뒤 가격({money(v['after'])[0]:,}원)", big(pg) == money(v['after'])[0], f'{big(pg)}')
+    # 금액으로 사기 (100만 원: 값이 약 1% 오름)
+    p_before = big(pg)
+    open_side(pg, 'buy')
+    unit(pg, 'won')
+    pg.fill('#amt', '1000000')
+    pg.dispatch_event('#amt', 'input')
+    v = go_exact(pg)
+    cash_c, pos_c = st0()
+    fee_ = money(v['fee'])[0]
+    want_q = float(v['qty'].replace(',', '').replace('주', ''))
+    got_q = pos_c['qty'] - pos_b['qty']
+    check(f"금액으로 살 때: 줄어든 현금 = 100만 원 + 보인 수수료 {fee_:,}원", round(cash_b - cash_c) == 1_000_000 + fee_, f'{cash_b - cash_c}')
+    check(f"금액으로 살 때: 받은 수량 = 보인 {v['qty']}", abs(got_q - want_q) < 0.00006 * max(1, want_q), f'{got_q}')
+    if v['after']:
+        p_after = big(pg)
+        check(f"100만 원어치 사면 값이 오름({p_before:,} → {p_after:,}원), 사기 창의 주문 뒤 가격과 같음", p_after > p_before and p_after == money(v['after'])[0], f"{v['after']}")
+        avg_ = money(v['avg'])[0]
+        check(f"예상 평균 가격({avg_:,}원) = 낸 금액 ÷ 받은 수량", abs(avg_ - 1_000_000 / got_q) <= 0.5, f'{1_000_000 / got_q}')
+    # 수량으로 팔기
+    open_side(pg, 'sell')
+    unit(pg, 'qty')
+    pg.click("[data-step='1']")
+    pg.click("[data-step='1']")
+    v = go_exact(pg)
+    cash_d, pos_d = st0()
+    sum_, fee_ = money(v['sum'])[0], money(v['fee'])[0]
+    check(f"수량으로 팔 때: 늘어난 현금 = 보인 주문 금액 {sum_:,}원 - 수수료 {fee_:,}원", abs((cash_d - cash_c) - (sum_ - fee_)) <= 1, f'{cash_d - cash_c}')
+    check('수량으로 팔 때: 판 수량 = 고른 2주', abs(pos_c['qty'] - pos_d['qty'] - 2) < 1e-9)
+
+    if SERVER:
+        # 다른 기기(로그인하지 않은 휴대폰)에서도 값이 같이 움직임
+        c2, p2 = ctx(390, 844)
+        p2.goto(h0)
+        ready(p2)
+        settle(p2)
+        p2.wait_for_function("(document.querySelector('#app .live-pill') || {}).textContent === '실시간'", timeout=20000)
+        check('다른 기기: 처음 열 때부터 지금 값(이 기기에서 산 뒤 값)', big(p2) == big(pg), f'{big(p2)} vs {big(pg)}')
+        q0 = big(p2)
+        open_side(pg, 'buy')
+        unit(pg, 'won')
+        pg.fill('#amt', '500000')
+        pg.dispatch_event('#amt', 'input')
+        go_exact(pg)
+        mine = big(pg)
+        try:
+            p2.wait_for_function(f"(() => {{ const e = document.querySelector('#big-price'); return e && Number(e.textContent.replace(/[^0-9]/g, '')) === {mine}; }})()", timeout=15000)
+            same = True
+        except Exception:
+            same = False
+        check(f'다른 기기: 15초 안에 같은 값으로 움직임({q0:,} → {mine:,}원)', same and mine > q0, f'{big(p2)}')
+        line = p2.inner_text('[data-live-line]') if p2.locator('[data-live-line]').count() else ''
+        check('다른 기기: 기준가에서 참가자 거래로 얼마나 움직였는지 보임', '참가자 거래로' in line and '명 거래' in line, line)
+        c2.close()
+        # 산 만큼 다 팔면 값이 처음 자리로 (혼자 사고팔아 값을 올려 둘 수 없음)
+        open_side(pg, 'sell')
+        pg.click("[data-q='all']")
+        go_exact(pg)
+        check(f'산 만큼 다 팔면 값이 제자리({big0:,}원)', big(pg) == big0, f'{big(pg)}')
+        cash_e, pos_e = st0()
+        check('다 팔면 현금이 처음보다 적음(수수료만큼 잃고, 혼자 사고팔아 벌 수 없음)', pos_e is None and cash_e < cash_a, f'{cash_e} vs {cash_a}')
+    c.close()
 
     # ---------- 1. 평단가 ----------
     c, pg = ctx(1536)
