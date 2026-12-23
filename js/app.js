@@ -969,9 +969,10 @@
           if (previewCtl && live) previewCtl.mine(id, side, res.x1); // 미리보기: 내 거래도 값에 반영 (체결 계산이 정한 값 그대로)
         }
         closeSheet();
-        // 서버의 값이 1% 안에서 움직여 보인 금액과 다르게 체결됐으면 실제 금액을 알려 줌
-        const moved = Math.round(fill.amount) !== Math.round(q.amount);
-        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}${moved ? ` (그사이 값이 바뀌어 ${won(fill.amount)})` : ''}`);
+        // 서버의 값이 1% 안에서 움직여 보인 것과 다르게 체결됐으면 실제로 바뀐 것을 알려 줌: 금액, 또는 금액으로 사고팔 때는 수량
+        const moved = Math.round(fill.amount) !== Math.round(q.amount) ? won(fill.amount)
+          : qtyFmt(fill.qty) !== qtyFmt(q.qty) ? `${qtyFmt(fill.qty)}주` : '';
+        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}${moved ? ` (그사이 값이 바뀌어 ${moved})` : ''}`);
         render();
       });
       update();

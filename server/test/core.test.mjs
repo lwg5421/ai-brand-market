@@ -328,3 +328,95 @@ test('차트 흐름: 거래가 쉬지 않고 이어져도 1분에 한 점, 화�
   const hour = 3600000;
   assert.deepEqual(remote.candles(s, t0 - 15000, tie + hour, 5 * 60000), local.candles(s, t0 - 15000, tie + hour, 5 * 60000), '5분 봉도 같음');
 });
+
+test('현금은 0 아래로 가지 않음: 원 아래 끝수가 있는 현금으로 "최대"를 사도, 실시간이든 그 주 시세든', () => {
+  const g = C.makeGame(D);
+  const R = g.E.curve.rules(g.CFG);
+  const L = g.M.listed(g.LAST);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  let n = 0;
+  for (let i = 0; i < 10000; i++) {
+    const s = L[Math.floor(rnd() * L.length)];
+    const big = L[(L.indexOf(s) + 1) % L.length];
+    const cash = 1000 + rnd() * 3_000_000; // 예전 엔진에서 판 뒤처럼 원 아래 끝수가 있는 현금
+    const pf = { cash, pos: { [big.id]: { qty: (cash * 20) / g.M.price(big, g.LAST), cost: 1 } }, tx: [], startWeek: g.weeks[g.LAST] };
+    const live = rnd() < 0.5 ? null : { x0: (rnd() - 0.5) * 0.2, R };
+    const lim = g.E.buyLimit(g.M, pf, s.id, g.LAST, live);
+    if (!(lim.amount > 0)) continue;
+    const r = g.E.buy(g.M, pf, s.id, lim.amount, g.LAST, 1, { live });
+    assert.equal(r.ok, true, `최대 금액은 살 수 있어야 함 (${s.id}, 현금 ${cash})`);
+    assert.ok(r.state.cash >= 0, `현금 ${r.state.cash} (${s.id}, 현금 ${cash}, ${lim.amount} + ${r.fill.fee})`);
+    n++;
+  }
+  assert.ok(n > 9000);
+  // 1원이라도 넘으면 거절
+  const s = L[3];
+  const pf = { cash: 100_000.4, pos: { [L[4].id]: { qty: 2_000_000 / g.M.price(L[4], g.LAST), cost: 1 } }, tx: [], startWeek: g.weeks[g.LAST] };
+  const lim = g.E.buyLimit(g.M, pf, s.id, g.LAST, null);
+  assert.ok(lim.amount < lim.room, '현금이 먼저 걸리는 경우');
+  const q = g.E.quote(g.M, pf, s.id, 'buy', { amount: lim.amount + 1 }, g.LAST, null);
+  assert.equal(q.ok, false);
+  assert.match(q.reason, /현금/);
+});
+
+test('팔면 현금이 정확히 판 금액 - 수수료만큼 늘고, 판 금액은 원 단위 (보인 금액 = 기록 = 현금)', () => {
+  const g = C.makeGame(D);
+  const R = g.E.curve.rules(g.CFG);
+  const s = g.M.listed(g.LAST)[5];
+  for (const x0 of [null, 0.031, -0.047]) {
+    const live = x0 == null ? null : { x0, R };
+    let pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+    pf = g.E.buy(g.M, pf, s.id, 1_234_567, g.LAST, 1, { live }).state; // 금액으로 사서 수량에 소수
+    for (const spec of [{ qty: 3 }, { amount: 100_001 }, { all: true }]) {
+      const q = g.E.quote(g.M, pf, s.id, 'sell', spec, g.LAST, live);
+      const r = g.E.sell(g.M, pf, s.id, spec.all ? null : spec.amount, g.LAST, 1, { qty: spec.qty, live });
+      assert.equal(r.ok, true);
+      assert.ok(Number.isInteger(r.fill.amount), `판 금액 ${r.fill.amount}`);
+      assert.equal(r.fill.amount, q.amount, '창에 보인 금액 = 기록');
+      assert.equal(r.state.cash - pf.cash, r.fill.amount - r.fill.fee, '현금 = 판 금액 - 수수료');
+      assert.ok(Number.isInteger(r.state.cash), `현금 ${r.state.cash}`);
+      pf = r.state;
+    }
+  }
+});
+
+test('예전 엔진 기록(팔 때 원 아래 끝수가 현금에 남음)도 옮길 수 있고, 순위에서 빠지지 않음', () => {
+  const g = C.makeGame(D);
+  const L = g.M.listed(g.LAST);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
+  let sells = 0;
+  for (let i = 0; i < 12; i++) {
+    const s = L[10 + i];
+    pf = g.E.buy(g.M, pf, s.id, 333_333, g.LAST, 1).state;
+    pf = g.E.sell(g.M, pf, s.id, 111_111, g.LAST, 1).state;
+    sells++;
+  }
+  const rec = structuredClone(pf);
+  for (const t of rec.tx) { t.week = g.weeks[g.LAST]; delete t.w; }
+  rec.cash += 0.45 * sells; // 팔기마다 원 아래 끝수 (예전 엔진)
+  assert.equal(C.checkPortfolio(g, rec), null, '팔기마다 0.5원까지는 받아 줌');
+  rec.cash += 3 + 0.1 * sells;
+  assert.equal(C.checkPortfolio(g, rec), 'cash', '그보다 많이 다르면 거절');
+  const h = { c: -0.3, q: { [L[0].id]: 10 } };
+  assert.notEqual(C.holdReturn(g, h, g.LAST), null, '현금 -0.3원(예전 반올림 끝수)이어도 순위에 듦');
+  assert.equal(C.holdReturn(g, { c: -5, q: h.q }, g.LAST), null);
+});
+
+test('차트 거래 수: 흐름을 먼저 받고 같은 거래를 지금 값으로 나중에 받아도 두 번 세지 않음', async () => {
+  const { createRequire } = await import('node:module');
+  const LV = createRequire(import.meta.url)('../../js/live.js');
+  const g = C.makeGame(D);
+  const s = g.M.listed(g.LAST)[0];
+  const t0 = Date.parse(g.weeks[g.LAST] + 'T00:00:00+09:00') + 86400000 + 9 * 3600000;
+  const st = LV.createStore({ M: g.M, CFG: g.CFG, now: () => t0 + 600000 });
+  st.setStatus('live', 'server');
+  st.sync(s.id, 0.01, t0 + 5000, 1, 1);                            // 첫 거래를 받음
+  st.setHistory(s.id, [[t0 + 20000, 0.02, 2]]);                    // 흐름을 받는 사이 두 번째 거래가 들어옴 (서버는 1분에 한 점: 마지막 값, 거래 2번)
+  st.sync(s.id, 0.02, t0 + 20000, 2, 2);                           // 그 거래를 지금 값으로 나중에 받음
+  const c = st.candles(s, t0, t0 + 60000, 60000);
+  assert.equal(c[0].n, 2, '1분 봉 거래 수 = 실제 거래 2번');
+  assert.equal(st.x(s.id, t0 + 30000), 0.02);
+  st.sync(s.id, 0.03, t0 + 30000, 2, 3);                           // 새 거래는 그대로 더함
+  assert.equal(st.candles(s, t0, t0 + 60000, 60000)[0].n, 3);
+});

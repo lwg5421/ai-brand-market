@@ -433,7 +433,8 @@
   function buyLimit(m, state, id, w, live) {
     const s = m.stockById.get(id);
     const B = s ? m.price(s, w) : null;
-    const cash = Math.max(0, Math.floor(state.cash / (1 + m.cfg.feeRate)));
+    let cash = Math.max(0, Math.floor(state.cash / (1 + m.cfg.feeRate)));
+    while (cash > 0 && cash + Math.round(cash * m.cfg.feeRate) > state.cash + 1e-9) cash--; // 수수료를 반올림해도 현금을 넘지 않게
     const room = Math.max(0, m.cfg.maxWeight * totalValue(m, state, w) - positionValue(m, state, id, w));
     if (!B) return { amount: 0, qty: 0, cash, room };
     if (!live) {
@@ -488,7 +489,7 @@
       }
       const q = { ok: true, side, qty, amount, fee: Math.round(amount * m.cfg.feeRate), price: live ? amount / qty : B, x1 };
       const lim = buyLimit(m, state, id, w, live);
-      if (amount > lim.cash) return over(q, '현금이 모자라요.');
+      if (amount > lim.cash || amount + q.fee > state.cash + 1e-9) return over(q, '현금이 모자라요.');
       if (spec.qty != null ? qty * B > lim.room + 1e-6 : amount > lim.amount) return over(q, weightMsg(m));
       return q;
     }
@@ -497,9 +498,11 @@
     if (!s || !p) return fail('가지고 있지 않은 종목이에요.');
     const B = m.price(s, w);
     if (!B) return fail('이번 주 시세가 없어 팔 수 없어요.');
+    // 판 금액은 원 단위로 반올림: 창에 보인 금액 = 기록 = 들어오는 현금 (원 아래 끝수가 현금에 남지 않게)
     const out = (qty) => {
       const r = live ? sellMove(B, live.x0, qty, live.R) : { gross: qty * B, x1: null };
-      return { ok: true, side, qty, amount: r.gross, fee: Math.round(r.gross * m.cfg.feeRate), price: live ? r.gross / qty : B, x1: r.x1 };
+      const amount = Math.round(r.gross);
+      return { ok: true, side, qty, amount, fee: Math.round(amount * m.cfg.feeRate), price: live ? r.gross / qty : B, x1: r.x1 };
     };
     let qty;
     if (spec.all) qty = p.qty;
@@ -537,7 +540,7 @@
       np.cost -= costPart;
       if (np.qty < 1e-9) delete next.pos[id];
       next.cash += q.amount - q.fee;
-      fill = { w, id, side: 'sell', amount: Math.round(q.amount), qty: q.qty, price: q.price, fee: q.fee, at: now || null };
+      fill = { w, id, side: 'sell', amount: q.amount, qty: q.qty, price: q.price, fee: q.fee, at: now || null };
     }
     next.tx.push(fill);
     return { ok: true, state: next, fill, x1: q.x1 };

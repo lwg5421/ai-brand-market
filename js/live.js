@@ -75,6 +75,15 @@
           if (rev === e.rev && e.n !== n) { e.n = n; emit({ type: 'tick', id, side: null }); }
           return;
         }
+        // 받은 흐름(setHistory)에 이미 든 거래면 차트 점·거래 수를 다시 더하지 않음 (흐름을 먼저 받고 지금 값을 나중에 받았을 때)
+        const h = hist.get(id);
+        const last = h && h[h.length - 1];
+        if (last && last[0] === t && last[1] === x) {
+          cur.set(id, { x, t, n: n || 0, rev });
+          if (side) lastTrade = { id, side, t };
+          emit({ type: 'tick', id, side: side || null });
+          return;
+        }
         api.put(id, x, t, n, side);
         cur.get(id).rev = rev;
       },

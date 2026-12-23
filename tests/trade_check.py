@@ -15,6 +15,7 @@
 0) 사기 창에 보인 금액 = 실제로 낸 돈(실시간 값으로 체결): 수량으로·금액으로 살 때 줄어든 현금 = 보인 주문 금액 + 수수료,
    받은 수량 = 보인 수량, 산 뒤 1주 값 = 보인 '주문 뒤 가격', 팔 때 늘어난 현금 = 보인 금액 - 수수료.
    서버판: 다른 기기(로그인하지 않은 브라우저)에서도 몇 초 안에 값이 같이 움직이고, 산 만큼 다 팔면 값이 제자리로 돌아옴.
+   서버판: 누르는 사이 다른 참가자의 거래로 값이 1% 안에서 오르면, 금액으로 살 때 금액은 그대로이고 줄어든 수량을 알림으로 알려 줌.
 필요: pip install playwright
 """
 import functools
@@ -22,10 +23,14 @@ import http.server
 import json
 import os
 import pathlib
+import random
 import re
 import subprocess
 import sys
 import threading
+import urllib.error
+import urllib.request
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -52,6 +57,22 @@ ENGINE = os.environ.get('E2E_ENGINE', 'chromium')
 PV = '' if SERVER else '?preview=1'
 STORE = 'ai-brand-market.v1'
 results = []
+
+
+RUN_IP = f'10.{random.randint(1, 250)}.{random.randint(1, 250)}.{random.randint(1, 250)}'  # 로컬 서버의 하루 시작 한도를 이 시험 몫으로 따로 셈
+
+
+def api(method, path, body=None, token=None):
+    """서버 API를 브라우저 밖에서 부름 (다른 참가자 흉내)"""
+    h = {'content-type': 'application/json', 'cf-connecting-ip': RUN_IP}
+    if token:
+        h['authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b'{}')
 
 
 def check(name, ok, detail=''):
@@ -223,7 +244,7 @@ with sync_playwright() as p:
     v = go_exact(pg)
     cash_d, pos_d = st0()
     sum_, fee_ = money(v['sum'])[0], money(v['fee'])[0]
-    check(f"수량으로 팔 때: 늘어난 현금 = 보인 주문 금액 {sum_:,}원 - 수수료 {fee_:,}원", abs((cash_d - cash_c) - (sum_ - fee_)) <= 1, f'{cash_d - cash_c}')
+    check(f"수량으로 팔 때: 늘어난 현금 = 보인 주문 금액 {sum_:,}원 - 수수료 {fee_:,}원 (원 아래까지 같음)", abs((cash_d - cash_c) - (sum_ - fee_)) < 1e-6, f'{cash_d - cash_c}')
     check('수량으로 팔 때: 판 수량 = 고른 2주', abs(pos_c['qty'] - pos_d['qty'] - 2) < 1e-9)
 
     if SERVER:
@@ -257,6 +278,52 @@ with sync_playwright() as p:
         check(f'산 만큼 다 팔면 값이 제자리({big0:,}원)', big(pg) == big0, f'{big(pg)}')
         cash_e, pos_e = st0()
         check('다 팔면 현금이 처음보다 적음(수수료만큼 잃고, 혼자 사고팔아 벌 수 없음)', pos_e is None and cash_e < cash_a, f'{cash_e} vs {cash_a}')
+        # 누르는 사이 다른 참가자의 거래로 값이 1% 안에서 오름: 금액으로 사면 금액은 그대로, 받은 수량이 줄고 알림이 그 수량을 알려 줌
+        stale = {'on': False, 'body': None}
+
+        def live_route(route):
+            if stale['on'] and stale['body'] is not None:
+                route.fulfill(status=200, content_type='application/json; charset=utf-8', body=stale['body'])
+            else:
+                route.continue_()
+        pg.route(lambda u: urlparse(u).path == '/api/live', live_route)
+        _, mv = api('POST', '/api/players', {'nick': '다른참가자'})
+        mover = mv.get('token')
+        open_side(pg, 'buy')
+        unit(pg, 'won')
+        pg.fill('#amt', '500000')
+        pg.dispatch_event('#amt', 'input')
+        pg.wait_for_timeout(300)
+        v_ = shown(pg)
+        stale['body'] = json.dumps(api('GET', '/api/live')[1], ensure_ascii=False)
+        stale['on'] = True  # 이 화면은 지금부터 새 값을 못 받음 (누르는 순간까지 옛 값)
+        pg.wait_for_timeout(400)
+        s2, r2 = api('POST', '/api/trade', {'id': sid0, 'side': 'buy', 'amount': 300000}, mover)
+        check('다른 참가자가 30만 원어치 삼 (값이 약 0.3% 오름)', s2 == 200, str(r2)[:200])
+        pg.wait_for_timeout(6000)  # 막지 않았으면 새 값을 받았을 시간
+        check('누르기 전 이 화면은 옛 수량 그대로', shown(pg)['qty'] == v_['qty'], f"{shown(pg)['qty']} vs {v_['qty']}")
+        cash_f, pos_f = st0()
+        pg.click('#trade-go')
+        pg.wait_for_selector('.toast.show', timeout=30000)
+        msg = pg.inner_text('.toast.show')
+        pg.wait_for_function("!document.querySelector('#sheet-root .sheet')", timeout=30000)
+        stale['on'] = False
+        pg.wait_for_timeout(300)
+        cash_g, pos_g = st0()
+        got = pos_g['qty'] - (pos_f['qty'] if pos_f else 0)
+        shown_q = float(v_['qty'].replace(',', '').replace('주', ''))
+        fee_ = money(v_['fee'])[0]
+        check(f'값이 0.3% 오른 뒤 금액으로 사도 낸 돈은 그대로 (50만 원 + 수수료 {fee_:,}원)', abs((cash_f - cash_g) - (500000 + fee_)) < 1e-6, f'{cash_f - cash_g}')
+        check(f'받은 수량은 보인 것보다 적음 ({v_["qty"]} → {got:.4f}주)', got < shown_q - 0.00005, f'{got}')
+        m_ = re.search(r'그사이 값이 바뀌어 ([\d.,]+)주', msg)
+        check(f'알림이 줄어든 수량을 알려 줌: {msg}', bool(m_) and abs(float(m_.group(1).replace(',', '')) - got) < 0.00006 * max(1, got), msg)
+        # 치우기: 나와 다른 참가자 모두 다 팔아 값을 제자리로
+        open_side(pg, 'sell')
+        pg.click("[data-q='all']")
+        go_exact(pg)
+        api('POST', '/api/trade', {'id': sid0, 'side': 'sell', 'all': True}, mover)
+        pg.wait_for_timeout(6000)
+        check(f'다른 참가자까지 다 팔면 값이 제자리({big0:,}원)', big(pg) == big0, f'{big(pg)}')
     c.close()
 
     # ---------- 1. 평단가 ----------

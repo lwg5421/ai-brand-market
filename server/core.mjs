@@ -160,7 +160,9 @@ export function replay(game, pf, opts = {}) {
     st = r.state;
     st.tx = []; // 기록은 위 tx에 따로 모음 (엔진이 매번 상태를 복사하므로)
   }
-  if (!near(st.cash, pf.cash, 2)) return { err: 'cash' };
+  // 예전 엔진은 판 금액의 원 아래 끝수를 현금에 남겼으므로 팔기마다 0.5원씩 더 봐줌 (저장은 위에서 다시 계산한 값)
+  const sells = pf.tx.filter((t) => t.side === 'sell').length;
+  if (!near(st.cash, pf.cash, 2 + 0.5 * sells)) return { err: 'cash' };
   const ids = new Set([...Object.keys(st.pos), ...Object.keys(pf.pos)]);
   for (const id of ids) {
     const want = st.pos[id] ? st.pos[id].qty : 0;
@@ -193,7 +195,8 @@ export function practiceOf(game, pr) {
 // 그 주에 종목을 하나도 안 가졌으면 null (순위에 넣지 않음). 거래 횟수는 보지 않습니다.
 export function holdReturn(game, h, w) {
   const { M } = game;
-  if (w < 1 || !h || !num(h.c) || !h.q) return null;
+  // 현금은 예전 엔진의 반올림 끝수로 -1원 미만까지 내려갔을 수 있어 그만큼은 받아 줌 (순위에서 빠지지 않게)
+  if (w < 1 || !h || !(typeof h.c === 'number' && Number.isFinite(h.c) && h.c > -1) || !h.q) return null;
   let before = h.c, after = h.c, held = 0;
   for (const [id, q] of Object.entries(h.q)) {
     if (!(q > 1e-9)) continue;
