@@ -8,6 +8,8 @@ AI가 추천하는 브랜드 순위로 하는 가상 주식 게임입니다.
 
 출처: GenRank.com ([genrank.com](https://www.genrank.com))
 
+공개 주소 (서버 없는 판): https://lwg5421.github.io/ai-brand-market/
+
 지금 들어 있는 데이터: GenRank.com API로 받은 2026-10-25 ~ 2026-12-20 (9주), 업종 30개, 종목 799개, 질문 181개. 매주 일요일 측정이 끝나면 다시 받습니다.
 
 게임 시세와 수익률은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이고, GenRank.com의 발표가 아닙니다. GenRank.com은 이 게임이나 어떤 브랜드와도 제휴하거나 보증하지 않습니다. 가상 돈으로만 하는 무료 게임이고, 현금이나 상품으로 바꿀 수 있는 것은 없습니다.
@@ -220,6 +222,14 @@ npx wrangler d1 create ai-brand-market        # 나온 database_id를 wrangler.t
 npx wrangler secret put LIMIT_SALT            # 아무 긴 문자열 (요청 횟수 해시용)
 SITE_URL=https://<올린 주소>/ npm run deploy   # 사이트·데이터 만들기 → 저장소 표 → 올리기
 ```
+
+**서버 없는 판을 GitHub Pages로 올리기** (공개 저장소면 계정만으로 됩니다)
+
+```bash
+node tools/deploy_pages.mjs   # 사이트 만들기 → 페이지마다 공유 그림 → gh-pages 가지에 올리기
+```
+
+주소는 `https://<아이디>.github.io/<저장소>/`이고, 처음 한 번 저장소 설정의 Pages에서 `gh-pages` 가지를 고르면 열립니다. 서버 없는 판은 기록을 각 기기에 두고, 시세는 매주 측정 결과로만 바뀝니다(실시간 값, 지정가, 주간 순위, 기기 연결은 서버판). 새 주 데이터를 받은 뒤 다시 실행하면 갱신됩니다.
 
 `npm run deploy`는 저장소 표(`server/migrations/`)를 순서대로 적용하고, `wrangler.toml`의 1분마다 주문 확인(cron)도 같이 올립니다. `SITE_URL`은 검색엔진용 대표 주소, 공유 미리보기, `sitemap.xml`에 들어갑니다. 매주 자동으로 올리려면 GitHub 저장소 설정에 `GENRANK_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` 비밀값과 `SITE_URL` 변수를 넣습니다(`.github/workflows/weekly.yml`).
 
