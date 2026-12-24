@@ -1202,7 +1202,7 @@
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
         ${pdHist(mk)}
         ${pdOpts(mk, { closed })}
-        <p class="pd-note">${closed ? esc(closed) : `맞으면 1만 원. ${esc(pdMonday())} 월요일, GenRank.com이 다시 물어본 실제 답으로 정산해요.`}</p>
+        <p class="pd-note">${closed ? esc(closed) : `맞으면 1만 원, 값은 이 게임의 가격이에요. ${esc(pdMonday())} 월요일, GenRank.com이 다시 물어본 실제 답으로 정산해요.`}</p>
         <div data-slot="pd-mine"></div>
         <div class="pd-actions">
           <button class="btn small soft" type="button" data-action="pd-try">지난주 답으로 먼저 해 보기</button>

@@ -1807,7 +1807,7 @@
       return `${ask(mk)}
         <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}" style="--p:${Math.round(x.px / 100)}%"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (GenRank.com 측정)</small>${said && said.say ? `‘${esc(said.say)}’` : `첫 번째로 <strong>${esc(r ? r.first.join('·') : said ? said.name : '–')}</strong>`}</blockquote>
+        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답${said && said.say ? ' 가운데 한 문장' : ''} (GenRank.com 측정)</small>${said && said.say ? `‘${esc(said.say)}’` : `첫 번째로 <strong>${esc(r ? r.first.join('·') : said ? said.name : '–')}</strong>`}</blockquote>
         <p class="pdt-calc">‘${esc(o.name)}’ ${won(o.px)}에 샀다면 ${won(pay)}을 받아요.</p>
         <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
     };
