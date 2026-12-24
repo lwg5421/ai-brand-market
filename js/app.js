@@ -1726,6 +1726,8 @@
     if (!model) return;
     const T = V.pdTarget();
     if (T == null) { toast(V.pdClosed()); return; }
+    // 고르는 주가 막 바뀌었는데(일요일 0시 직후) 화면이 아직 예전 주면, 예전 예측을 취소하려던 것이 새 주에 사는 것이 되지 않게 먼저 다시 그림
+    if (T !== wasTarget) { wasTarget = T; render(); toast('고르는 주가 바뀌었어요. 새 보기에서 다시 골라 주세요.'); return; }
     const cur = PD.pickOf(PD.load(), slug, model.id, PD.weekOf(T));
     if (cur && cur.k === k) {
       PD.cancel(slug, mi, T);
@@ -1774,7 +1776,9 @@
   }
   // 내 예측 공유: 가장 최근에 고른 (정산 전) 예측 하나를, 받는 사람이 같은 질문에 바로 고를 수 있게 그 질문 페이지 주소와 함께
   function sharePredict() {
-    const wait = PD ? PD.mine().filter((x) => x.state === 'wait' && x.q) : [];
+    let wait = PD ? PD.mine().filter((x) => x.state === 'wait' && x.q) : [];
+    // 질문 페이지에서는 그 질문의 예측부터 (그 페이지의 '내 예측'에는 그 질문 것만 보이므로)
+    if (PAGE.kind === 'question') { const here = wait.filter((x) => x.pick.s === PAGE.slug); if (here.length) wait = here; }
     if (!wait.length) return;
     const x = wait.slice().sort((a, b) => String(b.pick.at || '').localeCompare(String(a.pick.at || '')))[0];
     const m = DATA.models[x.mi];
@@ -1837,10 +1841,24 @@
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
     if (!PD) return;
-    // 누른 카드의 질문·AI가 있으면 그 시장부터 (지난주 시점으로 다시 만든 값)
+    // 누른 카드의 질문이 있으면 그 질문부터 (지난주 시점으로 다시 만든 값). 카드에는 그 AI의 지난주 답이 보이므로
+    // 같은 질문의 다른 AI 가운데 지난주에 재었고 값이 가장 고르게 나뉜 것으로. 카드의 (질문, AI)는 넣지 않습니다.
     const d = (opener && opener.dataset) || {};
-    const first = d.q ? PD.market(PD.bySlug.get(d.q), Number(d.m), PD.LAST) : null;
-    const list = (first ? [first] : []).concat(PD.featured(PD.LAST, 6).filter((mk) => !(first && mk.q === first.q && mk.mi === first.mi))).slice(0, 5);
+    const q0 = d.q ? PD.bySlug.get(d.q) : null;
+    const m0 = q0 ? Number(d.m) : -1;
+    let first = null, firstTop = Infinity;
+    if (q0) {
+      for (let mi = 0; mi < DATA.models.length; mi++) {
+        if (mi === m0) continue;
+        const mk = PD.market(q0, mi, PD.LAST);
+        const named = mk ? mk.opts.filter((o) => o.k !== PD.OTHER) : [];
+        if (named.length < 2 || !PD.settle(q0, mi, PD.LAST, named.map((o) => o.k))) continue;
+        const top = Math.max(...mk.opts.map((o) => o.px));
+        if (top < firstTop) { first = mk; firstTop = top; }
+      }
+    }
+    const shown = (mk) => q0 && mk.q === q0 && (mk.mi === m0 || (first && mk.mi === first.mi));
+    const list = (first ? [first] : []).concat(PD.featured(PD.LAST, 7).filter((mk) => !shown(mk))).slice(0, 5);
     if (!list.length) { toast('지난주 답으로 해 볼 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
@@ -1857,7 +1875,7 @@
         return `<div class="pdt-end">
           <p class="pdt-sum">${list.length}개 중 <strong>${right}개</strong> 맞혔어요</p>
           <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-          <p class="pd-note">AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요. 이번엔 다음 주 답을 맞혀 보세요. ${esc(V.pdMonday())} 월요일에 정산해요.</p>
+          <p class="pd-note">AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요. 이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `${esc(V.pdMonday())} 월요일에 정산해요.`}</p>
           <button class="btn block" type="button" data-pdt="done">다음 주 답 맞히러 가기</button>
           <button class="btn block soft" type="button" data-pdt="share">결과 공유하기</button>
         </div>`;

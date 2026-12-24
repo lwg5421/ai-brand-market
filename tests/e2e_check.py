@@ -570,9 +570,11 @@ with sync_playwright() as p:
         page.click('.predict [data-action="pd-try"]')
         page.wait_for_selector(".pdt-sheet")
         _ok = True
+        _pairs = []
         for _i in range(5):
             _qt = page.inner_text(".pdt-sheet .pd-ask").split("\n")[-1].strip().strip("‘’")
             _who = page.inner_text(".pdt-sheet .pd-who strong")
+            _pairs.append((_qt, _who))
             _q = next((q for q in _QF if q["text"] == _qt), None)
             _mi = next((i for i, m in enumerate(_models) if _names[m] == _who), None)
             _opts = page.locator(".pdt-sheet .pd-opt .pd-name").all_inner_texts()
@@ -589,6 +591,10 @@ with sync_playwright() as p:
                 page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
             page.click('.pdt-sheet [data-pdt="next"]')
         check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
+        if _hq is not None and _hm is not None:
+            _card = (_hq["text"], _names[_models[_hm]])
+            check(_pairs[0][0] == _hq["text"] and _pairs[0][1] != _card[1] and _card not in _pairs,
+                  f"카드에서 연 해 보기는 같은 질문의 다른 AI부터, 카드에 지난주 답이 보이는 (질문, AI)는 묻지 않음 ({_pairs[0][1]})")
         check("맞혔어요" in page.inner_text(".pdt-sheet .pdt-sum") and "원" in page.inner_text(".pdt-sheet .pdt-calc"), "다섯 개를 마치면 맞힌 수와 손익을 보여 줌")
         check(page.locator('.pdt-sheet [data-pdt="share"]').count() == 1, "다섯 개를 마친 뒤 '결과 공유하기' 버튼이 있음")
         page.click('.pdt-sheet [data-pdt="done"]')
@@ -641,6 +647,8 @@ with sync_playwright() as p:
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator(".predict .pd-opt:not([disabled])").count() == 0 and "잠시 멈췄어요" in page.inner_text(".predict .pd-note"),
               "결과가 한 주 넘게 늦으면 고르기를 멈추고 이유를 알림")
+        check(page.locator(".predict .week-date, .pd-more .week-date").count() == 0,
+              "멈춘 동안에는 지난 주가 된 '…주' 날짜를 예측 제목 옆에 붙이지 않음")
         ctx.close()
 
     # ---------- 바로 사기: 첫 화면·시황의 [사기] → 종목 화면에서 사기 창 ----------

@@ -71,14 +71,17 @@ function score(s, at) {
 
 // 첫 번째 답의 근거로 쓸 문장인지: 그 브랜드를 첫 번째라고 말하지 않는 문장은 뺍니다.
 // ("장윤정은 같은 순위에서 2위…", "1위는 송가인, 장윤정은…"처럼 읽으면 첫 번째 답과 어긋나는 문장)
-const OTHER_RANK = /(?:^|[^\d])(?:[2-9]|1\d)\s*(?:위|등)(?!\d)|(?:두|세|네|다섯|여섯) ?번째|(?:2|3|4|5)nd|second|third/i;
+const OTHER_RANK = /(?<!\d)(?:[2-9]|[1-9]\d)\s*(?:위|등)(?!\d)|(?:두|세|네|다섯|여섯) ?번째|(?:2|3|4|5)nd|second|third/i;
 export function namesFirst(ls, at, key) {
   if (OTHER_RANK.test(ls)) return false;
-  const m = /1\s*(?:위|등)|첫 ?번째|가장 먼저/.exec(ls);
+  const m = /(?<!\d)1\s*(?:위|등)|첫 ?번째|가장 먼저/.exec(ls);
   if (!m) return true;
-  const after = at - (m.index + m[0].length);  // "1위는 장윤정", "1위 장윤정"
+  const end = m.index + m[0].length;
+  const after = at - end;                       // "1위는 장윤정", "1위 장윤정"
   const before = m.index - (at + key.length);   // "장윤정이 1위", "장윤정은 첫 번째로"
-  return (after >= 0 && after <= 5) || (before >= 0 && before <= 6);
+  // 1위가 앞의 다른 이름 것이면("송가인이 1위, 장윤정…", "송가인 1위, 장윤정…") 뒤에 온 이름은 첫 번째가 아님
+  const taken = (/^1/.test(m[0]) && /(?:이|가|은|는)\s*$/.test(ls.slice(0, m.index))) || /[,，、]/.test(ls.slice(end, Math.max(end, at)));
+  return (after >= 0 && after <= 5 && !taken) || (before >= 0 && before <= 6);
 }
 
 // text에서 names 가운데 하나가 든 좋은 문장 { text, score } 또는 null

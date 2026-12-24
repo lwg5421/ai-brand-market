@@ -124,6 +124,8 @@
       return { winners, pay, first: f.map((k) => nameOf(q, k)) };
     }
 
+    // 이름 견주기용: 괄호 안과 띄어쓰기를 빼고 소문자로 ('현대 아반떼 (CN7)' → '현대아반떼')
+    const bare = (s) => s.replace(/\([^)]*\)/g, '').replace(/\s+/g, '').toLowerCase();
     // 지난 주들의 첫 번째 답 (최근 n주, 오래된 것부터): [{ w, names: [..] | null }]
     // 상위 10개 밖 브랜드를 먼저 말한 주('다른 답')는 기록에 이름이 없습니다. 마지막 주는 답변 원문으로 이름을 알 수 있어 보여 줍니다(값과 정산은 '다른 답' 그대로).
     function outName(q, mi, w) {
@@ -132,7 +134,11 @@
       if (!f || f.length !== 1 || f[0] !== OTHER) return null;
       const a = (q.answers || []).find((x) => x.model === models[mi].id);
       const b = a && a.brands && a.brands[0];
-      return b && b.rank === 1 ? b.name : null;
+      if (!b || b.rank !== 1) return null;
+      // 상위 10개 브랜드와 이름이 겹치면('현대 아반떼 (CN7)'과 '현대 아반떼') 보기와 헷갈리므로 이름을 붙이지 않음 ('다른 답' 그대로)
+      const n = bare(b.name);
+      if (!n || q.first.e.some((e) => { const m = bare(e.name || ''); return m && (m.includes(n) || n.includes(m)); })) return null;
+      return b.name;
     }
     function strip(q, mi, T, n = 6) {
       const out = [];
@@ -155,7 +161,6 @@
     // 지난 주들(최근 것부터) 사이에 첫 번째 답이 바뀐 횟수
     const flips = (obs) => obs.slice(1).reduce((a, o, i) => a + (o.f.some((k) => obs[i].f.includes(k)) ? 0 : 1), 0);
     // 이름이 겹치는 보기(예: '현대 그랜저'와 '현대 그랜저 하이브리드', '토스'와 '토스뱅크')는 헷갈려서 첫 화면에 쓰지 않습니다.
-    const bare = (s) => s.replace(/\([^)]*\)/g, '').replace(/\s+/g, '').toLowerCase();
     const overlap = (names) => names.some((a, i) => names.some((b, j) => i !== j && bare(a).includes(bare(b))));
 
     // 보여 줄 만한 시장: 최근 6주에 첫 번째 답이 바뀐 적이 있고(정해진 답이 아님) 가장 비싼 보기가 3,000~8,000원,

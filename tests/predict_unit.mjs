@@ -52,6 +52,21 @@ test('목표 주와 그 뒤의 답은 값에 쓰지 않음 (지난주 답으로 
   assert.deepEqual(pa, pb);
 });
 
+test("지난주 '다른 답'의 이름: 상위 10개 이름과 겹치면 붙이지 않음 (보기와 헷갈리지 않게)", () => {
+  const rows = [[0, 1, 0, 1, 0, 1, 0, 1, -1], steady, steady];
+  const make = (name) => {
+    const q = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [{ model: 'ai/a', brands: [{ name, rank: 1 }] }], first: { e: E, m: rows } };
+    const M = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+    return { P: Predict.create({ DATA: { models: MODELS, questions: [q] }, M }), q };
+  };
+  const a = make('Q');
+  assert.equal(a.P.market(a.q, 0, 9).opts.at(-1).incl, 'Q');
+  assert.deepEqual(a.P.strip(a.q, 0, 9, 1)[0].names, ['Q']);
+  const b = make('Y (특별판)');
+  assert.equal(b.P.market(b.q, 0, 9).opts.at(-1).incl, undefined);
+  assert.equal(b.P.strip(b.q, 0, 9, 1)[0].out, false);
+});
+
 test('최근 답일수록 무겁게: 6주 X 뒤 2주 Y면 Y가 더 비쌈', () => {
   const { P, q } = setup([[0, 0, 0, 0, 0, 0, 1, 1, null], [-1, -1, -1, -1, -1, -1, -1, -1, null], [-1, -1, -1, -1, -1, -1, -1, -1, null]]);
   const mk = P.market(q, 0, 8);

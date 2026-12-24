@@ -1246,6 +1246,8 @@
     const pdTarget = () => (PRE ? PD.NEXT : PD.target(now()));
     const pdWeek = () => PD.weekOf(pdTarget() ?? PD.NEXT);
     const pdMonday = () => md(addDays(pdWeek(), 1));
+    // 제목 옆 '12월 27일 주': 고르기를 멈춘 동안은 지난 주가 되므로 빼요
+    const pdWeekTag = () => (pdTarget() == null ? '' : `<span class="week-date">${esc(weekDate(pdWeek()))} 주</span>`);
     // 고르기를 멈추는 때: 새 결과가 한 주 넘게 늦을 때만
     const pdClosed = () => (pdTarget() == null ? '이번 주 결과를 받는 중이라 잠시 멈췄어요. 결과가 들어오면 다시 열려요.' : '');
     // 그다음 주에 거는 동안(일요일, 결과를 받기 전 월요일): 값이 어느 주까지의 답으로 매겨졌는지
@@ -1274,11 +1276,11 @@
     }
     // 첫 화면: 다음 주 답이 갈리는 질문 몇 개 더 (업종마다 하나, 첫 카드와 다른 것). 누르면 그 질문의 AI 6곳 시장으로
     function predictMore(ctx, n = 5) {
-      if (!PD || isPractice(ctx)) return '';
+      if (!PD || isPractice(ctx) || pdTarget() == null) return ''; // 고르기를 멈춘 동안은 '시장이 열려요'라고 부르지 않음
       const list = PD.featured(PD.NEXT, n + 1).slice(1, n + 1);
       if (list.length < 2) return '';
       return `<section class="sec pd-more" aria-labelledby="pd-more-title">
-        <div class="week-head"><h2 class="sec-title" id="pd-more-title">다음 주 답이 갈리는 질문</h2><span class="week-date">${esc(weekDate(pdWeek()))} 주</span></div>
+        <div class="week-head"><h2 class="sec-title" id="pd-more-title">다음 주 답이 갈리는 질문</h2>${pdWeekTag()}</div>
         <p class="sec-sub">보기 값이 고르게 나뉜 질문이에요. 누르면 그 질문의 AI ${N_AI}곳 시장이 열려요.</p>
         <ul class="list">${list.map((mk) => {
           const top = mk.opts.filter((o) => o.k !== PD.OTHER).slice(0, 2).map((o) => `${o.name} ${won(o.px)}`).join(', ');
@@ -1298,7 +1300,7 @@
       const c = M.catByKey.get(mk.q.cat);
       const closed = pdClosed();
       return `<section class="sec predict" id="predict" aria-labelledby="predict-title">
-        <div class="week-head"><h2 class="sec-title" id="predict-title">${esc(title)}${info('predict')}</h2><span class="week-date">${esc(weekDate(pdWeek()))} 주</span></div>
+        <div class="week-head"><h2 class="sec-title" id="predict-title">${esc(title)}${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="ask pd-ask"><small>${c ? esc(c.name) + ' 질문' : '질문'}</small>‘${esc(mk.q.text)}’</p>
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
         ${pdHist(mk)}
@@ -1321,7 +1323,7 @@
       if (!mks.length) return '';
       const closed = pdClosed();
       return `<section class="sec predict-q" id="predict" aria-labelledby="pdq-title">
-        <div class="week-head"><h2 class="sec-title" id="pdq-title">다음 주 AI의 답 맞히기${info('predict')}</h2><span class="week-date">${esc(weekDate(pdWeek()))} 주</span></div>
+        <div class="week-head"><h2 class="sec-title" id="pdq-title">다음 주 AI의 답 맞히기${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="sec-sub">${closed ? esc(closed) : `AI마다 다음 주 이 질문에서 첫 번째로 말할 브랜드를 골라 보세요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.${esc(pdLag())}`}</p>
         <div data-slot="pd-mine"></div>
         ${mks.slice().sort((a, b) => Math.max(...a.opts.map((o) => o.px)) - Math.max(...b.opts.map((o) => o.px))).map((mk) => `<div class="pd-row">
