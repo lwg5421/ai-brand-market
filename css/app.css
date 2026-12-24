@@ -1629,6 +1629,8 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-opt[aria-pressed="true"] .pd-name::after,
 .pd-opt.is-pick .pd-name::after { content: '내 예측'; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; }
 .pd-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
+.pd-note.pd-lead { margin: 12px 0 0; color: var(--ink); font-weight: 600; }
+.pd-cal { margin: 10px 0 0; }
 .pd-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .pd-actions .btn { padding: 0 8px; font-size: var(--fs-sm); }
 .predict .src-line { margin-top: 10px; }

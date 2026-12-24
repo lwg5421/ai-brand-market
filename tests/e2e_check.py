@@ -155,9 +155,9 @@ check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
-check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML 맨 위 '이번 주 대장주'에 종목마다 [사기]")
-_pos = [home_html.find(k) for k in ('id="predict-title"', 'id="buy-now-title"', 'id="report-title"', 'id="how-title"')]
-check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 대장주와 [사기] → 시황 → 이렇게 해요 (사용법은 아래에)")
+check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
+_pos = [home_html.find(k) for k in ('id="predict-title"', 'id="report-title"', 'id="buy-now-title"', 'id="how-title"')]
+check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 시황 → 대장주와 [사기] → 이렇게 해요 (사용법은 아래에)")
 check(home_html.count('class="rep-act"') >= 2, "시황의 사실마다 바로 할 일 버튼(그 종목 사기, 견줄 종목 보기)")
 # 시황의 '업종 1위를 첫 번째로 꼽은 답' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄
 # (그 질문의 업종에 상장된 종목만, 공동 첫째 포함. 1위보다 첫 번째로 '더 많이' 꼽힌 브랜드가 있는 업종 수도)
@@ -213,7 +213,7 @@ if _QF:
             _ch += 0 if _a & _b else 1
     _t1 = f"{_n:,}쌍 가운데 {_ch:,}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요"
     check(_t1 in home_html and f"달라진 것이 {int(_ch / _n * 100 + 0.5)}%" in home_html, f"시황 숫자가 데이터와 같음: {_t1}")
-    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="buy-now-title"')]
+    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="report-title"')]
     _px = [int(x.replace(",", "")) for x in re.findall(r'class="pd-px">([\d,]+)원', _pd)]
     check(len(_px) >= 3 and sum(_px) == 10000, f"첫 화면 'AI의 답 맞히기' 보기 {len(_px)}개, 값을 모두 더하면 1만 원 ({sum(_px):,}원)")
     _hq = next((q for q in _QF if f"‘{html_lib.escape(q['text'], quote=True)}’" in _pd), None)
@@ -226,6 +226,50 @@ if _QF:
             _want.append("측정 없음" if _k is None else "·".join(_name(_hq, k) for k in sorted(_k, key=lambda k: [(e.get("id") or "n:" + e["name"]) for e in _hq["first"]["e"]].index(k) if k != "x" else 99)))
         _got = [html_lib.unescape(x) for x in re.findall(r'<li(?: class="none")?><small>[^<]*</small><span>([^<]*)</span></li>', _pd)]
         check(_got == _want, f"첫 화면 'AI의 답 맞히기'의 지난 6주 첫 번째 답이 데이터와 같음 ({' → '.join(_want)})")
+    # 소개 한 줄: 9주 동안 주마다 센 바뀐 비율 (10개 중 몇 개꼴)
+    _sn = _sch = 0
+    for _w in range(1, _last + 1):
+        for _q in _QF:
+            for _mi in range(len(_models)):
+                _a, _b = _keys(_q, _q["first"]["m"][_mi][_w - 1]), _keys(_q, _q["first"]["m"][_mi][_w])
+                if _a is None or _b is None:
+                    continue
+                _sn += 1
+                _sch += 0 if _a & _b else 1
+    _k = int(_sch / _sn * 10 + 0.5)
+    check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
+    check("누르면 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 그 값에 사요. 맞으면 1만 원'")
+    # 답이 이어지는 정도: 3주 연속 같은 답 → 다음 주, 지난주에 바뀐 답 → 다음 주 (따로 셈)
+    _s3 = _s3s = _chg = _back = _stay = 0
+    for _q in _QF:
+        for _mi in range(len(_models)):
+            _row = _q["first"]["m"][_mi]
+            for _w in range(2, _last + 1):
+                _a, _b, _c = _keys(_q, _row[_w - 2]), _keys(_q, _row[_w - 1]), _keys(_q, _row[_w])
+                if _a is None or _b is None or _c is None:
+                    continue
+                if not (_a & _b):
+                    _chg += 1
+                    if _c & _a:
+                        _back += 1
+                    elif _c & _b:
+                        _stay += 1
+                _z = _keys(_q, _row[_w - 3]) if _w >= 3 else None
+                if _z is not None and "x" not in _z and _z & _a and _a & _b:
+                    _s3 += 1
+                    _s3s += 1 if _b & _c else 0
+    _pc = lambda a, b: int(a / b * 100 + 0.5)
+    _t3 = f"3주째 같은 첫 번째 답, 다음 주에도 그대로 {_pc(_s3s, _s3)}%"
+    _tc = f"원래 답으로 {_pc(_back, _chg)}%, 바뀐 답 그대로 {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%"
+    check(_t3 in home_html and f"3주 연속 같은 답 {_s3:,}번" in home_html, f"시황 숫자가 데이터와 같음: {_t3} ({_s3s:,}/{_s3:,})")
+    check(_tc in home_html and f"지난주에 바뀐 답 {_chg:,}번" in home_html, f"시황 숫자가 데이터와 같음: 바뀐 답 {_chg:,}번 → {_tc}")
+    _cal = (DATA.get("predictStats") or {}).get("calibration")
+    if _cal:
+        _b7, _b3 = _cal["bins"][7], _cal["bins"][3]
+        _tcal = f"7,000원대 보기는 {_pc(_b7['win'], _b7['n'])}%, 3,000원대 보기는 {_pc(_b3['win'], _b3['n'])}%가 실제로 맞았어요"
+        check(_tcal in _pd, f"첫 화면에 값이 맞는지 검사한 결과(데이터에 센 값과 같음): {_tcal}")
+    _cards = sum(1 for _c in DATA["categories"] if 'id="predict-title"' in raw(f"c/{_c['key']}/"))
+    check(_cards >= len(DATA["categories"]) - 3, f"업종 페이지 HTML에 그 업종 질문의 '다음 주 AI의 답' 카드 ({_cards}/{len(DATA['categories'])}곳)")
     _qp = raw(f"q/{_QF[0]['slug']}/")
     _rows = _qp.count('class="pd-row"')
     check('id="predict"' in _qp and _rows >= 1 and 'data-action="pick"' in _qp, f"질문 페이지 HTML에 AI마다 다음 주 첫 번째 답 고르기가 있음 ({_rows}곳)")
@@ -473,6 +517,13 @@ with sync_playwright() as p:
         check(opt.get_attribute("aria-pressed") == "true" and "샀어요" in page.inner_text("#toast"),
               f"보기를 누르면 바로 예측이 되고(가입 없이) 알림이 뜸: {page.inner_text('#toast')}")
         check(pick_name in page.inner_text(".predict .pd-mine") and "정산" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 고른 답과 정산 날짜가 보임")
+        with page.expect_download() as _dl:
+            page.click('.predict [data-action="pd-cal"]')
+        _ics = pathlib.Path(_dl.value.path()).read_bytes().decode("utf8")  # 줄 끝 CRLF를 그대로 보려고 bytes로
+        _mon = (LAST_WEEK + datetime.timedelta(days=8)).isoformat()
+        _start = (datetime.datetime.fromisoformat(_mon + "T08:00:00+09:00").astimezone(datetime.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+        check(_dl.value.suggested_filename == f"ai-brand-market-{_mon}.ics" and "BEGIN:VEVENT" in _ics and f"DTSTART:{_start}" in _ics and "\r\n" in _ics,
+              f"'월요일 아침 알림 넣기'를 누르면 정산일 오전 8시 캘린더 파일을 받음 ({_dl.value.suggested_filename}, {_start})")
         page.reload()
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1, "새로 고쳐도 고른 답이 남아 있음 (이 기기에 저장)")

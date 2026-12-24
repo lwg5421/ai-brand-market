@@ -1766,6 +1766,43 @@
     toast(`지난 예측 ${list.length}개를 정산했어요: ${win}개 맞힘, ${pnl > 0 ? '+' : ''}${won(pnl)}`, 4200);
   }
 
+  // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
+  function addCalendar() {
+    if (!PD) return;
+    const base = Date.parse(M.weeks[PD.LAST] + 'T00:00:00Z');
+    const mon = new Date(base + 8 * 86400000).toISOString().slice(0, 10);
+    const start = new Date(Date.parse(mon + 'T08:00:00+09:00'));
+    const end = new Date(start.getTime() + 15 * 60000);
+    const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const text = (s) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+    const url = location.href.split('#')[0];
+    const enc = new TextEncoder();
+    const fold = (line) => { // 한 줄 75바이트 넘으면 접기 (RFC 5545)
+      let out = '', cur = '', n = 0;
+      for (const ch of line) {
+        const b = enc.encode(ch).length;
+        if (n + b > 73) { out += cur + '\r\n '; cur = ''; n = 1; }
+        cur += ch; n += b;
+      }
+      return out + cur;
+    };
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ai-brand-market//predict//KO', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+      `UID:abm-predict-${mon}@lwg5421.github.io`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+      `SUMMARY:${text('AI 브랜드 증시: 다음 주 AI의 답 정산')}`,
+      `DESCRIPTION:${text(`지난주에 고른 AI의 첫 번째 답이 맞았는지 확인해요. ${url}`)}`, `URL:${url}`,
+      'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', `DESCRIPTION:${text('AI 브랜드 증시 정산')}`, 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'];
+    const blob = new Blob([lines.map(fold).join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `ai-brand-market-${mon}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`${V.pdMonday()} 월요일 오전 8시 알림 파일을 받았어요. 열면 캘린더에 들어가요`);
+  }
+
   // 지난주 답으로 해 보기: 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
@@ -2578,6 +2615,7 @@
     else if (a === 'quick-buy') quickBuy(el);
     else if (a === 'pick') pickAnswer(el);
     else if (a === 'pd-try') openPredictTry(el);
+    else if (a === 'pd-cal') addCalendar();
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
