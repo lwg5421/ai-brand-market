@@ -263,6 +263,10 @@ with sync_playwright() as p:
     check(page.locator(".tour-sheet").count() == 0, "처음 와도 설명 창이 저절로 열리지 않음")
     _bb = page.locator(".predict .pd-opt").last.bounding_box()
     check(_bb is not None and _bb["y"] + _bb["height"] <= 844 - 64, "휴대폰 첫 화면(스크롤 없이, 아래 탭 위)에 다음 주 AI의 답 보기가 모두 보임")
+    _tops = page.evaluate("""() => [...document.querySelectorAll('.predict .pd-hist li')].filter((li) => !li.hidden).map((li) => li.offsetTop)""")
+    _hidden = page.locator(".predict .pd-hist li[hidden]").count()
+    check(len(_tops) >= 1 and len(set(_tops)) == 1 and not page.locator(".predict .pd-hist li").last.is_hidden(),
+          f"첫 화면 지난 답은 한 줄, 넘치면 오래된 주부터 숨김 (보임 {len(_tops)}주, 숨김 {_hidden}주)")
     # 시세 설명 그림은 '이렇게 해요'의 버튼으로 원할 때만 엽니다
     page.click(".how-tour")
     page.wait_for_selector(".tour-sheet")

@@ -1614,6 +1614,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-hist li { flex: none; display: grid; gap: 1px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); font-weight: 600; line-height: 1.3; }
 .pd-hist li small { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 500; }
 .pd-hist li.none { color: var(--ink-3); font-weight: 500; }
+.pd-hist li[hidden] { display: none; }
 .pd-hist li:last-child { background: var(--ai-bg); }
 .pd-hist li:last-child small { color: var(--ai); }
 .pd-opts { display: grid; gap: 6px; margin: 12px 0 0; }

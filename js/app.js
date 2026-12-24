@@ -1718,9 +1718,26 @@
     }
     afterPredict();
   }
+  // 첫 화면 '다음 주 AI의 답 맞히기'의 지난 답은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
+  // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가게 합니다.
+  function fitHist() {
+    app.querySelectorAll('.predict .pd-hist').forEach((ol) => {
+      const items = [...ol.children];
+      if (items.length < 2) return;
+      items.forEach((li) => { li.hidden = false; });
+      const last = items[items.length - 1];
+      let shown = items.length;
+      for (let i = 0; i < items.length - 1 && items[i].offsetTop < last.offsetTop; i++) { items[i].hidden = true; shown--; }
+      const label = ol.getAttribute('aria-label');
+      if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
+    });
+  }
+  let fitTimer = 0;
+  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitHist, 120); });
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
     if (!PD) return;
+    fitHist();
     const s = PD.load();
     const wk = PD.weekOf(PD.NEXT);
     app.querySelectorAll('.pd-opt[data-action="pick"]').forEach((b) => {
