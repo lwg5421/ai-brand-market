@@ -462,12 +462,14 @@ with sync_playwright() as p:
     page.wait_for_selector("a.row", timeout=4000)
     while not held:
         page.wait_for_timeout(50)
-    page.wait_for_timeout(3000)  # 3초 늦는 동안
+    page.wait_for_selector("#slow-note", timeout=12000)  # 8초가 넘도록 안 오면
+    check("받는 중" in page.inner_text("#slow-note"), "데이터가 8초 넘게 안 오면 받는 중이라고 알려 줌 (느린 응답)")
     check(page.locator("a.row").count() > 0, "데이터가 늦게 와도 미리 그려 둔 목록부터 보임")
     check(page.evaluate("document.documentElement.dataset.ready") is None, "데이터를 받기 전에는 아직 그리지 않음")
     held[0].continue_()
     page.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=15000)
     check(page.locator("[role=alert]").count() == 0, "늦게라도 받으면 오류 알림 없이 이어짐")
+    check(page.locator("#slow-note").count() == 0, "받고 나면 '받는 중' 알림이 사라짐")
     ctx.close()
 
     # ---------- 휴대폰에서는 PC 전용 부분이 숨어 있음 ----------

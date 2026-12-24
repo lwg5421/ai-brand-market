@@ -1163,6 +1163,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .rep-rows a { text-underline-offset: 3px; }
 .rep-rows span { color: var(--ink); font-weight: 600; }
 .rep-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
+.rep-note + .rep-rows { margin-top: 10px; }
 
 /* 목록 아래 근거 줄: 그 목록이 나온 GenRank.com 업종, 브랜드, 질문 페이지 */
 .src-line { margin: 8px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.7; }
