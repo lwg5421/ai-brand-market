@@ -18,6 +18,8 @@
     const ROOT = env.root || './';
     const FILE = !!env.fileMode;
     const now = env.now || (() => new Date());
+    // 미리 그리는 HTML(tools/build_site.mjs): 그린 날에만 맞는 글(오늘 요일, 지금 살 수 있는지)은 넣지 않습니다. 브라우저가 곧 다시 그려요.
+    const PRE = !!env.prerender;
     // 서버와 함께 배포한 사이트인지 (window.SITE.api). 서버가 있으면 기록을 서버에 두고, 주간 순위표를 엽니다.
     const SERVER = !!env.server;
     // 커뮤니티 탭을 여는지 (서버가 있거나, 이 컴퓨터의 미리보기)
@@ -84,7 +86,7 @@
         cap: ['한 종목 최대', `한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지만 담을 수 있어요. 여러 종목에 나눠 담게 하는 규칙이에요.`],
         avg: ['예상 평균 가격', `사는 동안에는 값이 조금씩 오르고, 파는 동안에는 조금씩 내려요. ${Math.round((lv.depth || 1e8) / 100 / 10000)}만 원어치 거래가 약 1%를 움직여서, 많이 살수록 평균 가격이 조금 높아지고 많이 팔수록 조금 낮아져요. 실제로는 이 평균 가격으로 거래돼요.`],
         after: ['주문 뒤 가격', '내 주문이 끝난 뒤 이 종목의 값이에요. 다른 사람이 거래하지 않으면 몇 시간에 걸쳐 기준가 쪽으로 돌아가요.'],
-        aiVotes: ['AI 큰손 의견', '최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. 4번에 1번 이상 언급했으면 ‘추천’, 2번에 1번 이상이면 ‘자주 추천’이에요.'],
+        aiVotes: ['AI 큰손 의견', '최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. ‘2위로 꼽음’은 그 AI가 이 업종 브랜드 가운데 두 번째로 많이 언급했다는 뜻이에요. 막대는 그 AI가 가장 많이 언급한 브랜드를 끝으로 잡았어요.'],
         sources: ['AI가 참고한 출처', '이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.'],
         orderKind: ['주문 방식', `시장가는 지금 값으로 바로 사고팔아요. 지정가는 1주 가격을 정해 두면 값이 그만큼 됐을 때 ${SERVER ? '서버가 대신' : '이 기기가'} 사고팔아요(이번 주 장이 끝날 때까지). 예약은 다음 결과가 나오면 첫 장에 그때 값으로 사고팔아요.`],
         limit: ['지정가', `1주 가격을 정해 두면, 1주 평균 가격이 그 값 이하(살 때)·이상(팔 때)이 될 때 정한 수량을 한 번에 사고팔아요. ${SERVER ? '화면을 닫아 둬도 서버가 체결해요. ' : ''}이번 주 장이 끝나는 토요일 밤 12시까지 체결되지 않으면 저절로 취소돼요.`],
@@ -150,6 +152,8 @@
       stock: (s) => dir(`c/${encodeURIComponent(s.cat)}/${encodeURIComponent(slugOf(s))}/`),
       question: (slug) => dir(`q/${encodeURIComponent(slug)}/`),
       start: (next) => dir('') + (next ? `?next=${encodeURIComponent(next)}` : '') + '#start',
+      // 연습: 첫 화면 안에서 #/practice, 연습 중인 업종·종목은 #/practice/cat/업종, #/practice/stock/종목id
+      practice: (sub) => dir('') + '#/practice' + (sub || ''),
       // 사이트 안의 경로 (정적 페이지 파일 위치, sitemap)
       paths: {
         cat: (key) => `c/${key}/`,
@@ -157,8 +161,18 @@
         question: (slug) => `q/${slug}/`,
       },
     };
-    const catHref = (ctx, key) => link.cat(key);
-    const stockHref = (ctx, s) => link.stock(s);
+    // 연습 중에는 업종·종목도 연습 화면 안에서 엽니다(그 주의 시세로).
+    const isPractice = (ctx) => !!ctx && ctx.mode === 'practice';
+    const catHref = (ctx, key) => (isPractice(ctx) ? link.practice('/cat/' + encodeURIComponent(key)) : link.cat(key));
+    const stockHref = (ctx, s) => (isPractice(ctx) ? link.practice('/stock/' + encodeURIComponent(s.id)) : link.stock(s));
+    const homeCrumb = (ctx) => (isPractice(ctx) ? { href: link.practice(), label: '연습' } : { href: link.home(), label: '시장' });
+    // 연습 시작 주: 가장 최근 측정에서 practiceWeeks주 전. 지난주와 비교할 수 있게 첫 측정 주는 뺍니다.
+    const practiceStart = () => Math.max(1, LAST - (CFG.practiceWeeks || 8));
+    const practiceWeeks = () => LAST - practiceStart();
+    // 연습 중인 업종·종목 화면 위의 안내
+    const practiceNote = (ctx) => (isPractice(ctx)
+      ? `<p class="notice practice-note" role="note"><span>연습 중이에요. ${esc(weekDate(M.weeks[ctx.w]))} 주 시세로 사고팔아요.</span> <a href="${esc(link.practice())}">연습 화면으로</a></p>`
+      : '');
 
     // GenRank.com 원래 페이지 (실제 데이터일 때만. 예시 데이터의 브랜드는 GenRank에 없습니다)
     const G = CFG.genrankLinks || {};
@@ -211,13 +225,14 @@
     // back: 위 단계 페이지 주소. 자바스크립트가 없어도 동작하도록 링크로 둡니다.
     // crumbs: [{ href, label }] 지금 화면의 상위 경로. PC에서만 제목 위에 보입니다 (휴대폰은 뒤로 버튼).
     // extra: 제목 옆에 붙일 조각 (종목 화면의 작은 가격)
-    function topbar(title, back, crumbs, extra) {
+    // opts.plain: 화면 안에 따로 큰 제목(h1)이 있으면 머리글 제목은 제목 요소로 두지 않습니다(h1이 둘이 되지 않게).
+    function topbar(title, back, crumbs, extra, opts = {}) {
       const trail = crumbs && crumbs.length
         ? `<nav class="crumbs" aria-label="현재 위치"><ol>${crumbs.map((c) => `<li><a href="${esc(c.href)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>`
         : '';
       return `<header class="topbar${trail ? ' has-crumbs' : ''}">
         ${back ? `<a class="icon-btn" href="${esc(back)}" aria-label="뒤로">${ICON.back}</a>` : ''}
-        <h1>${esc(title)}</h1>${extra || ''}${trail}
+        ${opts.plain ? `<p class="topbar-title">${esc(title)}</p>` : `<h1>${esc(title)}</h1>`}${extra || ''}${trail}
         <button type="button" class="icon-btn top-search" data-action="search" aria-label="종목 검색">${ICON.search}</button>
       </header>`;
     }
@@ -852,7 +867,7 @@
     /* ---------- 화면: 시장 ---------- */
 
     function weekStrip() {
-      const today = E.kstWeekday(now()); // 0=일
+      const today = PRE ? -1 : E.kstWeekday(now()); // 0=일, 미리 그릴 때는 '오늘' 없이
       const order = [1, 2, 3, 4, 5, 6, 0];
       const names = ['일', '월', '화', '수', '목', '금', '토'];
       const pos = order.indexOf(today);
@@ -981,12 +996,26 @@
 
     function statusLine() {
       const asOf = M.weeks[LAST];
+      if (PRE) return '<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>월요일부터 토요일까지 사고팔아요.</strong> 일요일은 AI가 측정하는 날이라 쉬어요.</p>';
       if (isClosed()) return '<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>오늘은 휴장이에요.</strong> AI가 측정 중이에요. 결과는 내일 나와요.</p>';
       if (SERVER && isStale()) return `<p class="status-line"><span class="dot closed" aria-hidden="true"></span><strong>거래를 잠시 멈췄어요.</strong> 이번 주 측정 결과를 받는 중이에요. 들어오면 바로 열려요.</p>`;
       return `<p class="status-line"><span class="dot open" aria-hidden="true"></span><strong>지금 사고팔 수 있어요.</strong> ${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : esc(nextResultText())}</p>`;
     }
 
-    // 처음 온 사람: 무엇을 하는 서비스인지, 시작하기 버튼, 그리고 이번 주 시장.
+    // 한 주가 어떻게 흘러가는지 세 단계와, 누가 언제 왜 여는지
+    function howTo() {
+      return `<section class="sec how" aria-labelledby="how-title">
+        <h2 class="sec-title" id="how-title">이렇게 해요</h2>
+        <ol class="steps">
+          <li><strong>월~토: 다음 주에 AI가 더 추천할 브랜드를 사요</strong><span>가상 돈 1,000만 원으로 해요. 가입 없이 닉네임만 정하면 돼요.</span></li>
+          <li class="measure"><strong>일요일: GenRank.com이 AI ${N_AI}곳에 다시 물어요</strong><span>측정하는 날이라 휴장이에요.</span></li>
+          <li><strong>월요일 아침: 결과가 나와요</strong><span>AI 점유율이 커진 브랜드는 오르고 줄어든 브랜드는 내려요. 내 수익률을 AI 지수와 겨뤄요.</span></li>
+        </ol>
+        <p class="how-why">AI에게 치킨집이나 카드를 추천받아 본 적 있나요? 그 답은 매주 조금씩 바뀌어요. 순위표는 한 번 보면 끝이지만, 여기서는 내 판단을 걸어 두니 월요일마다 AI의 답이 어떻게 바뀌었는지 확인하게 돼요.</p>
+      </section>`;
+    }
+
+    // 처음 온 사람: 무엇을 하는 서비스인지, 시작하기와 연습 버튼, 이렇게 해요, 그리고 이번 주 시장.
     // 사용법(시세가 왜·어떻게 바뀌는지)과 닉네임은 시작 창(tour)에서 한 번에 봅니다.
     function viewHomeGuest(opts = {}) {
       const ctx = opts.ctx || guestCtx();
@@ -995,10 +1024,14 @@
       <section class="intro">
         <h1>AI가 추천하는 브랜드에 투자하는 가상 증시</h1>
         <p>AI ${N_AI}곳이 매주 같은 질문에 답해요. 답에 자주 나오는 브랜드일수록 값이 올라요. 다음 주에 AI가 어떤 브랜드를 더 말할지 먼저 읽는 사람이 이겨요.</p>
-        <a class="btn intro-cta" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a>
+        <div class="intro-actions">
+          <a class="btn intro-cta" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a>
+          <a class="btn soft intro-cta" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 먼저 연습하기</a>
+        </div>
+        <p class="intro-note">연습은 실제 지난 측정 결과로 한 주씩 넘겨 보는 거예요. 결과를 일주일 기다리지 않고 1분이면 내 판단이 맞았는지 알 수 있어요.</p>
       </section>
       ${homeSearch()}
-      ${cols(`<section class="sec">
+      ${cols(`${howTo()}<section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
         ${statusLine()}
@@ -1032,7 +1065,7 @@
       const score = (s) => Math.abs(s.ranks[LAST - 1] - s.ranks[LAST]) * Math.abs(M.change(s, LAST));
       const ok = M.listed(LAST).filter((s) => {
         const r0 = s.ranks[LAST - 1], ch = M.change(s, LAST), a = M.share(s, LAST - 1), b = M.share(s, LAST);
-        return r0 != null && ch != null && a != null && b != null && d(s) !== 0
+        return r0 != null && r0 <= CFG.listTop && ch != null && a != null && b != null && d(s) !== 0
           && Math.sign(r0 - s.ranks[LAST]) === d(s) && Math.sign(b - a) === d(s);
       }).sort((a, b) => score(b) - score(a));
       return [ok.find((s) => d(s) > 0), ok.find((s) => d(s) < 0)].filter(Boolean);
@@ -1134,10 +1167,11 @@
         <h2 class="sec-title">만든 사람이 정한 규칙</h2>
         <p>순위표를 다시 그리는 대신, 순위가 움직이는 방향에 내 판단을 걸어 보는 시장을 만들었어요. 그래서 공정함을 가장 먼저 따졌어요.</p>
         <ul class="plain">
-          <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 이길 수 없게 시세를 맞췄어요. 증시 연구에서 시험된 공식 40가지로 매주 검사해요.</li>
+          <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 쉽게 이기지 못하게 시세를 맞췄어요. 증시 연구에서 시험된 공식 40가지로 검사하고, 실제 데이터는 공식마다 결과가 8주 쌓이면 판정해요.</li>
           <li>업종마다 한 주 움직임이 비슷하도록 맞춰서, 어느 업종을 골라도 공평해요.</li>
-          <li>돈을 걸지 않아요. 순위는 그 주 수익률로만 매기고 거래 횟수는 보지 않아서, 거래를 많이 하라고 부추기지 않아요.</li>
+          <li>돈을 걸지 않아요. ${SERVER ? '순위는 그 주 수익률로만 매기고' : '성적은 AI 지수와 비교한 수익률로만 보고'} 거래 횟수는 보지 않아서, 거래를 많이 하라고 부추기지 않아요.</li>
         </ul>
+        ${CFG.repoUrl ? `<p class="small" style="margin:12px 0 0"><a href="${esc(CFG.repoUrl)}/blob/main/docs/%EB%B0%B8%EB%9F%B0%EC%8A%A4_%EA%B2%B0%EA%B3%BC.md" target="_blank" rel="noopener">공식 40가지 검사 결과 보기</a></p>` : ''}
       </section>`;
     }
 
@@ -1154,11 +1188,37 @@
       ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
       ${watchSection(ctx)}
-      ${hasPos ? '' : `<section class="sec"><h2 class="sec-title">첫 종목을 골라 보세요</h2><p class="sec-sub" style="margin:0">1,000만 원이 있어요. 업종에서 AI가 자주 추천하는 브랜드를 찾아보세요. 한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p></section>`}
+      ${hasPos ? '' : firstPick(ctx)}
+      ${practiceCard(ctx.practice, hasPos)}
       ${mp.live}
       ${mp.movers}`, mp.themes + mp.cats)}
       ${footer()}
       ${tabbar('market')}`;
+    }
+
+    // 시작하고 아직 산 것이 없을 때: 잘 아는 업종 바로 가기 (업종 순서는 데이터의 기본 업종 순서 = 누구나 아는 업종부터)
+    function firstPick(ctx) {
+      const cats = M.openCategories(LAST).filter((c) => c.kind !== 'theme').slice(0, 3);
+      return `<section class="sec" id="first-pick"><h2 class="sec-title">첫 종목을 골라 보세요</h2>
+        <p class="sec-sub">잘 아는 업종부터 보세요. 업종마다 AI에게 물은 질문과 AI가 꼽은 브랜드도 볼 수 있어요.</p>
+        ${cats.length ? `<div class="chips">${cats.map((c) => {
+          const top = M.ranking(c.key, LAST)[0];
+          return `<a class="theme-chip" href="${esc(catHref(ctx, c.key))}"><strong>${esc(c.name)}</strong><span>1위 ${esc(top ? top.name : '–')}</span></a>`;
+        }).join('')}</div>` : ''}
+        <p class="small muted" style="margin:10px 0 0">한 종목에는 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지 담을 수 있어요.</p>
+      </section>`;
+    }
+
+    // 결과를 기다리는 동안: 지난 몇 주의 실제 결과로 바로 해 보는 연습. st는 app.js가 넘기는 연습 상태({ step, total, done }) 또는 null
+    function practiceCard(st, quiet) {
+      const n = practiceWeeks();
+      if (n < 1) return '';
+      const label = st && !st.done ? `연습 이어 하기 (${st.step}/${st.total}주차)` : st && st.done ? '연습 결과 보기' : `지난 ${n}주로 연습하기`;
+      return `<section class="sec practice-card">
+        <h2 class="sec-title">${quiet ? '결과를 기다리는 동안' : '결과는 월요일에 나와요'}</h2>
+        <p class="sec-sub">${esc(weekDate(M.weeks[practiceStart()]))} 주로 돌아가 실제 측정 결과로 한 주씩 넘겨 봐요. 1분이면 내 판단이 맞았는지 알 수 있어요. 연습 기록은 실전 자산과 따로예요.</p>
+        <a class="btn block soft" href="${esc(link.practice())}">${esc(label)}</a>
+      </section>`;
     }
 
     function viewNotFound(ctx) {
@@ -1181,9 +1241,10 @@
       const held = ctx.pf ? (M.stocksByCat.get(key) || []).filter((s) => ctx.pf.pos[s.id] && !listed.includes(s)) : [];
       const ch = catChange(key, w);
       const open = M.isOpen(key, w);
-      const back = link.home();
-      const qs = questionsOf(key);
-      return `${topbar(c.name, back, [{ href: back, label: '시장' }])}${sampleNotice()}
+      const up = homeCrumb(ctx);
+      const back = up.href;
+      const qs = isPractice(ctx) ? [] : questionsOf(key); // 질문 페이지는 최신 주 답변이라 연습 중에는 숨김
+      return `${topbar(c.name, back, [up])}${sampleNotice()}${practiceNote(ctx)}
       ${cols(`<section class="sec">
         <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
           ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
@@ -1192,7 +1253,7 @@
       </section>
       <section class="sec">
         <h2 class="sec-title">상장 종목 ${listed.length}개${info('listed')}</h2>
-        <p class="sec-sub">${esc(measured(w))}</p>
+        <p class="sec-sub">${esc(measured(w))}. 값은 최근 흐름도 반영해서 순위와 값의 순서가 다를 수 있어요.</p>
         ${listed.length ? `<ul class="list">${listed.map((s) => stockRow(ctx, s, { showRank: true, spark: true })).join('')}</ul>`
           : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
         ${held.length ? `<h3 class="sector-name">순위권 밖으로 나간 내 종목</h3><ul class="list">${held.map((s) => stockRow(ctx, s, { showRank: true })).join('')}</ul>` : ''}
@@ -1215,23 +1276,44 @@
       return '거의 언급 안 함';
     }
 
-    function aiPanel(s) {
+    // AI 큰손 의견: 같은 업종 브랜드(언급 수를 받은 상위 브랜드) 가운데 AI마다 이 브랜드를 몇 번째로 많이 언급했는지.
+    // 답 전체에서 언급한 비율로만 보면 질문마다 맞는 브랜드가 달라서, 업종 1위도 '가끔 언급'처럼 보였습니다.
+    const AI_PEERS = new Map(); // 업종 → [종목 id]
+    for (const id of Object.keys(DATA.ai || {})) {
+      const st = M.stockById.get(id);
+      if (!st) continue;
+      if (!AI_PEERS.has(st.cat)) AI_PEERS.set(st.cat, []);
+      AI_PEERS.get(st.cat).push(id);
+    }
+    function aiRows(s) {
       const m = DATA.ai[s.id];
       const trials = DATA.aiTrials[s.cat];
-      if (!m || !trials) return '';
-      const rows = DATA.models.map((mo, i) => ({ name: mo.name, rate: trials[i] ? m[i] / trials[i] : 0, mentions: m[i], trials: trials[i] }));
-      const recommend = rows.filter((r) => r.rate >= 0.25).length;
-      const rates = rows.map((r) => r.rate);
-      const split = Math.max(...rates) - Math.min(...rates) >= 0.4;
-      return `<section class="sec">
+      if (!m || !trials) return null;
+      const peers = AI_PEERS.get(s.cat) || [];
+      return DATA.models.map((mo, i) => {
+        const at = (id) => DATA.ai[id][i] || 0;
+        const top = Math.max(0, ...peers.map(at));
+        const rank = m[i] > 0 ? 1 + peers.filter((id) => at(id) > m[i]).length : null;
+        return { name: mo.name, mentions: m[i], trials: trials[i], rank, top };
+      });
+    }
+    function aiPanel(s) {
+      const rows = aiRows(s);
+      if (!rows) return '';
+      const n3 = rows.filter((r) => r.rank != null && r.rank <= 3).length;
+      const peers = (AI_PEERS.get(s.cat) || []).length;
+      const ranks = rows.map((r) => (r.rank == null ? peers + 1 : r.rank));
+      const split = Math.max(...ranks) - Math.min(...ranks) >= 5;
+      return `<section class="sec" id="ai-votes">
         <h2 class="sec-title">AI 큰손 ${rows.length}명의 의견${info('aiVotes')}</h2>
-        <p class="ai-summary">${rows.length}명 중 ${recommend}명이 추천했어요.${split ? ' AI끼리 의견이 크게 갈려요.' : ''}</p>
+        <p class="ai-summary">${rows.length}명 중 ${n3}명이 이 업종에서 3위 안으로 꼽았어요.${split ? ' AI끼리 의견이 크게 갈려요.' : ''}</p>
         ${rows.map((r) => `<div class="ai-row">
-          <span class="ai-who"><span class="ai-name">${esc(r.name)}</span><span class="ai-op${r.rate >= 0.25 ? ' yes' : ''}">${esc(aiOpinion(r.rate))}</span></span>
-          <span class="meter" aria-hidden="true"><i style="width:${Math.min(100, r.rate * 100).toFixed(1)}%"></i></span>
+          <span class="ai-who"><span class="ai-name">${esc(r.name)}</span><span class="ai-op${r.rank != null && r.rank <= 3 ? ' yes' : ''}">${r.rank == null ? '안 꼽음' : `${r.rank}위로 꼽음`}</span></span>
+          <span class="meter" aria-hidden="true"><i style="width:${r.top ? Math.min(100, r.mentions / r.top * 100).toFixed(1) : 0}%"></i></span>
           <span class="ai-pct num" aria-label="${esc(r.name)} 답변 ${esc(num(r.trials))}개 중 ${esc(num(r.mentions))}번 언급">${esc(num(r.mentions))}/${esc(num(r.trials))}</span>
         </div>`).join('')}
-        <p class="small muted" style="margin:12px 0 0">${esc(measured(LAST))}. ${esc(SRC)}</p>
+        <p class="small muted" style="margin:12px 0 0">최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. ${esc(measured(LAST))}. ${esc(SRC)}</p>
+        ${genrank.cat(s.cat) ? `<p class="small" style="margin:8px 0 0">${outLink(genrank.cat(s.cat), 'GenRank.com에서 이 업종의 AI별 순위 보기')}</p>` : ''}
       </section>`;
     }
 
@@ -1266,16 +1348,17 @@
       const series = priceSeries(s, w);
 
       const rankText = rank == null ? '순위권 밖' : `${rank}위`;
+      // 내 주식: 이름·값 줄 목록 (평가금액과 수익을 위에, 나머지는 아래로)
       const posHtml = pos ? (() => {
         const val = pos.qty * p;
         const r = val / pos.cost - 1;
         const avg = pos.cost / pos.qty;
-        return `<section class="sec" id="my-stock"><h2 class="sec-title">내 주식</h2>
+        return `<section class="sec" id="my-stock"><h2 class="sec-title">${isPractice(ctx) ? '연습으로 산 주식' : '내 주식'}</h2>
           <dl class="hold">
-            <div><dt>평단가${info('avgCost')}</dt><dd class="num" id="my-avg">${won(avg)}</dd></div>
-            <div><dt>지금 1주</dt><dd class="num"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</dd></div>
             <div><dt>평가금액${info('value')}</dt><dd class="num"${L ? ` data-pv="${esc(s.id)}"` : ''}>${won(val)}</dd></div>
             <div><dt>수익</dt><dd class="${sign(r)} num"${L ? ` data-pr="${esc(s.id)}"` : ''}>${won(val - pos.cost)} (${esc(pct(r, 2))})</dd></div>
+            <div><dt>평단가${info('avgCost')}</dt><dd class="num" id="my-avg">${won(avg)}</dd></div>
+            <div><dt>지금 1주</dt><dd class="num"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</dd></div>
             <div><dt>수량${info('qty')}</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>
             <div><dt>산 금액</dt><dd class="num">${won(pos.cost)}</dd></div>
           </dl></section>`;
@@ -1321,7 +1404,7 @@
       }
 
       const gBrand = genrank.brand(s);
-      const home = link.home();
+      const up = homeCrumb(ctx);
       // 차트: 실시간(이번 주 평일 참가자 거래)과 주간(GenRank 결과마다). 둘 다 봉 차트.
       const tab = L ? (ctx.chartTab || '30') : 'week';
       const tabLive = !!L && tab !== 'week';
@@ -1346,7 +1429,7 @@
         </div>` : '';
 
       const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
-      return `${topbar(s.name, catHref(ctx, s.cat), [{ href: home, label: '시장' }, { href: catHref(ctx, s.cat), label: c.name }], mini)}${sampleNotice()}
+      return `${topbar(s.name, catHref(ctx, s.cat), [up, { href: catHref(ctx, s.cat), label: c.name }], mini)}${sampleNotice()}${practiceNote(ctx)}
       ${cols(`<section class="stock-head">
         <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}${watchBtn(ctx, s)}</p>
         <p class="stock-price num" id="big-price"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</p>
@@ -1354,6 +1437,7 @@
         ${L ? `<p class="live-line" data-live-line="${esc(s.id)}">${liveLine(L, s)}</p>` : `<p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>`}
       </section>
       ${chart}
+      ${isPractice(ctx) ? '' : whatIf(s)}
       ${posHtml}
       ${myOrders.length ? `<section class="sec" id="my-orders"><h2 class="sec-title">걸어 둔 주문${info(myOrders.some((o) => o.kind === 'limit') ? 'limit' : 'next')}</h2>${orderList(ctx, myOrders)}</section>` : ''}
       <section class="sec">
@@ -1383,12 +1467,62 @@
           </div>
         </details>
       </section>
-      ${COMMUNITY ? `<section class="sec" data-slot="stock-talk" data-id="${esc(s.id)}"></section>` : ''}`, cta + aiPanel(s) + reportPanel(s))}
+      ${COMMUNITY && !isPractice(ctx) ? `<section class="sec" data-slot="stock-talk" data-id="${esc(s.id)}"></section>` : ''}`, cta + (isPractice(ctx) ? '' : aiPanel(s) + reportPanel(s)))}
       ${footer()}
       ${tabbar('market')}`;
     }
 
+    // 만약에: 연습 시작 주(또는 처음 값이 생긴 주)에 100만 원어치 샀다면 지금 얼마인지. 게임 시세로 계산(수수료는 셈하지 않음).
+    function whatIf(s) {
+      let w0 = practiceStart();
+      while (w0 < LAST && M.price(s, w0) == null) w0++;
+      const p0 = M.price(s, w0);
+      const p1 = M.price(s, LAST);
+      if (!p0 || !p1 || w0 >= LAST) return '';
+      const v = 1000000 * p1 / p0;
+      const r = p1 / p0 - 1;
+      const idx = indexReturn(w0, LAST);
+      return `<section class="sec what-if">
+        <h2 class="sec-title">${esc(weekDate(M.weeks[w0]))} 주에 샀다면</h2>
+        <p class="what-if-line">100만 원어치 샀다면 지금 <strong class="num">${won(v)}</strong> <span class="${sign(r)} num">(${esc(pct(r, 1))})</span>이에요. 같은 기간 AI 지수는 ${changeText(idx, 1)}.</p>
+        <p class="small muted" style="margin:6px 0 0">게임 시세로 계산했어요(수수료는 셈하지 않았어요). 지난 결과는 미리 알 수 없었다는 게 함정이에요.</p>
+        <a class="btn block soft what-if-btn" href="${esc(link.practice())}">이 기간으로 연습해 보기</a>
+      </section>`;
+    }
+
     /* ---------- 화면: 질문 ---------- */
+
+    // 여러 AI가 함께 꼽은 브랜드: [이름, 꼽은 AI 수]. 같은 브랜드를 괄호 속 다른 이름으로 적은 답(예: BBQ, BBQ (제너시스BBQ))은 하나로 셉니다.
+    const baseKey = (name) => foldQuery(String(name).replace(/\s*\([^)]*\)\s*/g, ' '));
+    function agreeList(q) {
+      const named = new Map(); // 키 → { name, ais: Set }
+      for (const a of q.answers || []) {
+        for (const b of a.brands || []) {
+          const st = b.id ? M.stockById.get(b.id) : null;
+          const k = baseKey(st ? st.name : b.name) || b.name;
+          if (!named.has(k)) named.set(k, { name: st ? st.name : b.name, id: st ? st.id : null, ais: new Set() });
+          const e = named.get(k);
+          if (st && !e.id) { e.name = st.name; e.id = st.id; } // 종목과 이어지는 이름을 보여 줌
+          e.ais.add(a.model);
+        }
+      }
+      return [...named.values()].map((e) => ({ name: e.name, id: e.id, n: e.ais.size })).sort((a, b) => b.n - a.n);
+    }
+    // 첫 번째로 꼽은 브랜드 (같은 브랜드는 한 번만)
+    function firstNames(q) {
+      const seen = new Set();
+      const out = [];
+      for (const a of q.answers || []) {
+        const b = (a.brands || [])[0];
+        if (!b) continue;
+        const st = b.id ? M.stockById.get(b.id) : null;
+        const k = baseKey(st ? st.name : b.name) || b.name;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(st ? st.name : b.name);
+      }
+      return out;
+    }
 
     // 한 질문에 AI마다 어떤 브랜드를 몇 번째로 꼽았는지 (그 주 답변)
     function viewQuestion(slug) {
@@ -1396,18 +1530,19 @@
       if (!q) return viewNotFound(null);
       const c = M.catByKey.get(q.cat);
       const answers = q.answers || [];
-      const named = new Map(); // 브랜드 → 꼽은 AI 수
-      for (const a of answers) for (const b of a.brands || []) named.set(b.name, (named.get(b.name) || 0) + 1);
       const stockByName = new Map((M.stocksByCat.get(q.cat) || []).map((s) => [s.name, s]));
       const brandLink = (b) => {
         const s = (b.id && M.stockById.get(b.id)) || stockByName.get(b.name);
         return s ? `<a href="${esc(link.stock(s))}">${esc(b.name)}</a>` : esc(b.name);
       };
-      const agree = [...named].sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const agree = agreeList(q).slice(0, 5);
       const gq = genrank.question(q.slug);
+      // 데이터 칸마다 그 데이터가 나온 GenRank.com 질문 페이지로
+      const gSrc = gq ? `<a class="out" href="${esc(gq)}" target="_blank" rel="noopener">GenRank.com</a>` : esc(SRC);
       const sourcesSec = (q.sources || []).length ? `<section class="sec">
         <h2 class="sec-title">AI가 참고한 출처${info('sources')}</h2>
         <ul class="plain">${q.sources.map((x) => `<li>${esc(x.domain)} <span class="muted">답 ${x.n}개에 인용</span></li>`).join('')}</ul>
+        <p class="small muted" style="margin:12px 0 0">출처: ${gSrc}</p>
       </section>` : '';
       const linksSec = `<section class="sec">
         ${c ? `<a class="btn block soft" href="${esc(link.cat(q.cat))}">${esc(c.name)} 종목 보러 가기</a>` : ''}
@@ -1420,7 +1555,8 @@
       </section>
       ${answers.length ? `<section class="sec">
         <h2 class="sec-title">여러 AI가 함께 꼽은 브랜드</h2>
-        <ul class="plain">${agree.map(([name, n]) => `<li>${brandLink({ name })} <span class="muted">AI ${n}곳</span></li>`).join('')}</ul>
+        <ul class="plain">${agree.map((e) => `<li>${brandLink({ id: e.id, name: e.name })} <span class="muted">AI ${e.n}곳</span></li>`).join('')}</ul>
+        <p class="small muted" style="margin:12px 0 0">같은 브랜드를 다른 이름으로 적은 답은 하나로 셌어요. 출처: ${gSrc}</p>
       </section>
       <section class="sec">
         <h2 class="sec-title">AI마다 꼽은 순서</h2>
@@ -1428,7 +1564,7 @@
           <h3 class="answer-who">${esc(MODEL_NAME.get(a.model) || a.model)}</h3>
           ${(a.brands || []).length ? `<ol class="answer-list">${a.brands.slice(0, 5).map((b) => `<li>${brandLink(b)}</li>`).join('')}</ol>` : '<p class="small muted" style="margin:0">이 답변에는 브랜드가 없었어요.</p>'}
         </div>`).join('')}</div>
-        <p class="small muted" style="margin:12px 0 0">답변에 나온 순서예요. ${esc(SRC)}</p>
+        <p class="small muted" style="margin:12px 0 0">답변에 나온 순서예요. 출처: ${gSrc}</p>
       </section>` : '<section class="sec"><p class="empty">이 질문의 답변이 아직 없어요. 다음 측정 결과가 들어오면 보여 드려요.</p></section>'}`, sourcesSec + linksSec)}
       ${footer()}${tabbar('market')}`;
     }
@@ -1461,10 +1597,10 @@
       if (kind === 'question') {
         const q = QUESTION_BY_SLUG.get(id);
         const c = M.catByKey.get(q.cat);
-        const first = (q.answers || []).map((a) => (a.brands || [])[0]).filter(Boolean).map((b) => b.name);
+        const first = firstNames(q);
         return {
           title: `"${q.text}" AI ${N_AI}곳의 답 | ${site}`,
-          description: `${c ? c.name + ' 업종 질문. ' : ''}AI ${(q.answers || []).length}곳이 이 질문에 꼽은 브랜드와 순서${first.length ? `(첫 번째로 꼽은 브랜드: ${[...new Set(first)].slice(0, 3).join(', ')})` : ''}. ${q.week ? weekDate(q.week) + ' 주 답변' : wk}, ${SRC}`,
+          description: `${c ? c.name + ' 업종 질문. ' : ''}AI ${(q.answers || []).length}곳이 이 질문에 꼽은 브랜드와 순서${first.length ? `(첫 번째로 꼽은 브랜드: ${first.slice(0, 3).join(', ')})` : ''}. ${q.week ? weekDate(q.week) + ' 주 답변' : wk}, ${SRC}`,
         };
       }
       return {
@@ -1480,6 +1616,7 @@
       esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
+      practiceStart, practiceWeeks, isPractice, agreeList, aiRows,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,

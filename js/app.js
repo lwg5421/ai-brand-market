@@ -7,7 +7,7 @@
  * 페이지마다 window.PAGE가 있습니다 (tools/build_site.mjs가 넣음).
  *   { kind: 'home' | 'cat' | 'stock' | 'question', key, id, slug, root }
  * 업종·종목·질문 페이지는 내용이 HTML에 미리 들어 있고(검색엔진과 처음 온 사람용), 이 파일이 내 기록에 맞춰 다시 그립니다.
- * 첫 화면 안에서는 #/me(내 자산), #/community(커뮤니티), #/rank(순위)로 움직입니다.
+ * 첫 화면 안에서는 #/me(내 자산), #/practice(연습, js/practice.js), #/community(커뮤니티), #/rank(순위)로 움직입니다.
  */
 (function () {
   'use strict';
@@ -212,7 +212,22 @@
   }
   // 둘러보는 사람도 실시간 값을 봅니다
   const guestLive = () => Object.assign(V.guestCtx(), { watch: watchIds() }, liveHooks(null));
-  const pageCtx = () => (S ? liveCtx() : guestLive());
+  // 연습(js/practice.js): 지난 몇 주의 실제 결과로 한 주씩 넘겨 보는 모드. 기록은 실전과 따로, 시작 전에도 할 수 있어요.
+  const PR = window.Practice ? window.Practice.create({
+    M, E, V, CFG,
+    nick: () => (S ? S.nick : null),
+    watch: () => watchIds(),
+    started: () => !!S,
+    openSheet: (...a) => openSheet(...a),
+    render: () => render(),
+    toast: (...a) => toast(...a),
+    countUp: (el) => countUp(el),
+    shareWithCard: (...a) => shareWithCard(...a),
+    shareUrl: () => shareUrl(),
+  }) : null;
+  // 지금 연습 중인 화면인지 (첫 화면의 #/practice…)
+  const inPractice = () => !!PR && (!PAGE.kind || PAGE.kind === 'home') && route()[0] === 'practice' && PR.active();
+  const pageCtx = () => (inPractice() ? PR.ctx() : S ? liveCtx() : guestLive());
 
   /* ---------- 평일 실시간 값 (js/live.js) ---------- */
 
@@ -1121,7 +1136,7 @@
     const p0 = nowPx();
     const html = `<h2 id="sheet-title">${esc(s.name)} ${isBuy ? '얼마나 살까요?' : '얼마나 팔까요?'}</h2>
       <p class="sheet-sub num">1주 <span${live ? ` data-px="${esc(id)}"` : ''}>${won(p0)}</span>${pos ? `, 가진 금액 <span${live ? ` data-pv="${esc(id)}"` : ''}>${won(pos.qty * p0)}</span>` : ''}${live ? ` ${V.livePill(ctx.live)}` : ''}</p>
-      ${kindSeg('market')}
+      ${ctx.mode === 'practice' ? '<p class="small muted practice-kind">연습에서는 그 주의 시세로 바로 사고팔아요.</p>' : kindSeg('market')}
       <div class="seg unit-seg" role="group" aria-label="주문 단위">
         <button type="button" data-unit="qty" aria-pressed="${tradeUnit === 'qty'}">수량</button>
         <button type="button" data-unit="won" aria-pressed="${tradeUnit === 'won'}">금액</button>
@@ -1356,9 +1371,9 @@
         // 서버의 값이 1% 안에서 움직여 보인 것과 다르게 체결됐으면 실제로 바뀐 것을 알려 줌: 금액, 또는 금액으로 사고팔 때는 수량
         const moved = Math.round(fill.amount) !== Math.round(q.amount) ? won(fill.amount)
           : qtyFmt(fill.qty) !== qtyFmt(q.qty) ? `${qtyFmt(fill.qty)}주` : '';
-        toast(`${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}${moved ? ` (그사이 값이 바뀌어 ${moved})` : ''}`);
+        toast(`${ctx.mode === 'practice' ? '연습: ' : ''}${s.name} ${byQty ? `${qtyFmt(fill.qty)}주` : `${won(fill.amount)}어치`} ${isBuy ? '샀어요' : '팔았어요'}${moved ? ` (그사이 값이 바뀌어 ${moved})` : ''}`);
         render();
-        afterOwnTrade();
+        if (ctx.mode === 'live') afterOwnTrade();
       });
       update();
       if (again) {
@@ -1623,7 +1638,8 @@
     return `${V.topbar('내 자산', null)}${V.sampleNotice()}
     ${V.cols(`${V.assetCard(ctx, null)}
     ${hist.length >= 2 ? `<div class="chart-wrap">${V.chartSvg(hist, { id: 'asset', label: '내 자산', fmt: won })}</div>`
-      : `<section class="sec"><p class="small muted" style="margin:0">${esc(weekDate(M.weeks[startW]))} 주에 시작했어요. 다음 결과가 나오면 자산 그래프가 그려져요.</p></section>`}
+      : `<section class="sec"><p class="small muted" style="margin:0">${esc(weekDate(M.weeks[startW]))} 주에 시작했어요. 다음 결과가 나오면 자산 그래프가 그려져요.</p>
+        ${PR && V.practiceWeeks() > 0 ? `<a class="btn block soft" style="margin-top:12px" href="${esc(link.practice())}">기다리는 동안 지난 ${V.practiceWeeks()}주로 연습하기</a>` : ''}</section>`}
     <section class="sec">
       <h2 class="sec-title">가진 종목</h2>
       ${holdingsList(ctx)}
@@ -1803,6 +1819,7 @@
     let html;
     let after = null;
     let hasCta = false;
+    let pageAttr = PAGE.kind === 'stock' ? 'stock' : parts[0] === 'community' ? 'community' : '';
     if (PAGE.kind === 'cat') {
       html = V.viewCategory(S ? liveCtx() : guestLive(), PAGE.key);
     } else if (PAGE.kind === 'stock') {
@@ -1820,6 +1837,12 @@
     } else if (parts[0] === 'community' && comm) {
       html = comm.view(parts);
       after = () => comm.after(app, parts);
+    } else if (parts[0] === 'practice' && PR) {
+      const r = PR.view(parts, moversTab);
+      html = r.html;
+      hasCta = r.hasCta;
+      if (r.page) pageAttr = r.page;
+      if (r.stock) { const ctx = PR.ctx(); after = () => afterStock(ctx, r.stock); }
     } else if (!S) {
       html = V.viewHomeGuest({ tab: moversTab, next: nextPath(), ctx: guestLive() });
     } else if (parts[0] === 'me') {
@@ -1830,7 +1853,7 @@
         loadDevices();
       };
     } else {
-      html = V.viewMarket(liveCtx(), moversTab);
+      html = V.viewMarket(Object.assign(liveCtx(), { practice: PR ? PR.status() : null }), moversTab);
     }
     // 같은 화면을 다시 그릴 때(사고판 뒤 등)는 키보드 초점을 같은 자리에 돌려놓습니다
     const fa = document.activeElement;
@@ -1845,7 +1868,7 @@
     app.innerHTML = html;
     app.classList.toggle('has-cta', hasCta);
     // 종목 화면(휴대폰)은 토스처럼 아래 탭 대신 사기·팔기 버튼만 둡니다
-    app.dataset.page = PAGE.kind === 'stock' ? 'stock' : parts[0] === 'community' ? 'community' : '';
+    app.dataset.page = pageAttr;
     if (after) after();
     afterCommon();
     if (armed) quickRefresh();
@@ -2329,6 +2352,7 @@
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const a = el.dataset.action;
+    if (PR && PR.action(a, el)) return; // 연습 버튼 (시작, 다음 주 결과 보기, 공유 …)
     if (a === 'movers') {
       moversTab = el.dataset.tab;
       document.getElementById('movers').innerHTML = V.moversList(pageCtx(), moversTab);
@@ -2366,6 +2390,7 @@
       writeIds(RECENT_KEY, []); // 검색 창 안이면 openSearch가 결과 칸도 고침
       renderPanel();
     } else if (a === 'trade') {
+      if (inPractice()) { openTrade(PR.ctx(), el.dataset.id, el.dataset.side, el); return; }
       if (!S) return;
       if (el.dataset.kind === 'next') openOrder(liveCtx(), el.dataset.id, el.dataset.side, 'next', el);
       else openTrade(liveCtx(), el.dataset.id, el.dataset.side, el);
@@ -2503,6 +2528,14 @@
   }
   window.addEventListener('storage', (ev) => {
     if (ev.key === STORE_KEY || ev.key === null) reloadIfChanged();
+    // 다른 창에서 연습을 바꿈: 이 창이 연습 화면이면 맞춰 다시 그림 (열린 사기 창은 옛 기록으로 계산했으니 닫음)
+    if (PR && (ev.key === PR.KEY || ev.key === null)) {
+      PR.reload();
+      if (route()[0] === 'practice' && (!PAGE.kind || PAGE.kind === 'home')) {
+        if (sheetRoot.querySelector('form[data-form="trade"]')) closeSheet();
+        render();
+      }
+    }
     if (ev.key === WATCH_KEY || ev.key === RECENT_KEY || ev.key === null) renderPanel(); // 다른 창에서 담거나 지움
   });
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) reloadIfChanged(); });

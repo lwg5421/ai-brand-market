@@ -44,7 +44,7 @@ if (!SITE.endsWith('/')) SITE += '/';
 const M = Engine.createMarket(DATA, CFG);
 const viewsAt = new Map();
 const V = (depth) => {
-  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './', server: SERVER_MODE }));
+  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './', server: SERVER_MODE, prerender: true }));
   return viewsAt.get(depth);
 };
 const V0 = V(0);
@@ -67,7 +67,7 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
 if (BAL) copy('data/balance.js');
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
 
@@ -78,6 +78,8 @@ const jsonScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 // PC 오른쪽 '내 자산' 칸 자리를 첫 화면 전에 잡아 둡니다 (규칙은 js/app.js와 같음: 1440px 이상이고 닫아 두지 않았으면 열림).
 // 스타일 파일보다 앞에 둬야 스타일을 기다리느라 페이지 읽기가 멈추지 않습니다 (뒤에 두면 인라인 스크립트가 스타일을 기다림).
 const PANEL_BOOT = "(function(){var d=document.documentElement,p=null;d.classList.add('has-rail');try{p=localStorage.getItem('abm.panel')}catch(e){}if(p!=='closed'&&matchMedia('(min-width: 1440px)').matches)d.classList.add('rp-open','rp-push')})()";
+// 데이터 파일(약 0.8MB)이 8초 안에 오지 않으면, 미리 그려 둔 내용 위에 받는 중이라고 알립니다. 다 받아 그리면(js/app.js) 사라집니다.
+const SLOW_NOTE = "setTimeout(function(){if(document.documentElement.dataset.ready)return;var a=document.getElementById('app');if(!a||document.getElementById('slow-note'))return;var p=document.createElement('p');p.id='slow-note';p.className='notice';p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요. 그동안 이 화면의 내용은 읽을 수 있어요.';a.insertBefore(p,a.firstChild)},8000)";
 
 function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta }) {
   const root = depth ? '../'.repeat(depth) : './';
@@ -121,6 +123,7 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <div id="sheet-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><p class="notice" style="margin:0">사고팔기와 내 자산은 자바스크립트를 켜야 쓸 수 있어요.</p></noscript>
+  <script>${SLOW_NOTE}</script>
   <script>window.PAGE = ${jsonScript({ kind, key, id, slug, root })}; window.SITE = ${jsonScript({ api: SERVER_MODE })};</script>
   <script src="${root}js/config.js"></script>
   <script src="${root}data/market.js"></script>
@@ -131,6 +134,7 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <script src="${root}js/card.js"></script>
   <script src="${root}js/live.js"></script>
   <script src="${root}js/community.js"></script>
+  <script src="${root}js/practice.js"></script>
   <script src="${root}js/app.js"></script>
 </body>
 </html>
@@ -196,11 +200,10 @@ for (const q of DATA.questions || []) {
     meta: V0.meta('question', q.slug),
     crumbs: [['AI 브랜드 증시', ''], ...(c ? [[c.name, V0.link.paths.cat(q.cat)]] : []), ['질문', rel]],
   });
-  const named = new Map(); // 질문 페이지의 "여러 AI가 함께 꼽은 브랜드"와 같은 셈
-  for (const a of q.answers || []) for (const b of a.brands || []) named.set(b.name, (named.get(b.name) || 0) + 1);
+  // 질문 페이지의 "여러 AI가 함께 꼽은 브랜드"와 같은 셈
   ogList.push({
     file: og, kind: c ? `${c.name} 질문` : '질문', title: q.text, week: q.week ? `${V0.weekDate(q.week)} 주 답변` : V0.measured(LAST),
-    rows: [...named].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, n]) => ({ name, note: `AI ${n}곳이 꼽음` })),
+    rows: V0.agreeList(q).slice(0, 3).map((e) => ({ name: e.name, note: `AI ${e.n}곳이 꼽음` })),
   });
 }
 

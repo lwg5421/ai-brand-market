@@ -44,8 +44,14 @@ if (has('--dry')) {
 }
 
 // 4) gh-pages 가지에 올리기. 커밋 이름·주소는 이 저장소 설정 그대로 씀 (전역 설정의 다른 주소가 공개 기록에 남지 않게)
-const name = out('git', ['config', 'user.name']);
-const email = out('git', ['config', 'user.email']);
+//    GitHub Actions(매주 자동 갱신)에서는 설정이 없으면 github-actions[bot]으로, 올리기는 그 실행에 주어진 GITHUB_TOKEN으로
+const inActions = process.env.GITHUB_ACTIONS === 'true';
+const cfg = (key, fallback) => {
+  try { return out('git', ['config', key]); } catch (e) { if (inActions) return fallback; throw new Error(`이 저장소에 git ${key} 설정이 없어요`); }
+};
+const name = cfg('user.name', 'github-actions[bot]');
+const email = cfg('user.email', '41898282+github-actions[bot]@users.noreply.github.com');
+const pushTo = inActions && process.env.GITHUB_TOKEN ? `https://x-access-token:${process.env.GITHUB_TOKEN}@github.com/${owner}/${repo}.git` : remote;
 const head = out('git', ['rev-parse', '--short', 'HEAD']);
 const g = (...a) => run('git', a, { cwd: dest });
 g('init', '-q', '-b', 'gh-pages');
@@ -53,5 +59,5 @@ g('config', 'user.name', name);
 g('config', 'user.email', email);
 g('add', '-A');
 g('commit', '-q', '-m', `사이트 (main ${head})`);
-g('push', '-q', '-f', remote, 'gh-pages');
+g('push', '-q', '-f', pushTo, 'gh-pages');
 console.log(`올렸어요: ${SITE}  (GitHub Pages가 1~2분 뒤에 새 사이트를 보여 줘요)`);
