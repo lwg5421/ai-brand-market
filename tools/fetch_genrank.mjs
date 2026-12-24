@@ -430,7 +430,10 @@ async function main() {
   }
 
   // 질문 페이지: AI마다 답에 나온 브랜드와 순서 (GenRank가 답에서 찾은 브랜드 그대로, 순서는 rank)
+  // 같은 브랜드가 여러 업종에 상장돼 있으면(예: 넷플릭스는 영상 스트리밍 앱과 미디어 및 엔터테인먼트) 질문의 업종에 있는 종목으로 잇습니다.
+  // 그 업종에 없을 때만 다른 업종의 종목으로 잇습니다(예전처럼 마지막에 나온 것).
   const stockByEid = new Map(stocks.map((s) => [s.eid, s]));
+  const stockByEidCat = new Map(stocks.map((s) => [`${s.eid}|${s.cat}`, s]));
   const questions = [];
   for (const c of categories) {
     for (const q of questionsOf[c.key] || []) {
@@ -442,7 +445,7 @@ async function main() {
         if (r.status !== 'ok') continue;
         for (const d of new Set((r.citations || []).map((c) => c.domain).filter(Boolean))) domains.set(d, (domains.get(d) || 0) + 1);
         const brands = (r.entities || []).slice().sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9)).map((e) => {
-          const st = stockByEid.get(e.id);
+          const st = stockByEidCat.get(`${e.id}|${c.key}`) || stockByEid.get(e.id);
           const name = (st && st.name) || e.name_ko || e.name;
           return name ? { id: st ? st.id : undefined, name, rank: e.rank } : null;
         }).filter(Boolean);
