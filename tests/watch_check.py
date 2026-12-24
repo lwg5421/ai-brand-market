@@ -193,13 +193,13 @@ with sync_playwright() as p:
     c.close()
 
     # ---------- PC: 오른쪽 막대 버튼 3개 ----------
-    c, pg = ctx(1536)
+    c, pg = ctx(1680)
     start(pg, '막대시험')
     hs = stock_links(pg, 3)
     rail = pg.evaluate("""() => [...document.querySelectorAll('.rp-rail .rp-toggle')].map(b => { const r = b.getBoundingClientRect();
       return { tab: b.dataset.tab, text: b.querySelector('span').textContent, exp: b.getAttribute('aria-expanded'), ctl: b.getAttribute('aria-controls'), w: r.width, h: r.height }; })""")
     check('막대 버튼 3개: 내 자산·관심·최근 본, 40px 이상, 같은 칸을 가리킴', [x['text'] for x in rail] == ['내 자산', '관심', '최근 본'] and all(x['w'] >= 40 and x['h'] >= 40 and x['ctl'] == 'rpanel' for x in rail), str(rail))
-    check('1536: 처음엔 내 자산이 열린 채', [x['exp'] for x in rail] == ['true', 'false', 'false'] and pg.get_attribute('#rpanel', 'aria-label') == '내 자산')
+    check('1680: 처음엔 내 자산이 열린 채', [x['exp'] for x in rail] == ['true', 'false', 'false'] and pg.get_attribute('#rpanel', 'aria-label') == '내 자산')
     pg.click('.rp-toggle[data-tab=watch]')
     st = pg.evaluate("[[...document.querySelectorAll('.rp-toggle')].map(b => b.getAttribute('aria-expanded')), document.getElementById('rpanel').getAttribute('aria-label'), document.querySelector('#rpanel .rp-title').textContent, document.querySelector('#rpanel .empty') && document.querySelector('#rpanel .empty').textContent]")
     check('관심을 누르면 칸이 관심 종목으로 (제목·이름표·버튼 상태), 비었으면 담는 방법 안내', st[0] == ['false', 'true', 'false'] and st[1] == '관심 종목' and st[2] == '관심 종목' and '관심' in (st[3] or ''), str(st))

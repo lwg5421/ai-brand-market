@@ -548,7 +548,7 @@
         for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) {
           const yy = y(v).toFixed(1);
           grid += `<line x1="${padX}" x2="${W - padR + 6}" y1="${yy}" y2="${yy}" stroke="${ink.grid}" stroke-width="1"/>`
-            + `<text x="${W - 2}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(tickText(v, step))}</text>`;
+            + `<text x="${W - 2}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(tickText(v, step))}</text>`;
         }
       }
       // 아래 날짜: 자리만큼만, 처음과 마지막은 늘 보이게. 눈금 자리를 정해 둔 점(p.tick)이 있으면 그 자리에만 (실시간 차트)
@@ -563,14 +563,14 @@
       const ticks = n > 1 ? idx.map((i) => {
         const anchor = x(i) < padX + 14 ? 'start' : x(i) > padX + plotW - 14 ? 'end' : 'middle';
         return `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${g.base}" y2="${g.base + 4}" stroke="${ink.axis}" stroke-width="1"/>`
-          + `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(series[i].tick || shortDate(series[i].label))}</text>`;
+          + `<text x="${x(i).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="12" fill="${ink.text}">${esc(series[i].tick || shortDate(series[i].label))}</text>`;
       }).join('') : '';
 
       const label = (i, v, above) => {
         const tx = x(i);
         const anchor = tx < 80 ? 'start' : tx > padX + plotW - 70 ? 'end' : 'middle';
         const ty = above ? y(v) - 9 : y(v) + 17;
-        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="11" font-weight="600" fill="${ink.text}">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
+        return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}" font-size="12" font-weight="600" fill="${ink.text}">${above ? '최고' : '최저'} ${esc(opts.fmt(v))}</text>`;
       };
       return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-roledescription="차트"
           aria-label="${esc(opts.label)}. ${esc(series[0].label)} ${esc(opts.fmt(vals[0]))}에서 ${esc(series[last].label)} ${esc(opts.fmt(vals[last]))}. 방향키로 ${opts.unit || '주'}마다 값을 볼 수 있어요."
@@ -656,7 +656,7 @@
           if (yy < padT - 0.5 || yy > priceBot + 0.5) continue;
           grid += `<line x1="${padX}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ink.grid}" stroke-width="1"/>`;
           // 오른쪽 상자와 같은 전체 숫자 (만 단위로 줄이면 간격이 작을 때 같은 글자가 둘 나올 수 있음)
-          if (Math.abs(yy - yNow) >= 14) grid += `<text x="${W - 4}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(num(v))}</text>`;
+          if (Math.abs(yy - yNow) >= 14) grid += `<text x="${W - 4}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(num(v))}</text>`;
         }
       }
       // 아래 날짜: 눈금 자리를 정해 둔 봉(c.tick)이 있으면 거기에만, 없으면 자리만큼 고르게
@@ -672,7 +672,7 @@
         const tx = x(i);
         const anchor = tx < padX + 16 ? 'start' : tx > padX + plotW - 16 ? 'end' : 'middle';
         return `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${base}" y2="${base + 4}" stroke="${ink.axis}" stroke-width="1"/>`
-          + `<text x="${tx.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="11" fill="${ink.text}">${esc(cs[i].tick || shortDate(cs[i].label))}</text>`;
+          + `<text x="${tx.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="12" fill="${ink.text}">${esc(cs[i].tick || shortDate(cs[i].label))}</text>`;
       }).join('');
 
       // 이번 주 기준가 (실시간): 회색 점선. 평단가와 같은 높이면(이번 주에 기준가로 산 종목) 평단가 선 하나로 합침
@@ -702,7 +702,7 @@
       if (vol) {
         vols = `<line x1="${padX}" x2="${W - padR}" y1="${priceBot + 4}" y2="${priceBot + 4}" stroke="${ink.axis}" stroke-width="1"/>`
           + `<text x="${padX + 2}" y="${priceBot + 17}" font-size="10.5" fill="${ink.text}">거래 수</text>`
-          + `<text x="${W - 4}" y="${(g.volTop + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="${ink.text}">${esc(num(g.nmax))}건</text>`;
+          + `<text x="${W - 4}" y="${(g.volTop + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(num(g.nmax))}건</text>`;
         cs.forEach((c, i) => {
           if (!c.n) return;
           const top = g.yv(c.n);

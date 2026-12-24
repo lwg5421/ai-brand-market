@@ -5,12 +5,12 @@
     python tests/panel_check.py http://127.0.0.1:8787/   # 서버판 (npm run dev 로 띄운 뒤)
     E2E_ENGINE=webkit python tests/panel_check.py        # 사파리와 같은 엔진
 
-1) 화면 폭 14가지(390~2560): 1024px부터 오른쪽 막대, 1440px부터 칸이 열린 채 내용을 밀어냄. 가로 넘침 없음.
+1) 화면 폭 15가지(390~2560): 1024px부터 오른쪽 막대, 1600px부터 칸이 열린 채 내용을 밀어냄. 가로 넘침 없음.
    첫 화면부터 자리가 맞아 흔들리지 않음(앱 스크립트를 막아도 같은 자리, CLS).
 2) 1280px(겹쳐 열기): 버튼·Esc·키보드·내용 누르기로 열고 닫기, 새 화면에선 닫혀 있음(기억 안 함).
    시작·사기·팔기 뒤 숫자가 '내 자산' 화면과 같음(주식 + 현금 = 총자산, 종목 합 = 주식, 막대 수익률 = 칸 수익률).
    칸의 종목 줄은 첫 화면·업종·질문 화면 어디서 눌러도 맞는 종목 화면으로 감. 글자 대비, 누르는 크기, 중복 id.
-3) 1536px(밀어내기): 연 상태 기억(첫 화면부터), 가운데 창·알림이 내용 칸 한가운데, 칸을 열고 닫으면 차트를 새 폭으로 다시 그림,
+3) 1600px(밀어내는 가장 좁은 폭): 연 상태 기억(첫 화면부터), 가운데 창·알림이 내용 칸 한가운데, 칸을 열고 닫으면 차트를 새 폭으로 다시 그림,
    창 크기를 바꿔도 맞음, 다시 그려도 칸 안 키보드 자리 유지, 미리보기 실시간 값이 칸과 '내 자산' 화면에서 함께 움직임(시계 10분).
 4) 휴대폰: 열어 둔 기억이 있어도 막대·칸이 없음.
 필요: pip install playwright
@@ -184,14 +184,14 @@ with sync_playwright() as p:
         return c, pg
 
     # ---------- 1. 화면 폭마다: 막대·칸이 보이는지, 넘침, 내용 자리 ----------
-    widths = [390, 768, 1023, 1024, 1180, 1279, 1280, 1366, 1439, 1440, 1536, 1680, 1920, 2560]
+    widths = [390, 768, 1023, 1024, 1180, 1279, 1280, 1366, 1440, 1536, 1599, 1600, 1680, 1920, 2560]
     app_r = {}
     for w in widths:
         c, pg = ctx(w)
         pg.goto(base + '/' + PV)
         ready(pg)
         g = pg.evaluate(GEOM)
-        pc, wide = w >= 1024, w >= 1440
+        pc, wide = w >= 1024, w >= 1600
         ok = (g['rail']['vis'] == pc and g['panel']['vis'] == wide and (g['exp'] == 'true') == wide and g['sw'] <= g['vw']
               and ('rp-push' in g['cls']) == wide and ('rp-open' in g['cls']) == wide)
         if pc:
@@ -202,14 +202,14 @@ with sync_playwright() as p:
             ok = ok and g['app']['w'] <= w and 'rp-open' not in g['cls']
         check(f'폭 {w}: 막대 {"보임" if pc else "없음"}, 칸 {"열림(밀어냄)" if wide else "닫힘"}, 가로 넘침 없음', ok, str({k: g[k] for k in ('vw', 'sw', 'cls', 'exp')}) + f" app={g['app']} rail={g['rail']} panel={g['panel']}")
         app_r[w] = g['app']['r']
-        if ENGINE == 'chromium' and w in (1280, 1536, 1920):
+        if ENGINE == 'chromium' and w in (1280, 1680, 1920):
             cls = pg.evaluate("""() => new Promise((res) => { let s = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) s += e.value; })
               .observe({ type: 'layout-shift', buffered: true }); setTimeout(() => res(s), 400); })""")
             check(f'폭 {w}: 화면 흔들림(CLS) {cls:.4f} < 0.02', cls < 0.02)
         c.close()
 
     # 앱 스크립트를 막아도(=첫 화면) 내용 자리가 같은지: 페이지 머리 스크립트가 미리 자리를 잡음
-    for w in (1280, 1536, 1920):
+    for w in (1280, 1680, 1920):
         c, pg = ctx(w)
         pg.route('**/js/app.js', lambda r: r.abort())
         pg.goto(base + '/' + PV, wait_until='load')
@@ -335,12 +335,12 @@ with sync_playwright() as p:
     check('같은 id 두 번 없음', pg.evaluate("(() => { const s = new Set(); for (const e of document.querySelectorAll('[id]')) { if (s.has(e.id)) return false; s.add(e.id); } return true; })()"))
     c.close()
 
-    # ---------- 3. 밀어내는 폭 (1536) ----------
-    c, pg = ctx(1536)
+    # ---------- 3. 밀어내는 폭 (1600) ----------
+    c, pg = ctx(1600)
     pg.goto(base + '/' + PV)
     ready(pg)
     g = pg.evaluate(GEOM)
-    check('1536: 처음부터 열림, 내용을 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5, str(g))
+    check('1600: 처음부터 열림, 내용을 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5, str(g))
     # 시작 창(가운데 창)이 내용 칸 가운데
     pg.wait_for_timeout(300)
     if not pg.locator('#sheet-root .tour-sheet').count():
@@ -348,7 +348,7 @@ with sync_playwright() as p:
     pg.wait_for_selector('.tour-sheet')
     pg.wait_for_timeout(400)
     sc = pg.evaluate("(() => { const b = document.querySelector('#sheet-root .sheet').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [b.left + b.width / 2, a.left + a.width / 2]; })()")
-    check('1536: 가운데 창이 내용 칸 한가운데 (2px 안)', abs(sc[0] - sc[1]) < 2, str(sc))
+    check('1600: 가운데 창이 내용 칸 한가운데 (2px 안)', abs(sc[0] - sc[1]) < 2, str(sc))
     pg.click('[data-tour=skip]')
     pg.fill('#nick', '밀어내기')
     pg.click('button[form=start-form]')
@@ -357,7 +357,7 @@ with sync_playwright() as p:
     ready(pg)
     hrefs = stock_hrefs(pg)
     bought = buy_some(pg, hrefs, 2)
-    check('1536: 종목 2개 삼 (칸이 열린 채로 사기 버튼이 보임)', len(bought) == 2)
+    check('1600: 종목 2개 삼 (칸이 열린 채로 사기 버튼이 보임)', len(bought) == 2)
     if MODE == 'preview':
         # 미리보기 가짜 거래는 70%가 업종 1~3위 종목에 몰림 → 업종 1·2위를 사고 시계를 10분 돌려 값이 움직이는지 봄
         pg.goto(base + '/')
@@ -366,7 +366,7 @@ with sync_playwright() as p:
         pg.goto(cat)
         ready(pg)
         hot = buy_some(pg, stock_hrefs(pg)[:4], 2)
-        check('1536: 업종 1·2위 종목도 삼', len(hot) == 2, str(hot))
+        check('1600: 업종 1·2위 종목도 삼', len(hot) == 2, str(hot))
         p2 = c.new_page()
         p2.on('pageerror', lambda e: errs.append(str(e)))
         p2.clock.install()
@@ -397,41 +397,41 @@ with sync_playwright() as p:
     pg.wait_for_timeout(200)
     c3 = pg.evaluate(fit)
     okfit = a and b2 and c3 and all(abs(x[1] - x[0]) / x[0] <= 0.15 for x in (a, b2, c3)) and abs(b2[0] - a[0]) > 20
-    check('1536: 칸을 닫고 열 때 차트가 새 폭에 맞춰 다시 그려짐', okfit, f'{a} → 닫음 {b2} → 엶 {c3}')
+    check('1600: 칸을 닫고 열 때 차트가 새 폭에 맞춰 다시 그려짐', okfit, f'{a} → 닫음 {b2} → 엶 {c3}')
     # 알림 가운데
     pg.click('button[data-side=buy]')
     pg.wait_for_selector('#amt')
     pg.wait_for_timeout(300)
     sc2 = pg.evaluate("(() => { const b = document.querySelector('#sheet-root .sheet').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [b.left + b.width / 2, a.left + a.width / 2]; })()")
-    check('1536: 사기 창도 내용 칸 한가운데', abs(sc2[0] - sc2[1]) < 2, str(sc2))
+    check('1600: 사기 창도 내용 칸 한가운데', abs(sc2[0] - sc2[1]) < 2, str(sc2))
     pg.click("[data-step='1']")
     pg.click('#trade-go')
     pg.wait_for_selector('.toast.show')
     pg.wait_for_timeout(250)
     tc = pg.evaluate("(() => { const b = document.querySelector('.toast').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [b.left + b.width / 2, a.left + a.width / 2]; })()")
-    check('1536: 알림도 내용 칸 한가운데', abs(tc[0] - tc[1]) < 2, str(tc))
+    check('1600: 알림도 내용 칸 한가운데', abs(tc[0] - tc[1]) < 2, str(tc))
     pg.wait_for_function("!document.querySelector('#sheet-root .sheet')")
     # Esc, 내용 누르기로는 안 닫힘 (내용의 일부)
     pg.keyboard.press('Escape')
     pg.mouse.click(300, 300)
-    check('1536: Esc나 내용 쪽 누르기로는 닫히지 않음', pg.get_attribute('.rp-toggle', 'aria-expanded') == 'true')
+    check('1600: Esc나 내용 쪽 누르기로는 닫히지 않음', pg.get_attribute('.rp-toggle', 'aria-expanded') == 'true')
     # 기억: 닫고 새로 열면 닫힘, 첫 화면도 밀지 않음
     pg.click('.rp-toggle')
     pg.reload()
     ready(pg)
     g = pg.evaluate(GEOM)
-    check('1536: 닫아 두면 새로 열어도 닫힘', g['exp'] == 'false' and 'rp-push' not in g['cls'])
+    check('1600: 닫아 두면 새로 열어도 닫힘', g['exp'] == 'false' and 'rp-push' not in g['cls'])
     pg.route('**/js/app.js', lambda r: r.abort())
     pg.reload(wait_until='load')
     g2 = pg.evaluate(GEOM)
-    check('1536: 닫아 둔 상태는 첫 화면부터 밀지 않음', abs(g2['app']['r'] - g['app']['r']) < 0.5 and 'rp-push' not in g2['cls'], f"{g2['app']} {g['app']}")
+    check('1600: 닫아 둔 상태는 첫 화면부터 밀지 않음', abs(g2['app']['r'] - g['app']['r']) < 0.5 and 'rp-push' not in g2['cls'], f"{g2['app']} {g['app']}")
     pg.unroute('**/js/app.js')
     pg.reload()
     ready(pg)
     pg.click('.rp-toggle')
     pg.reload()
     ready(pg)
-    check('1536: 다시 열어 두면 새로 열어도 열림', pg.get_attribute('.rp-toggle', 'aria-expanded') == 'true')
+    check('1600: 다시 열어 두면 새로 열어도 열림', pg.get_attribute('.rp-toggle', 'aria-expanded') == 'true')
     # 창 크기 바꾸기
     pg.set_viewport_size({'width': 1280, 'height': 900})
     pg.wait_for_timeout(400)
@@ -441,10 +441,10 @@ with sync_playwright() as p:
     pg.wait_for_timeout(400)
     g = pg.evaluate(GEOM)
     check('900(휴대폰 배치): 막대·칸 없음, 넘침 없음', not g['rail']['vis'] and not g['panel']['vis'] and g['sw'] <= g['vw'] and 'rp-open' not in g['cls'])
-    pg.set_viewport_size({'width': 1536, 'height': 900})
+    pg.set_viewport_size({'width': 1600, 'height': 900})
     pg.wait_for_timeout(400)
     g = pg.evaluate(GEOM)
-    check('다시 1536: 기억대로 열림, 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5)
+    check('다시 1600: 기억대로 열림, 밀어냄', g['exp'] == 'true' and 'rp-push' in g['cls'] and g['app']['r'] <= g['panel']['l'] + 0.5)
     # 다시 그려도 키보드 자리 유지 (첫 화면에서 화면 전환 → render)
     pg.goto(base + '/')
     ready(pg)
@@ -464,7 +464,7 @@ with sync_playwright() as p:
         fb = pg.evaluate("(() => { const f = document.querySelector('.fab'); if (!f) return null; const b = f.getBoundingClientRect(); return [b.right, document.getElementById('rpanel').getBoundingClientRect().left]; })()")
         check('커뮤니티 글쓰기 버튼이 칸 왼쪽에 (32px 띄움)', fb is None or fb[0] <= fb[1] - 31, str(fb))
     bad = [x for x in pg.evaluate(CONTRAST) if x['ratio'] < x['need']]
-    check('1536: 글자 대비 기준 이상', not bad, str(bad))
+    check('1600: 글자 대비 기준 이상', not bad, str(bad))
     c.close()
 
     # ---------- 4. 휴대폰: 열어 둔 기억이 있어도 보이지 않음 ----------

@@ -1911,12 +1911,13 @@
   }
 
   /* ---------- PC 오른쪽 '내 자산' 칸: 토스처럼 오른쪽 막대의 버튼으로 열고 닫습니다 (1024px 이상) ---------- */
-  // 1440px 이상은 열면 내용을 옆으로 밀고(연 상태를 기억), 그보다 좁으면 내용 위에 겹쳐 엽니다(처음엔 닫힘).
+  // 1600px 이상은 열면 내용을 옆으로 밀고(연 상태를 기억), 그보다 좁으면 내용 위에 겹쳐 엽니다(처음엔 닫힘).
+  // (12/24: 1440px에서 열린 채 밀면 내용 칸이 730px 남짓으로 좁아져 1600px로 올림. 1440·1536 노트북은 처음엔 닫힌 채 넓게)
   // 첫 화면이 흔들리지 않게 페이지 머리의 짧은 스크립트(tools/build_site.mjs)가 같은 규칙으로 자리를 먼저 잡아 둡니다.
   const PANEL_KEY = 'abm.panel';
   const docEl = document.documentElement;
   const pcMin = window.matchMedia('(min-width: 1024px)');
-  const pcWide = window.matchMedia('(min-width: 1440px)');
+  const pcWide = window.matchMedia('(min-width: 1600px)');
   const panelPref = () => { try { return localStorage.getItem(PANEL_KEY); } catch (e) { return null; } };
   let panelOpen = pcWide.matches && panelPref() !== 'closed';
   // 막대 버튼: 내 자산 / 관심 / 최근 본. 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
@@ -2428,6 +2429,26 @@
       const idx = indexReturn(s0, LAST);
       const weeks = LAST - s0;
       const gap = r - idx;
+      const picks = holdingRows(liveCtx());
+      if (weeks === 0 && picks.length) {
+        // 첫 주: 아직 결과가 없어 수익률은 수수료만큼 빠진 값이라, 고른 종목과 결과 나오는 날을 보냅니다.
+        const names = picks.slice(0, 3).map((h) => h.s.name).join(', ') + (picks.length > 3 ? ' 등' : '');
+        // 결과가 나오는 날: 다음 일요일 측정 다음 날(월요일). 결과가 늦고 있으면 날짜 대신 고른 종목 수
+        const next = new Date(M.weeks[LAST] + 'T00:00:00Z');
+        next.setUTCDate(next.getUTCDate() + 8);
+        const stale = V.isStale();
+        shareWithCard({
+          kicker: stale ? `${S.nick}님의 이번 주 픽` : `${S.nick}님의 첫 결과가 나오는 날`,
+          big: 0, bigText: stale ? `${picks.length}종목` : weekDate(next.toISOString().slice(0, 10)), bigColor: 'ink',
+          money: stale ? V.nextResultText() : '그날 아침, 고른 브랜드를 AI가 더 추천했는지 나와요.',
+          title: 'AI가 더 추천할 브랜드를 골랐어요',
+          bars: [],
+          holdTitle: `고른 종목 ${picks.length}개`,
+          holdings: picks.slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: 0, text: h.s.ranks[LAST] != null ? `GenRank ${h.s.ranks[LAST]}위` : '' })),
+          date: `${weekDate(M.weeks[LAST])} 측정 기준`, url: shareUrl(), sample: IS_SAMPLE,
+        }, `AI 브랜드 증시에서 이번 주 ${names} 종목을 골랐어요. ${V.nextResultText()} AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`, el);
+        return;
+      }
       shareWithCard({
         kicker: `${S.nick}님의 ${weeks > 0 ? `${weeks}주 ` : ''}수익률`,
         big: r, bigText: pct(r, 2),

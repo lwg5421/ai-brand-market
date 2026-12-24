@@ -75,9 +75,9 @@ fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시�
 
 const ICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2315171c'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' fill='none' stroke='%23e0323c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
 const jsonScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
-// PC 오른쪽 '내 자산' 칸 자리를 첫 화면 전에 잡아 둡니다 (규칙은 js/app.js와 같음: 1440px 이상이고 닫아 두지 않았으면 열림).
+// PC 오른쪽 '내 자산' 칸 자리를 첫 화면 전에 잡아 둡니다 (규칙은 js/app.js와 같음: 1600px 이상이고 닫아 두지 않았으면 열림).
 // 스타일 파일보다 앞에 둬야 스타일을 기다리느라 페이지 읽기가 멈추지 않습니다 (뒤에 두면 인라인 스크립트가 스타일을 기다림).
-const PANEL_BOOT = "(function(){var d=document.documentElement,p=null;d.classList.add('has-rail');try{p=localStorage.getItem('abm.panel')}catch(e){}if(p!=='closed'&&matchMedia('(min-width: 1440px)').matches)d.classList.add('rp-open','rp-push')})()";
+const PANEL_BOOT = "(function(){var d=document.documentElement,p=null;d.classList.add('has-rail');try{p=localStorage.getItem('abm.panel')}catch(e){}if(p!=='closed'&&matchMedia('(min-width: 1600px)').matches)d.classList.add('rp-open','rp-push')})()";
 // 데이터 파일(약 0.8MB)이 8초 안에 오지 않으면, 미리 그려 둔 내용 위에 받는 중이라고 알립니다. 다 받아 그리면(js/app.js) 사라집니다.
 const SLOW_NOTE = "setTimeout(function(){if(document.documentElement.dataset.ready)return;var a=document.getElementById('app');if(!a||document.getElementById('slow-note'))return;var p=document.createElement('p');p.id='slow-note';p.className='notice';p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요. 그동안 이 화면의 내용은 읽을 수 있어요.';a.insertBefore(p,a.firstChild)},8000)";
 

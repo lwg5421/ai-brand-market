@@ -241,7 +241,8 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
 a.row:active, button.row:active { background: var(--press); }
 .row-rank { width: 22px; text-align: center; font-weight: 700; color: var(--ink-2); font-size: var(--fs-md); }
 .row-main { min-width: 0; }
-.row-name { display: block; font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 긴 이름(카드 상품, 영어 이름)은 두 줄까지 보이고 그 뒤는 줄임표. 한글은 낱말 가운데서 끊지 않음 */
+.row-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-weight: 600; font-size: var(--fs-md); line-height: 1.35; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
 .row-sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-when { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
 .row-end { text-align: right; }
@@ -1239,18 +1240,18 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  margin: 0 0 0 3px;
+  width: 24px;
+  height: 24px;
+  margin: -2px 0 -2px 1px; /* 상자는 24px, 줄 높이는 예전(20px) 그대로 */
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: none;
   color: #878c96; /* 흰 바탕 3.4:1, 회색 바탕 3.1:1 (아이콘 기준 3:1 이상), 그래도 글씨보다 옅게 */
-  vertical-align: -0.2em;
+  vertical-align: -0.3em;
   cursor: help;
 }
-.info::after { content: ""; position: absolute; inset: -10px; } /* 손가락으로 누르기 쉽게 */
+.info::after { content: ""; position: absolute; inset: -8px; } /* 손가락으로 누르기 쉽게 (40px) */
 .info svg { width: 16px; height: 16px; }
 .info:hover, .info[aria-expanded="true"] { color: var(--ink-2); }
 .index-panel .info { color: rgba(255, 255, 255, 0.5); }
@@ -1303,7 +1304,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 
 /* ======================================================================
  * PC 오른쪽 '내 자산' 칸 (12/22): 토스처럼 오른쪽 막대의 버튼으로 열고 닫음
- * 1440px 이상은 칸을 열면 내용을 옆으로 밀고, 그보다 좁으면 내용 위에 겹쳐 엶. 휴대폰에는 없음.
+ * 1600px 이상은 칸을 열면 내용을 옆으로 밀고, 그보다 좁으면 내용 위에 겹쳐 엶. 휴대폰에는 없음.
  * ====================================================================== */
 .rp-rail, .rpanel { display: none; }
 @media (min-width: 1024px) {

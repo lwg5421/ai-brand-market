@@ -64,7 +64,7 @@
   async function draw(o) {
     const bars = o.bars || [];
     const holdings = (o.holdings || []).slice(0, 3);
-    await loadFonts([FIXED_TEXT, o.kicker, o.bigText, o.money, o.title, o.date, o.url || '',
+    await loadFonts([FIXED_TEXT, o.kicker, o.bigText, o.money, o.title, o.date, o.url || '', o.holdTitle || '',
       ...bars.map((b) => b[0] + b[2]), ...holdings.map((h) => h.name + h.sub + h.text)].join(' '));
 
     const cv = document.createElement('canvas');
@@ -116,7 +116,7 @@
     ctx.fillText(fit(ctx, o.kicker, W - PAD * 2), PAD, y);
     y += 176;
     ctx.font = font(800, 172);
-    ctx.fillStyle = tone(o.big);
+    ctx.fillStyle = o.bigColor === 'ink' ? C.ink : tone(o.big);
     ctx.fillText(o.bigText, PAD - 6, y);
     y += 72;
     ctx.font = font(500, 34);
@@ -138,7 +138,7 @@
     const maxAbs = Math.max(0.01, ...bars.map((b) => Math.abs(b[1])));
     const rowH = 78;
     ctx.fillStyle = C.line;
-    ctx.fillRect(mid - 1, y - 8, 2, bars.length * rowH + 4);
+    if (bars.length) ctx.fillRect(mid - 1, y - 8, 2, bars.length * rowH + 4);
     bars.forEach(([label, v, text], i) => {
       const cy = y + i * rowH + 30;
       ctx.textAlign = 'left';
@@ -154,7 +154,7 @@
       ctx.fillStyle = tone(v);
       ctx.fillText(text, right, cy + 12);
     });
-    y += bars.length * rowH + 30;
+    y += bars.length ? bars.length * rowH + 30 : 0;
 
     // 많이 담은 종목
     if (holdings.length) {
@@ -165,7 +165,7 @@
       ctx.textAlign = 'left';
       ctx.font = font(700, 30);
       ctx.fillStyle = C.ink2;
-      ctx.fillText('많이 담은 종목', PAD, y);
+      ctx.fillText(o.holdTitle || '많이 담은 종목', PAD, y);
       y += 24;
       holdings.forEach((h) => {
         y += 74;

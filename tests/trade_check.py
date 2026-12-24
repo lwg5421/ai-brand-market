@@ -335,7 +335,7 @@ with sync_playwright() as p:
     c.close()
 
     # ---------- 1. 평단가 ----------
-    c, pg = ctx(1536)
+    c, pg = ctx(1680)
     start(pg, '평단가시험')
     hrefs = buyable_stocks(pg)
     h = None
@@ -394,11 +394,11 @@ with sync_playwright() as p:
       const s = li.querySelector('.row-sub'); const w = li.querySelector('.row-when');
       return { sub: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, when: w ? w.textContent : null }; })""")
     check('거래 내역: 1주 값이 잘리지 않고(N주 × P원), 날짜는 아랫줄', tx and all(re.fullmatch(r'[0-9.,]+주 × [0-9,]+원', x['sub']) and not x['cut'] and x['when'] for x in tx), str(tx[:3]))
-    pg.set_viewport_size({'width': 1440, 'height': 900})
+    pg.set_viewport_size({'width': 1600, 'height': 900})
     pg.wait_for_timeout(300)
     tx2 = pg.evaluate("[...document.querySelectorAll('#app li.row .row-sub')].map(s => s.scrollWidth > s.clientWidth + 1)")
-    check('1440(오른쪽 칸이 내용을 밀 때)에도 거래 내역 1주 값이 잘리지 않음', tx2 and not any(tx2), str(tx2))
-    pg.set_viewport_size({'width': 1536, 'height': 900})
+    check('1600(오른쪽 칸이 내용을 미는 가장 좁은 폭)에도 거래 내역 1주 값이 잘리지 않음', tx2 and not any(tx2), str(tx2))
+    pg.set_viewport_size({'width': 1680, 'height': 900})
 
     # 팔기: 팔면 수익
     pg.goto(h)
