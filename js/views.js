@@ -79,6 +79,7 @@
         listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
         theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
         leader: ['대장주', '업종에서 GenRank 순위 1위인 종목이에요. 시황의 숫자는 GenRank.com이 공개한 순위와 AI 답변으로 이 증시가 직접 세었어요.'],
+        firstAns: ['첫 번째 답', 'AI가 한 질문에 답하면서 첫 번째로 꼽은 브랜드예요(GenRank.com이 답에서 찾은 브랜드 순서의 1번째). GenRank.com이 공개한 질문별 AI 답변에서 이 증시가 직접 셌어요. 업종 순위는 여러 질문의 답 전체로 정해져서, 질문마다 첫 번째로 꼽힌 브랜드와 다를 수 있어요.'],
         avgCost: ['평단가', '1주를 평균 얼마에 샀는지예요. 여러 번 나눠 샀으면 산 금액을 받은 수량으로 나눈 값이에요(수수료는 빼고). 일부를 팔아도 평단가는 그대로예요. 지금 1주 값이 평단가보다 높으면 수익이에요.'],
         value: ['평가금액', '가진 주식을 지금 값으로 계산한 금액이에요. 지금 팔면 여기서 수수료만 빠져요.'],
         qty: ['수량', '가진 주식 수예요. 사기 창에서 ‘금액’으로 사면 1주보다 작게 나눠서도 살 수 있어서, 소수점까지 보일 수 있어요.'],
@@ -166,6 +167,8 @@
     const isPractice = (ctx) => !!ctx && ctx.mode === 'practice';
     const catHref = (ctx, key) => (isPractice(ctx) ? link.practice('/cat/' + encodeURIComponent(key)) : link.cat(key));
     const stockHref = (ctx, s) => (isPractice(ctx) ? link.practice('/stock/' + encodeURIComponent(s.id)) : link.stock(s));
+    // 바로 사기: 종목 화면을 열면서 사기 창을 엽니다(처음 온 사람은 닉네임 한 칸 뒤). 연습 중에는 쓰지 않습니다.
+    const buyHref = (s) => link.stock(s) + '#buy';
     const homeCrumb = (ctx) => (isPractice(ctx) ? { href: link.practice(), label: '연습' } : { href: link.home(), label: '시장' });
     // 연습 시작 주: 가장 최근 측정에서 practiceWeeks주 전. 지난주와 비교할 수 있게 첫 측정 주는 뺍니다.
     const practiceStart = () => Math.max(1, LAST - (CFG.practiceWeeks || 8));
@@ -327,12 +330,14 @@
       const chg = opts.dev
         ? `<span class="row-chg"${live ? ` data-pd="${esc(s.id)}"` : ''}>${changeText(ctx.live.dev(s), 2)}</span>`
         : `<span class="row-chg"${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span>`;
-      return `<li><a class="row${opts.spark ? ' with-spark' : ''}${opts.showRank ? ' with-rank' : ''}" href="${esc(stockHref(ctx, s))}">
+      // opts.buy: 줄 오른쪽에 [사기] (줄 링크와 나란히 둡니다. 링크 안에 링크를 넣지 않게)
+      const buy = opts.buy && !isPractice(ctx) ? `<a class="row-buy" href="${esc(buyHref(s))}" aria-label="${esc(s.name)} 사기">사기</a>` : '';
+      return `<li${buy ? ' class="has-buy"' : ''}><a class="row${opts.spark ? ' with-spark' : ''}${opts.showRank ? ' with-rank' : ''}" href="${esc(stockHref(ctx, s))}">
         ${lead}
         <span class="row-main"><span class="row-name">${markName(s.name, opts.mark)}</span><span class="row-sub">${esc(sub)}</span></span>
         ${spark}
         <span class="row-end"><span class="row-price num"${live ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</span>${chg}</span>
-      </a></li>`;
+      </a>${buy}</li>`;
     }
 
     /* ---------- 종목 검색 ----------
@@ -1018,32 +1023,68 @@
      * 사실마다 숫자, 기간, 근거가 된 GenRank.com 페이지(업종, 질문)를 붙입니다. 데이터가 바뀌면 문장도 다시 계산됩니다. */
     const leaderOf = (key, w) => { const t = M.ranking(key, w)[0]; return t && t.ranks[w] === 1 ? t : null; };
     let FACTS = null;
+    // 질문 하나에 AI 하나가 한 답에서 첫 번째로 꼽은 브랜드(공동 첫째 포함). 그 질문의 업종에 상장된 종목만 셉니다
+    // (같은 브랜드가 다른 업종 종목으로 이어진 답은 셈에서 뺍니다).
+    const firstIds = (a, cat) => (a.brands || []).filter((b) => b.rank === 1 && b.id && M.stockById.has(b.id) && M.stockById.get(b.id).cat === cat).map((b) => b.id);
+    const answered = (q) => (q.answers || []).filter((a) => a.brands && a.brands.length);
+    // 이 브랜드를 AI가 첫 번째로 꼽은 질문 (첫 번째로 꼽은 AI 수가 가장 많은 것)
+    function firstQuestion(s) {
+      let best = null;
+      for (const q of QUESTIONS) {
+        if (q.cat !== s.cat) continue;
+        const A = answered(q);
+        const k = A.filter((a) => firstIds(a, s.cat).includes(s.id)).length;
+        if (k && (!best || k > best.k)) best = { q, k, n: A.length };
+      }
+      return best;
+    }
+    const canBuyNow = (s) => !!s && M.isOpen(s.cat, LAST) && s.ranks[LAST] != null && s.ranks[LAST] <= CFG.listTop && M.price(s, LAST) != null;
     function reportFacts() {
       if (FACTS) return FACTS;
       const out = [];
-      // 1) 대장주(업종 1위) 교체: 이번 주에 바뀐 업종, 그리고 전체 기간에 한 번이라도 바뀐 업종
+      // 1) 업종 1위가 AI의 첫 번째 답인가: 질문마다 AI가 첫 번째로 꼽은 브랜드를 업종별로 세어 GenRank 1위와 견줍니다
+      let na = 0, hit = 0;
+      const per = [];
+      for (const c of DATA.categories) {
+        const qs = QUESTIONS.filter((q) => q.cat === c.key);
+        if (!qs.length) continue;
+        const ld = leaderOf(c.key, LAST);
+        const cnt = new Map();
+        const unan = [];
+        let n = 0;
+        for (const q of qs) {
+          const F = answered(q).map((a) => firstIds(a, c.key));
+          n += F.length;
+          for (const f of F) for (const id of f) cnt.set(id, (cnt.get(id) || 0) + 1);
+          const all = F.length >= 2 ? F[0].filter((id) => F.every((f) => f.includes(id))) : [];
+          if (all.length) unan.push({ q, s: M.stockById.get(all[0]), n: F.length });
+        }
+        const lf = ld ? cnt.get(ld.id) || 0 : 0;
+        na += n;
+        hit += lf;
+        const top = [...cnt].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+        per.push({ c, ld, lf, n, top: top ? { s: M.stockById.get(top[0]), k: top[1] } : null, unan, week: qs[0].week });
+      }
+      if (na) {
+        // 1위보다 첫 번째로 더 많이 꼽힌 브랜드가 있는 업종 (같은 횟수는 넣지 않음)
+        const miss = per.filter((x) => x.ld && x.top && x.top.s !== x.ld && x.top.k > x.lf);
+        // 보여 줄 업종: 첫 번째로 가장 많이 꼽힌 브랜드를 지금 살 수 있고, 답 수에 견준 1위와의 차이가 가장 큰 곳
+        const gap = (x) => (x.top.k - x.lf) / x.n;
+        const pick = miss.filter((x) => canBuyNow(x.top.s))
+          .sort((a, b) => gap(b) - gap(a) || b.unan.length - a.unan.length)[0] || null;
+        out.push({ key: 'first', na, hit, cats: per.length, nq: QUESTIONS.length, miss: miss.length, pick });
+      }
+      // 2) 대장주(업종 1위) 교체: 이번 주에 바뀐 업종과 새 대장주를 AI가 가장 먼저 꼽은 질문, 그리고 전체 기간에 한 번이라도 바뀐 업종
       const core = DATA.categories.filter((c) => c.kind !== 'theme');
       if (LAST >= 1 && core.length) {
         const now = core.map((c) => ({ c, from: leaderOf(c.key, LAST - 1), to: leaderOf(c.key, LAST) }))
-          .filter((x) => x.from && x.to && x.from !== x.to);
+          .filter((x) => x.from && x.to && x.from !== x.to)
+          .map((x) => Object.assign(x, { ev: firstQuestion(x.to) }));
         const ever = core.map((c) => {
           const L = M.weeks.map((_, w) => leaderOf(c.key, w)).filter(Boolean);
           return { c, from: L[0], to: L[L.length - 1], moved: L.some((s) => s !== L[0]) };
         }).filter((x) => x.moved);
         out.push({ key: 'leader', now, ever, core: core.length, weeks: M.weeks.length });
-      }
-      // 2) AI 큰손 여섯이 모두 같은 브랜드를 가장 많이 꼽은 업종 (종목 화면 'AI 큰손 의견'과 같은 계산, 공동 1위 포함)
-      if (AI_PEERS.size) {
-        const agree = [];
-        for (const [cat, ids] of AI_PEERS) {
-          const firsts = DATA.models.map((_, i) => {
-            const top = Math.max(0, ...ids.map((id) => DATA.ai[id][i] || 0));
-            return top > 0 ? ids.filter((id) => (DATA.ai[id][i] || 0) === top) : [];
-          });
-          const common = ids.filter((id) => firsts.every((f) => f.includes(id)));
-          if (common.length) agree.push({ c: M.catByKey.get(cat), stocks: common.map((id) => M.stockById.get(id)) });
-        }
-        out.push({ key: 'agree', agree, cats: AI_PEERS.size });
       }
       // 3) AI 큰손이 가장 많이 참고한 곳: 질문마다 저장한 출처 상위 6곳에 든 질문 수
       const seen = new Map();
@@ -1071,25 +1112,43 @@
       const F = reportFacts();
       if (!F.length) return '';
       const pageA = (href, text) => `<a href="${esc(href)}">${esc(text)}</a>`;
+      const qText = (q) => `‘${q.text}’`;
+      // 사실마다 바로 할 일: 그 종목 사기(지금 살 수 있을 때), 비교할 종목 보기
+      const acts = (list) => {
+        const a = list.filter(Boolean);
+        return a.length ? `<p class="rep-act">${a.join('')}</p>` : '';
+      };
+      const buyBtn = (s) => (canBuyNow(s) ? `<a class="btn small rise" href="${esc(buyHref(s))}">${esc(s.name)} 사기</a>` : '');
+      const seeBtn = (href, text) => `<a class="btn small soft" href="${esc(href)}">${esc(text)}</a>`;
       const items = F.map((f) => {
+        if (f.key === 'first') {
+          const p = f.pick;
+          const share = Math.round((f.hit / f.na) * 100);
+          const note = `업종 ${f.cats}곳 질문 ${f.nq}개에 AI ${N_AI}곳이 한 답 ${num(f.na)}개 가운데, 그 업종 1위를 첫 번째로 꼽은 답은 ${num(f.hit)}개(${share}%)예요. ${f.cats}곳 중 ${f.miss}곳은 AI가 첫 번째로 가장 많이 꼽은 브랜드가 1위가 아니에요.`;
+          if (!p) return `<li class="rep"><h3 class="rep-head">업종 1위가 AI의 첫 번째 답인 경우 ${share}%${info('firstAns')}</h3><p class="rep-note">${note}</p></li>`;
+          const un = p.unan.slice(0, 3);
+          return `<li class="rep">
+            <h3 class="rep-head">${esc(p.c.name)} 1위 ${esc(p.ld.name)}, AI 첫 번째 답은 ${p.n}번 중 ${p.lf}번${info('firstAns')}</h3>
+            <ul class="rep-rows">
+              <li><small>AI가 첫 번째로 꼽은 횟수</small><span>${pageA(stockHref(ctx, p.top.s), p.top.s.name)} ${p.top.k}번, ${pageA(stockHref(ctx, p.ld), p.ld.name)} ${p.lf}번</span></li>
+              ${un.map((u) => `<li>${pageA(link.question(u.q.slug), qText(u.q))}<span>AI ${u.n}곳 모두 ${pageA(stockHref(ctx, u.s), u.s.name)}</span></li>`).join('')}
+            </ul>
+            <p class="rep-note">${note}${p.week ? ` ${esc(weekDate(p.week))} 주 답변 기준이에요.` : ''}</p>
+            ${acts([buyBtn(p.top.s), seeBtn(stockHref(ctx, p.ld), `${p.ld.name} 보기`)])}
+            ${srcLine(ctx, 'GenRank.com 근거', [[genrank.cat(p.c.key), `${p.c.name} 순위`]].concat(un.map((u) => [genrank.question(u.q.slug), qText(u.q)])))}
+          </li>`;
+        }
         if (f.key === 'leader') {
           const rows = f.now.length ? f.now : f.ever;
           const head = f.now.length ? `이번 주 대장주가 바뀐 업종 ${f.now.length}곳`
             : f.ever.length ? `${f.weeks}주 동안 대장주가 바뀐 업종 ${f.ever.length}곳` : `${f.weeks}주 동안 모든 업종의 대장주가 그대로예요`;
+          const ev = (x) => (x.ev ? `<li class="rep-ev">${pageA(link.question(x.ev.q.slug), qText(x.ev.q))}<span>AI ${x.ev.n}곳 중 ${x.ev.k}곳이 첫 번째로 꼽음</span></li>` : '');
           return `<li class="rep">
             <h3 class="rep-head">${head}${info('leader')}</h3>
-            ${rows.length ? `<ul class="rep-rows">${rows.map((x) => `<li>${pageA(catHref(ctx, x.c.key), x.c.name)}<span>${esc(x.from.name)} → ${pageA(stockHref(ctx, x.to), x.to.name)}</span></li>`).join('')}</ul>` : ''}
+            ${rows.length ? `<ul class="rep-rows">${rows.map((x) => `<li>${pageA(catHref(ctx, x.c.key), x.c.name)}<span>${esc(x.from.name)} → ${pageA(stockHref(ctx, x.to), x.to.name)}</span></li>${ev(x)}`).join('')}</ul>` : ''}
             <p class="rep-note">${f.weeks}주 동안 1위가 한 번도 안 바뀐 업종은 ${f.core}곳 중 ${f.core - f.ever.length}곳이에요.</p>
-            ${srcLine(ctx, 'GenRank.com 근거', rows.map((x) => [genrank.cat(x.c.key), `${x.c.name} 순위`]))}
-          </li>`;
-        }
-        if (f.key === 'agree') {
-          const n = f.agree.length;
-          return `<li class="rep">
-            <h3 class="rep-head">AI 큰손 ${N_AI}명의 1위가 같은 업종은 ${f.cats}곳 중 ${n}곳${info('aiVotes')}</h3>
-            ${n ? `<ul class="rep-rows">${f.agree.map((x) => `<li>${pageA(catHref(ctx, x.c.key), x.c.name)}<span>${x.stocks.map((s) => pageA(stockHref(ctx, s), s.name)).join(', ')}</span></li>`).join('')}</ul>` : ''}
-            <p class="rep-note">나머지 ${f.cats - n}곳은 AI마다 가장 많이 꼽은 브랜드가 달라요. 최근 4주 답변에서 AI마다 브랜드를 언급한 횟수로 셌어요.</p>
-            ${srcLine(ctx, 'GenRank.com 근거', f.agree.map((x) => [genrank.cat(x.c.key), `${x.c.name} AI별 순위`]))}
+            ${acts(f.now.map((x) => buyBtn(x.to)))}
+            ${srcLine(ctx, 'GenRank.com 근거', rows.map((x) => [genrank.cat(x.c.key), `${x.c.name} 순위`]).concat(f.now.filter((x) => x.ev).map((x) => [genrank.question(x.ev.q.slug), qText(x.ev.q)])))}
           </li>`;
         }
         const [dom, cnt] = f.top;
@@ -1107,7 +1166,25 @@
       </section>`;
     }
 
-    // 한 주가 어떻게 흘러가는지 세 단계와, 누가 언제 왜 여는지
+    // 첫 화면 맨 위: 이번 주 대장주를 바로 사기. 처음 온 사람도 설명을 읽지 않고 [사기]를 누르면 닉네임 한 칸 뒤 사기 창이 열립니다.
+    // 업종 순서는 데이터의 기본 업종 순서(누구나 아는 업종부터)입니다.
+    function leaderBuy(ctx) {
+      const picks = M.openCategories(LAST).filter((c) => c.kind !== 'theme')
+        .map((c) => leaderOf(c.key, LAST)).filter(canBuyNow).slice(0, 5);
+      if (!picks.length) return '';
+      return `<section class="sec buy-now" aria-labelledby="buy-now-title">
+        <div class="week-head"><h2 class="sec-title" id="buy-now-title">이번 주 대장주${info('leader')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
+        <ul class="list">${picks.map((s) => stockRow(ctx, s, { showCat: true, buy: true })).join('')}</ul>
+        <p class="buy-next">사기를 누르면 가상 돈 1,000만 원을 받고 바로 사요. ${esc(nextResultText())} 그때 AI가 더 많이 꼽은 브랜드가 올라요.</p>
+        ${srcLine(ctx, 'GenRank.com 업종 순위', picks.map((s) => [genrank.cat(s.cat), M.catByKey.get(s.cat).name]))}
+        ${ctx.mode === 'guest' ? `<div class="intro-actions">
+          <a class="btn small soft intro-cta" href="${esc(link.start(''))}" data-action="start">닉네임만 정하고 시작</a>
+          <a class="btn small soft intro-cta" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 1분 연습</a>
+        </div>` : ''}
+      </section>`;
+    }
+
+    // 한 주가 어떻게 흘러가는지 세 단계와, 누가 언제 왜 여는지. 시세 설명 그림은 원할 때만 엽니다.
     function howTo() {
       return `<section class="sec how" aria-labelledby="how-title">
         <h2 class="sec-title" id="how-title">이렇게 해요</h2>
@@ -1116,37 +1193,34 @@
           <li class="measure"><strong>일요일: GenRank.com이 AI ${N_AI}곳에 다시 물어요</strong><span>측정하는 날이라 휴장이에요.</span></li>
           <li><strong>월요일 아침: 결과가 나와요</strong><span>AI 점유율이 커진 브랜드는 오르고 줄어든 브랜드는 내려요. 내 수익률을 AI 지수와 겨뤄요.</span></li>
         </ol>
-        <p class="how-why">AI에게 치킨집이나 카드를 추천받아 본 적 있나요? 그 답은 매주 조금씩 바뀌어요. 순위표는 한 번 보면 끝이지만, 여기서는 내 판단을 걸어 두니 월요일마다 AI의 답이 어떻게 바뀌었는지 확인하게 돼요.</p>
+        <p class="intro-when">주식 앱을 매일 여는 직장인이 토요일 밤 장이 닫히기 전에 종목을 고르고, 월요일 아침 출근길에 결과를 확인하도록 만들었어요. 순위표는 한 번 보면 끝이지만, 여기서는 내 판단을 걸어 두니 월요일마다 AI의 답이 어떻게 바뀌었는지 확인하게 돼요.</p>
+        <button class="btn small soft how-tour" type="button" data-action="tour">시세가 어떻게 움직이는지 그림으로 보기</button>
       </section>`;
     }
 
-    // 처음 온 사람: 무엇을 하는 서비스인지, 시작하기와 연습 버튼, 이렇게 해요, 그리고 이번 주 시장.
-    // 사용법(시세가 왜·어떻게 바뀌는지)과 닉네임은 시작 창(tour)에서 한 번에 봅니다.
+    // 처음 온 사람: 한 줄 소개 → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
+    // 설명 창을 저절로 띄우지 않습니다. 사용법은 '이렇게 해요'와 그 아래 그림 보기 버튼에 있습니다.
     function viewHomeGuest(opts = {}) {
       const ctx = opts.ctx || guestCtx();
       const mp = marketParts(ctx, opts.tab);
       return `${sampleNotice()}
       <section class="intro">
         <h1>AI의 답이 시세가 되는 브랜드 증시</h1>
-        <p>브랜드가 종목으로 상장되고, AI ${N_AI}곳이 큰손이에요. AI가 매주 같은 질문에 답할 때 자주 꼽은 브랜드는 오르고 덜 꼽은 브랜드는 내려요. 다음 주에 AI가 어떤 브랜드를 더 꼽을지 먼저 읽는 사람이 이겨요.</p>
-        <p class="intro-when">주식 앱을 매일 여는 직장인이 토요일 밤 장이 닫히기 전에 종목을 고르고, 월요일 아침 출근길에 결과를 확인하도록 만들었어요.</p>
-        <div class="intro-actions">
-          <a class="btn intro-cta" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 시작하기</a>
-          <a class="btn soft intro-cta" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 먼저 연습하기</a>
-        </div>
-        <p class="intro-note">연습은 실제 지난 측정 결과로 한 주씩 넘겨 보는 거예요. 결과를 일주일 기다리지 않고 1분이면 내 판단이 맞았는지 알 수 있어요.</p>
+        <p>AI ${N_AI}곳이 더 많이 꼽은 브랜드일수록 값이 올라요. 가상 돈 1,000만 원으로 다음 주에 AI가 더 꼽을 브랜드를 사 보세요.</p>
       </section>
       ${homeSearch()}
-      ${cols(`${howTo()}<section class="sec">
+      ${cols(`${leaderBuy(ctx)}
+      ${marketReport(ctx)}
+      <section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${weekStrip()}
         ${statusLine()}
       </section>
-      ${marketReport(ctx)}
       ${watchSection(ctx)}
       ${indexPanel(ctx)}
       ${mp.live}
-      ${mp.movers}`, mp.themes + mp.cats + maker())}
+      ${mp.movers}
+      ${howTo()}`, mp.themes + mp.cats + maker())}
       ${footer()}
       ${tabbar('market')}`;
     }
@@ -1244,7 +1318,7 @@
         <form data-form="start" id="start-form" novalidate>
           <div class="field">
             <label for="nick">닉네임</label>
-            <input id="nick" name="nick" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="예: 순위탐험대" required>
+            <input id="nick" name="nick" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="예: 순위탐험대"${opts.nick ? ` value="${esc(opts.nick)}"` : ''} required>
           </div>
           <p class="form-error" id="start-err" role="alert"></p>
         </form>
@@ -1264,6 +1338,7 @@
         <div class="tour-foot">
           <button class="btn block" type="button" data-tour="next">다음</button>
           <button class="link-btn small tour-skip" type="button" data-tour="skip">${opts.review ? '닫기' : '건너뛰고 닉네임 정하기'}</button>
+          ${opts.review ? '' : '<button class="link-btn small tour-skip" type="button" data-tour="first" hidden>시세가 어떻게 움직이는지 먼저 보기</button>'}
         </div>
       </div>`;
     }

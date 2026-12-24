@@ -206,7 +206,6 @@ def run(p):
     if not page.locator(".tour-sheet").count():
         page.click(".intro-cta[data-action=start]")
     page.wait_for_selector(".tour-sheet")
-    page.click("[data-tour=skip]")
     page.fill("#nick", "연습시험")
     page.click("button[form=start-form]")
     page.wait_for_selector(".asset")

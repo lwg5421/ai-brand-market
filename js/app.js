@@ -1879,6 +1879,10 @@
         // 시작 링크(#start)로 들어오면 시작 창을 엽니다. 주소에서 #start는 지워 둡니다(닫은 뒤 다시 그려도 또 열리지 않게).
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 파일로 열면 막힐 수 있음 */ }
         openStart(null);
+      } else if (location.hash === '#buy' && PAGE.kind === 'stock') {
+        // 첫 화면·시황의 [사기](#buy)로 들어오면 바로 사기 창을 엽니다. #buy도 지워 둡니다.
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 파일로 열면 막힐 수 있음 */ }
+        openBuy();
       } else if (lastHash !== null) {
         window.scrollTo(0, 0);
         const h1 = app.querySelector('h1');
@@ -2243,26 +2247,33 @@
 
   /* ---------- 처음 시작: 사용법 몇 장(시세가 왜·어떻게 바뀌는지) → 닉네임 ---------- */
 
-  const TOUR_KEY = 'ai-brand-market.tour'; // 처음 온 사람에게 시작 창을 띄운 적이 있는지
-  const tourSeen = () => { try { return !!localStorage.getItem(TOUR_KEY); } catch (e) { return true; } };
+  // 처음 온 사람에게 시작 창을 저절로 띄우지 않습니다. 첫 화면에서 설명을 읽지 않고 바로 종목을 보고 [사기]를 누를 수 있게.
+  // 닉네임은 미리 채워 두어 한 번 누르면 시작합니다(바꿔도 됨).
+  const suggestNick = () => '개미' + String(1000 + Math.floor(Math.random() * 9000));
 
   // then: 시작한 뒤 할 일. 'buy:<종목 id>'면 보던 종목의 사기 창을 바로 엽니다.
-  // review: 이미 시작한 사람이 사용법만 다시 봄(닉네임 장 없음)
-  function openStart(opener, then, review) {
+  // mode: 'quick'(기본) 닉네임 장부터 엽니다. 시세 설명은 그 장의 '시세가 어떻게 움직이는지 먼저 보기'로 봅니다.
+  //       'tour' 설명 첫 장부터(첫 화면 '이렇게 해요'의 그림 보기), 'review' 이미 시작한 사람이 설명만 다시 봄(닉네임 장 없음)
+  function openStart(opener, then, mode = 'quick') {
+    const review = mode === 'review';
     if (S && !review) { if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/'; return; }
-    if (!review) try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
-    openSheet(V.tour({ live: !!(LS && LS.active()), review: !!review }), (sheet) => {
+    const buyS = then && then.startsWith('buy:') ? M.stockById.get(then.slice(4)) : null;
+    const cta = buyS ? (buyS.name.length <= 12 ? `1,000만 원 받고 ${buyS.name} 사기` : '1,000만 원 받고 바로 사기') : '1,000만 원 받고 시작하기';
+    openSheet(V.tour({ live: !!(LS && LS.active()), review, nick: review ? '' : suggestNick() }), (sheet) => {
       sheet.classList.add('tour-sheet');
       const steps = [...sheet.querySelectorAll('.tour-step')];
       const dots = [...sheet.querySelectorAll('.tour-dots li')];
       const prev = sheet.querySelector('[data-tour="back"]');
       const nextBtn = sheet.querySelector('[data-tour="next"]');
       const skip = sheet.querySelector('[data-tour="skip"]');
+      const why = sheet.querySelector('[data-tour="first"]'); // 닉네임 장에서 설명 첫 장으로 (다시 보기에는 없음)
       const form = sheet.querySelector('form[data-form="start"]'); // 다시 보기에는 없음
       const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       let at = 0;
-      const show = (n) => {
+      let seenFirst = mode !== 'quick'; // 설명 첫 장을 봤으면 닉네임 장의 '먼저 보기'를 감춤
+      const show = (n, anim = true) => {
         if (n < 0 || n >= steps.length || n === at) return;
+        if (n === 0) seenFirst = true;
         const dir = n > at ? 'tour-in' : 'tour-back';
         steps[at].hidden = true;
         steps[at].querySelector('h2').removeAttribute('id');
@@ -2271,7 +2282,7 @@
         const h = cur.querySelector('h2');
         h.id = 'sheet-title';
         cur.hidden = false;
-        if (motion) { cur.classList.remove('tour-in', 'tour-back'); void cur.offsetWidth; cur.classList.add(dir); }
+        if (motion && anim) { cur.classList.remove('tour-in', 'tour-back'); void cur.offsetWidth; cur.classList.add(dir); }
         dots.forEach((d, i) => d.classList.toggle('on', i === at));
         prev.hidden = at === 0;
         // 마지막 장(닉네임)에서는 같은 자리의 버튼이 시작하기가 됩니다. 버튼이 움직이지 않게.
@@ -2279,11 +2290,16 @@
         if (form) {
           nextBtn.type = last ? 'submit' : 'button';
           if (last) nextBtn.setAttribute('form', form.id); else nextBtn.removeAttribute('form');
-          nextBtn.textContent = last ? '1,000만 원 받고 시작하기' : '다음';
+          nextBtn.textContent = last ? cta : '다음';
         } else nextBtn.textContent = last ? '다 봤어요' : '다음';
-        skip.style.visibility = last ? 'hidden' : ''; // 자리는 그대로 두어 위 버튼이 움직이지 않게
+        // 닉네임 장: 설명을 아직 안 봤으면 건너뛰기 자리에 '먼저 보기'를, 봤으면 자리만 남겨 위 버튼이 움직이지 않게
+        const offerWhy = !!(why && last && !seenFirst);
+        if (why) why.hidden = !offerWhy;
+        skip.hidden = offerWhy;
+        skip.style.visibility = last ? 'hidden' : '';
         cur.scrollTop = 0;
-        if (last && form) setTimeout(() => form.nick.focus(), 60);
+        // 바로 연 닉네임 장은 닉네임이 채워져 있으니 시작 버튼에 초점 (휴대폰에서 자판이 저절로 올라오지 않게)
+        if (last && form) setTimeout(() => (anim ? form.nick : nextBtn).focus({ preventScroll: true }), 60);
         else h.focus({ preventScroll: true });
       };
       sheet.addEventListener('click', (ev) => {
@@ -2293,6 +2309,7 @@
         if (b.dataset.tour === 'next') {
           if (at < steps.length - 1) { ev.preventDefault(); show(at + 1); } else if (!form) closeSheet();
         } else if (b.dataset.tour === 'back') show(at - 1);
+        else if (b.dataset.tour === 'first') show(0);
         else if (b.dataset.tour === 'skip') { if (form) show(steps.length - 1); else closeSheet(); }
       });
       // 휴대폰: 옆으로 밀어 넘기기
@@ -2305,8 +2322,24 @@
         if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) show(at + (dx < 0 ? 1 : -1));
       }, { passive: true });
       if (form) form.addEventListener('submit', (ev) => { ev.preventDefault(); startGame(form, then, nextBtn); });
-      setTimeout(() => steps[0].querySelector('h2').focus({ preventScroll: true }), 50);
+      if (mode === 'quick' && form && steps.length > 1) show(steps.length - 1, false);
+      else setTimeout(() => steps[0].querySelector('h2').focus({ preventScroll: true }), 50);
     }, opener);
+  }
+
+  // 종목 화면에서 바로 사기(#buy): 시작했으면 사기 창, 아니면 닉네임 한 칸 뒤 사기 창.
+  // 지금 살 수 없으면(휴장, 순위권 밖, 열리지 않은 테마) 화면의 주문 안내를 알려 줍니다.
+  function openBuy() {
+    if (S) {
+      const btn = app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])');
+      if (btn) { openTrade(liveCtx(), PAGE.id, 'buy', btn); return; }
+      const note = app.querySelector('.cta-note');
+      if (note && note.textContent.trim()) toast(note.textContent.trim());
+      return;
+    }
+    const st = app.querySelector('[data-action="start"][data-then]');
+    if (st) openStart(st, st.dataset.then);
+    else { const note = app.querySelector('.cta-note'); if (note && note.textContent.trim()) toast(note.textContent.trim()); }
   }
 
   async function startGame(f, then, btn) {
@@ -2400,7 +2433,7 @@
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
-    else if (a === 'tour') openStart(el, null, !!S);
+    else if (a === 'tour') openStart(el, null, S ? 'review' : 'tour');
     else if (a === 'move-out') { if (S) openMoveOut(el); }
     else if (a === 'pair-out') { if (serverPlay()) openPairOut(el); }
     else if (a === 'pair-in') openPairIn(el);
@@ -2737,8 +2770,6 @@
   else {
     render();
     maybeReveal();
-    // 처음 온 사람: 첫 화면이면 시작 창(사용법 → 닉네임)을 한 번 띄웁니다. 닫으면 둘러보다가 시작 버튼으로 다시 열어요.
-    if (!S && !tourSeen() && (!PAGE.kind || PAGE.kind === 'home') && !route().length && !sheetRoot.querySelector('.sheet')) openStart(null);
   }
   if (SERVER && S) syncFromServer();
   if (S) runLocalOrders(); // 서버가 없는 판: 닫혀 있던 동안 체결될 주문(예약은 새 결과가 나온 뒤)

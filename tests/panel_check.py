@@ -126,7 +126,6 @@ def stock_hrefs(pg):
 def start(pg, nick, via='.rpanel [data-action=start]'):
     pg.click(via)
     pg.wait_for_selector('.tour-sheet')
-    pg.click('[data-tour=skip]')
     pg.fill('#nick', nick)
     pg.click('button[form=start-form]')
     pg.wait_for_function(f"!!localStorage.getItem('{STORE}') && !document.querySelector('#sheet-root .sheet')", timeout=30000)
@@ -349,7 +348,6 @@ with sync_playwright() as p:
     pg.wait_for_timeout(400)
     sc = pg.evaluate("(() => { const b = document.querySelector('#sheet-root .sheet').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return [b.left + b.width / 2, a.left + a.width / 2]; })()")
     check('1600: 가운데 창이 내용 칸 한가운데 (2px 안)', abs(sc[0] - sc[1]) < 2, str(sc))
-    pg.click('[data-tour=skip]')
     pg.fill('#nick', '밀어내기')
     pg.click('button[form=start-form]')
     pg.wait_for_function(f"!!localStorage.getItem('{STORE}') && !document.querySelector('#sheet-root .sheet')", timeout=30000)

@@ -81,12 +81,11 @@ CAT_RE, STOCK_RE = r"(^|/)c/[^/]+/(index\.html)?$", r"(^|/)c/[^/]+/[^/]+/(index\
 
 
 def start_now(page, nick):
-    """시작 창(사용법 몇 장 → 닉네임)으로 시작. 처음 온 기기의 첫 화면에서는 창이 저절로 열려 있습니다."""
+    """시작 창으로 시작. 창은 닉네임 장부터 열리고(닉네임은 미리 채워져 있음), 설명 장은 '먼저 보기'를 눌러야 나옵니다."""
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     if not page.locator(".tour-sheet").count():
         page.click("[data-action=start]")
     page.wait_for_selector(".tour-sheet")
-    page.click("[data-tour=skip]")
     page.fill("#nick", nick)
     page.click("button[form=start-form]")
     page.wait_for_selector(".tour-sheet", state="detached")
@@ -155,23 +154,37 @@ check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
-# 시황의 'AI 큰손 여섯의 1위가 같은 업종' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄 (공동 1위 포함)
+check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML 맨 위 '이번 주 대장주'에 종목마다 [사기]")
+_pos = [home_html.find(k) for k in ('id="buy-now-title"', 'id="report-title"', 'id="how-title"')]
+check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 대장주와 [사기] → 시황 → 이렇게 해요 (사용법은 아래에)")
+check(home_html.count('class="rep-act"') >= 2, "시황의 사실마다 바로 할 일 버튼(그 종목 사기, 견줄 종목 보기)")
+# 시황의 '업종 1위를 첫 번째로 꼽은 답' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄
+# (그 질문의 업종에 상장된 종목만, 공동 첫째 포함. 1위보다 첫 번째로 '더 많이' 꼽힌 브랜드가 있는 업종 수도)
 _stocks = {s["id"]: s for s in DATA["stocks"]}
-_peers = {}
-for _id in DATA.get("ai", {}):
-    if _id in _stocks:
-        _peers.setdefault(_stocks[_id]["cat"], []).append(_id)
-_agree = 0
-for _ids in _peers.values():
-    _firsts = []
-    for _i in range(len(DATA["models"])):
-        _at = lambda x: (DATA["ai"][x][_i] if _i < len(DATA["ai"][x]) else 0) or 0
-        _top = max([_at(x) for x in _ids] + [0])
-        _firsts.append({x for x in _ids if _top > 0 and _at(x) == _top})
-    if _firsts and set.intersection(*_firsts):
-        _agree += 1
-if _peers:
-    check(f"{len(_peers)}곳 중 {_agree}곳" in home_html, f"시황 숫자가 데이터와 같음: AI 여섯의 1위가 같은 업종 {len(_peers)}곳 중 {_agree}곳")
+_last = len(DATA["weeks"]) - 1
+_na = _hit = _miss = 0
+for _c in DATA["categories"]:
+    _qs = [q for q in DATA.get("questions", []) if q["cat"] == _c["key"]]
+    if not _qs:
+        continue
+    _ld = next((s for s in DATA["stocks"] if s["cat"] == _c["key"] and s["ranks"][_last] == 1), None)
+    _cnt = {}
+    for _q in _qs:
+        for _a in _q["answers"]:
+            if not _a.get("brands"):
+                continue
+            _na += 1
+            for _b in _a["brands"]:
+                if _b.get("rank") == 1 and _b.get("id") in _stocks and _stocks[_b["id"]]["cat"] == _c["key"]:
+                    _cnt[_b["id"]] = _cnt.get(_b["id"], 0) + 1
+    _lf = _cnt.get(_ld["id"], 0) if _ld else 0
+    _hit += _lf
+    if _ld and _cnt and max(_cnt.values()) > _lf:
+        _miss += 1
+if _na:
+    _txt = f"{_na:,}개 가운데, 그 업종 1위를 첫 번째로 꼽은 답은 {_hit:,}개({int(_hit / _na * 100 + 0.5)}%)"
+    check(_txt in home_html, f"시황 숫자가 데이터와 같음: {_txt}")
+    check(f"곳 중 {_miss}곳은 AI가 첫 번째로" in home_html, f"시황 숫자가 데이터와 같음: 1위보다 첫 번째로 더 많이 꼽힌 브랜드가 있는 업종 {_miss}곳")
 if DATA.get("source") == "genrank":
     _gl = re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', home_html)
     check(any("/c/" in u for u in _gl) and any("/e/" in u for u in _gl) and any("/q/" in u for u in _gl),
@@ -199,11 +212,18 @@ with sync_playwright() as p:
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
 
-    print("첫 화면 (가입 전): 시작 창이 저절로 열림")
+    print("첫 화면 (가입 전): 설명 창 없이 바로 대장주와 [사기]")
     page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    page.wait_for_timeout(300)
+    check(page.locator(".tour-sheet").count() == 0, "처음 와도 설명 창이 저절로 열리지 않음")
+    _bb = page.locator(".buy-now .row-buy").first.bounding_box()
+    check(_bb is not None and _bb["y"] + _bb["height"] <= 844 - 64, "휴대폰 첫 화면(스크롤 없이, 아래 탭 위)에 대장주 [사기]가 보임")
+    # 시세 설명 그림은 '이렇게 해요'의 버튼으로 원할 때만 엽니다
+    page.click(".how-tour")
     page.wait_for_selector(".tour-sheet")
-    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "처음 오면 시작 창이 열리고 시세가 왜 바뀌는지부터 보여 줌")
-    check("GenRank.com" in page.inner_text(".tour-step:not([hidden])"), "시작 창의 예시에 출처(GenRank.com)가 보임")
+    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "그림으로 보기: 시세가 왜 바뀌는지부터 보여 줌")
+    check("GenRank.com" in page.inner_text(".tour-step:not([hidden])"), "설명 그림의 예시에 출처(GenRank.com)가 보임")
     page.screenshot(path=str(OUT / "00_시작창_1.png"))
     page.click("[data-tour=next]")
     step2 = page.inner_text(".tour-step:not([hidden])")
@@ -219,7 +239,7 @@ with sync_playwright() as p:
     page.reload()
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     page.wait_for_timeout(300)
-    check(page.locator(".tour-sheet").count() == 0, "한 번 닫으면 다시 저절로 열리지 않음")
+    check(page.locator(".tour-sheet").count() == 0, "다시 와도 설명 창이 저절로 열리지 않음")
 
     print("가입 전 둘러보기: 업종 → 종목")
     click_row(page, CAT_RE)
@@ -244,13 +264,13 @@ with sync_playwright() as p:
     start.click()
     page.wait_for_selector(".tour-sheet")
     check(page.url == stock_url, "시작하기를 누르면 보던 종목 페이지에서 바로 시작 창이 열림")
+    check(page.locator("#nick").is_visible() and page.input_value("#nick") != "", "시작 창은 설명 없이 닉네임 칸부터 열리고, 닉네임은 미리 채워져 있음")
+    check("사기" in page.inner_text("button[form=start-form]"), f"시작 버튼에 이 종목 사기가 적혀 있음 ({page.inner_text('button[form=start-form]')})")
+    page.click("[data-tour=first]")
+    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "'시세가 어떻게 움직이는지 먼저 보기'를 누르면 설명 첫 장으로")
     page.click("[data-tour=skip]")
-    try:
-        page.wait_for_function("document.activeElement && document.activeElement.id === 'nick'", timeout=2000)
-        focused = True
-    except Exception:
-        focused = False
-    check(focused, "건너뛰면 닉네임 칸으로 바로 감")
+    check(page.locator("#nick").is_visible() and not page.locator("[data-tour=first]").is_visible(), "설명을 본 뒤 닉네임 장으로 오면 '먼저 보기'는 감춤")
+    page.fill("#nick", "")
     page.click("button[form=start-form]")
     check(page.inner_text("#start-err") == "닉네임을 넣어 주세요.", "닉네임이 비면 시작하지 않고 알려 줌")
     page.fill("#nick", "순위탐험대")
@@ -388,6 +408,37 @@ with sync_playwright() as p:
     check(not errors, "콘솔 오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
+    # ---------- 바로 사기: 첫 화면·시황의 [사기] → 종목 화면에서 사기 창 ----------
+    print("바로 사기 (#buy)")
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+    ctx.add_init_script(TUESDAY)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    name = page.locator(".buy-now li.has-buy .row-name").first.inner_text()
+    page.locator(".buy-now .row-buy").first.click()
+    page.wait_for_selector(".tour-sheet")
+    check(re.search(STOCK_RE, page.url.split("#")[0].replace(URL, "")) is not None and "#buy" not in page.url,
+          f"처음 온 사람이 [사기]를 누르면 그 종목 화면으로 가고 주소의 #buy는 지움 ({page.url.replace(URL, '')})")
+    check(name in page.inner_text("button[form=start-form]") or "바로 사기" in page.inner_text("button[form=start-form]"),
+          f"시작 버튼이 '1,000만 원 받고 {name} 사기'")
+    page.click("button[form=start-form]")
+    page.wait_for_selector("form[data-form=trade]")
+    check(name in page.inner_text("#sheet-title"), "닉네임 한 칸 뒤 바로 그 종목 사기 창이 열림")
+    page.keyboard.press("Escape")
+    page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    act = page.locator(".report .rep-act a.rise").first
+    act_name = act.inner_text().replace(" 사기", "")
+    act.click()
+    page.wait_for_selector("form[data-form=trade]")
+    check(page.locator(".tour-sheet").count() == 0 and act_name in page.inner_text("#sheet-title"),
+          f"시작한 사람이 시황의 '{act_name} 사기'를 누르면 시작 창 없이 바로 사기 창")
+    check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
+    ctx.close()
+
     # ---------- 일요일 휴장 ----------
     print("일요일 휴장")
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
@@ -499,6 +550,10 @@ with sync_playwright() as p:
     check(page.is_visible(".tabbar .tab-brand"), "PC: 왼쪽 메뉴 맨 위에 이름이 보임")
     check(page.eval_on_selector(".cols", "e => getComputedStyle(e).display") == "grid", "PC: 화면이 두 칸으로 나뉨")
     no_overflow(page, "PC 첫 화면")
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    page.wait_for_timeout(300)
+    check(page.locator(".tour-sheet").count() == 0, "PC: 처음 와도 설명 창이 저절로 열리지 않음")
+    page.click("[data-action=start] >> nth=0")
     page.wait_for_selector(".tour-sheet")
     box = page.eval_on_selector(".tour-sheet", "s => { const r = s.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; }")
     check(box[0] > 20 and box[1] < box[2] - 20, "PC: 시작 창이 화면 가운데에 뜸")

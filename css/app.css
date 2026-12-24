@@ -1142,14 +1142,20 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 /* 첫 화면 버튼 두 개 (시작하기, 연습하기): 휴대폰은 위아래, PC는 나란히 */
 .intro-actions { display: grid; gap: 8px; margin-top: 22px; }
 .intro-actions .intro-cta { margin-top: 0; }
-.intro .intro-note { margin-top: 12px; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.55; }
 
-/* ---------- 이렇게 해요: 한 주의 흐름 세 단계 (12/24) ---------- */
+/* ---------- 이렇게 해요: 한 주의 흐름 세 단계, 누가 언제 여는지, 시세 설명 그림 버튼 (12/24) ---------- */
 .how .steps li { padding: 8px 0; }
-.how-why { margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.how .intro-when { margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
+.how-tour { margin-top: 14px; }
 
-/* 첫 화면 소개: 누가 언제 여는지 한 줄 */
-.intro .intro-when { margin-top: 12px; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.6; }
+/* ---------- 첫 화면 '이번 주 대장주': 종목 줄 오른쪽 [사기]. 설명 없이 바로 사게 (12/24) ---------- */
+.list li.has-buy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.list li.has-buy > .row { width: calc(100% + 10px); margin: 0 0 0 -10px; }
+.row-buy { display: inline-flex; align-items: center; justify-content: center; min-width: 58px; min-height: 44px; padding: 0 14px; border-radius: var(--r-sm); background: var(--rise); color: #fff; font-size: var(--fs-md); font-weight: 700; text-decoration: none; }
+.row-buy:active { transform: scale(0.97); }
+.buy-next { margin: 12px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
+.buy-now .intro-actions { grid-template-columns: 1fr 1fr; margin-top: 16px; }
+.buy-now .intro-cta { min-height: 48px; padding: 0 10px; }
 
 /* 이번 주 시황: GenRank.com 데이터에서 찾은 사실. 사실마다 제목, 해당 업종과 종목, 근거 숫자, GenRank.com 링크 */
 .rep-list { margin: 0; padding: 0; list-style: none; }
@@ -1164,6 +1170,10 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .rep-rows span { color: var(--ink); font-weight: 600; }
 .rep-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
 .rep-note + .rep-rows { margin-top: 10px; }
+.rep-rows li > small:first-child { color: var(--ink-3); font-size: var(--fs-sm); }
+.rep-rows .rep-ev { padding-left: 14px; }
+/* 사실마다 바로 할 일: 그 종목 사기, 견줄 종목 보기 */
+.rep-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 
 /* 목록 아래 근거 줄: 그 목록이 나온 GenRank.com 업종, 브랜드, 질문 페이지 */
 .src-line { margin: 8px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.7; }

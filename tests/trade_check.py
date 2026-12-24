@@ -111,7 +111,6 @@ def start(pg, nick):
     if not pg.locator('#sheet-root .tour-sheet').count():
         pg.click('[data-action=start] >> nth=0')
     pg.wait_for_selector('.tour-sheet')
-    pg.click('[data-tour=skip]')
     pg.fill('#nick', nick)
     pg.click('button[form=start-form]')
     pg.wait_for_function(f"!!localStorage.getItem('{STORE}') && !document.querySelector('#sheet-root .sheet')", timeout=30000)
