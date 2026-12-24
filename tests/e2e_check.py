@@ -554,6 +554,7 @@ with sync_playwright() as p:
             page.click('.pdt-sheet [data-pdt="next"]')
         check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
         check("맞혔어요" in page.inner_text(".pdt-sheet .pdt-sum") and "원" in page.inner_text(".pdt-sheet .pdt-calc"), "다섯 개를 마치면 맞힌 수와 손익을 보여 줌")
+        check(page.locator('.pdt-sheet [data-pdt="share"]').count() == 1, "다섯 개를 마친 뒤 '결과 공유하기' 버튼이 있음")
         page.click('.pdt-sheet [data-pdt="done"]')
         page.wait_for_timeout(200)
         check(page.locator(".pdt-sheet").count() == 0 and page.evaluate("document.activeElement.classList.contains('pd-opt')"), "'다음 주 답 맞히러 가기'를 누르면 첫 화면 보기로 돌아감")

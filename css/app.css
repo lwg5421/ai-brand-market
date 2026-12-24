@@ -1663,4 +1663,5 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pdt-calc .up { color: var(--rise-ink); }
 .pdt-sum { margin: 10px 0 0; font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -0.02em; }
 .pdt-end .pd-note { margin-bottom: 16px; }
+.pdt-end .btn + .btn { margin-top: 8px; }
 .pdt-close { display: block; margin: 14px auto 0; }

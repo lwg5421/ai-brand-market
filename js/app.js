@@ -1826,6 +1826,7 @@
           <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
           <p class="pd-note">AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요. 이번엔 다음 주 답을 맞혀 보세요. ${esc(V.pdMonday())} 월요일에 정산해요.</p>
           <button class="btn block" type="button" data-pdt="done">다음 주 답 맞히러 가기</button>
+          <button class="btn block soft" type="button" data-pdt="share">결과 공유하기</button>
         </div>`;
       }
       const mk = list[at];
@@ -1870,6 +1871,7 @@
         ev.stopPropagation();
         if (b.dataset.action === 'pdt-pick') { paint(reveal(list[at], b.dataset.k)); step.textContent = `${at + 1}/${list.length} · 맞힌 수 ${right}`; }
         else if (b.dataset.pdt === 'next') { at++; paint(body()); }
+        else if (b.dataset.pdt === 'share') share(`지난주 AI의 첫 번째 답 ${list.length}개 중 ${right}개를 맞혔어요. 다음 주 AI는 누구를 먼저 말할까요? (AI 브랜드 증시, 출처: GenRank.com)`);
         else if (b.dataset.pdt === 'done') {
           closeSheet();
           const sec = document.getElementById('predict');

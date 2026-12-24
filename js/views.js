@@ -1144,7 +1144,7 @@
               <li><small>AI가 첫 번째로 꼽은 횟수</small><span>${pageA(stockHref(ctx, p.top.s), p.top.s.name)} ${p.top.k}번, ${pageA(stockHref(ctx, p.ld), p.ld.name)} ${p.lf}번</span></li>
               ${un.map((u) => `<li>${pageA(link.question(u.q.slug), qText(u.q))}<span>AI ${u.n}곳 모두 ${pageA(stockHref(ctx, u.s), u.s.name)}</span></li>`).join('')}
             </ul>
-            <p class="rep-note">${note}${p.week ? ` ${esc(weekDate(p.week))} 주 답변 기준이에요.` : ''}</p>
+            <p class="rep-note">${note}</p>
             ${acts([buyBtn(p.top.s), un[0] && PD && PD.bySlug.has(un[0].q.slug) ? seeBtn(`${link.question(un[0].q.slug)}#predict`, '이 질문 다음 주 답 맞히기') : seeBtn(stockHref(ctx, p.ld), `${p.ld.name} 보기`)])}
             ${srcLine(ctx, 'GenRank.com 근거', [[genrank.cat(p.c.key), `${p.c.name} 순위`]].concat(un.map((u) => [genrank.question(u.q.slug), qText(u.q)])))}
           </li>`;
@@ -1190,7 +1190,7 @@
             <li>${pageA(link.question(ex.q.slug), qText(ex.q))}<span>${esc(aiName(ex.mi))}</span></li>
             <li class="rep-ev"><small>지난 ${exRows.length}주 첫 번째 답</small><span>${esc(exRows.map((r) => (r.names ? r.names.join('·') : '측정 없음')).join(' → '))}</span></li>
           </ul>` : ''}
-          <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.span.n ? `${esc(weekDate(M.weeks[0]))} 주부터 ${M.weeks.length}주 동안 주마다 세면 ${Math.round(f.span.share * 100)}%예요. ` : ''}${esc(measured(LAST))} 기준이에요. 그래서 다음 주 AI의 답을 미리 맞히는 시장을 열었어요.</p>
+          <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.span.n ? `${esc(weekDate(M.weeks[0]))} 주부터 ${M.weeks.length}주 동안 주마다 세면 ${Math.round(f.span.share * 100)}%예요. ` : ''}그래서 다음 주 AI의 답을 미리 맞히는 시장을 열었어요.</p>
           ${acts([ex && !isPractice(ctx) ? `<a class="btn small rise" href="#predict">다음 주 ${esc(aiName(ex.mi))}의 답 맞히기</a>` : '', '<button class="btn small soft" type="button" data-action="pd-try">지난주 답으로 해 보기</button>'])}
           ${ex ? srcLine(ctx, 'GenRank.com 근거', [[genrank.question(ex.q.slug), qText(ex.q)]]) : ''}
         </li>`;
@@ -1752,6 +1752,7 @@
           ${body}
           <div class="ranges" data-slot="stock-range">${stockRanges(series, p, lcAll)}</div>
           ${tabLive || wc.length < 2 ? '' : `<div id="tbl" hidden>${candleTable(wc)}</div>`}
+          ${srcLine(ctx, 'GenRank.com 근거', [[gBrand, `${s.name} 주간 순위·점수`], [genrank.cat(s.cat), `${c.name} 순위`]])}
         </div>` : '';
 
       const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
