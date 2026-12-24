@@ -30,6 +30,8 @@
   const MIN_P = 0.03;   // 이보다 작은 확률의 브랜드는 '다른 답'에 넣습니다
   const MAX_OPTS = 3;   // 이름을 걸고 보여 주는 브랜드 수 (그 밖은 '다른 답')
   const OTHER = 'x';
+  // 미리 세어 둔 통계(값이 맞는지, 답이 이어지는 정도)가 어떤 값 규칙으로 센 것인지
+  const STATS_KEY = `v1/${LOOK}/${DECAY}/${PRIOR}/${MIN_OBS}/${MIN_P}/${MAX_OPTS}/${STEP}`;
 
   function create(env) {
     const { DATA, M } = env;
@@ -147,9 +149,25 @@
     // 보여 줄 만한 시장: 최근 6주에 첫 번째 답이 바뀐 적이 있고(정해진 답이 아님) 가장 비싼 보기가 3,000~8,000원,
     // 보기 이름이 짧고 겹치지 않으며 종목으로 이어지는 것. 업종마다 하나씩,
     // 값이 고르게 나뉘고(불확실) 답을 자주 바꾼 순서로. 기본 업종(누구나 아는 업종)을 조금 앞에 둡니다.
-    function featured(T, n = 5) {
+    // opt.cat: 그 업종 질문만, opt.loose: 답이 바뀐 적 없거나 값이 한쪽으로 쏠린 시장도 (업종 화면에서 맞는 시장이 없을 때)
+    const FEAT = new Map();
+    function featured(T, n = 5, opt = {}) {
+      const ck = `${T}|${opt.cat || ''}|${opt.loose ? 1 : 0}`;
+      if (!FEAT.has(ck)) FEAT.set(ck, featuredCands(T, opt));
+      const out = [];
+      const cats = new Set();
+      for (const c of FEAT.get(ck)) {
+        if (cats.has(c.mk.q.cat)) continue;
+        cats.add(c.mk.q.cat);
+        out.push(c.mk);
+        if (out.length >= n) break;
+      }
+      return out;
+    }
+    function featuredCands(T, opt) {
       const cands = [];
       QS.forEach((q, qi) => {
+        if (opt.cat && q.cat !== opt.cat) return;
         const cat = M.catByKey.get(q.cat);
         for (let mi = 0; mi < models.length; mi++) {
           const mk = market(q, mi, T);
@@ -158,7 +176,7 @@
           const max = Math.max(...mk.opts.map((o) => o.px));
           const recent = mk.obs.slice(0, 6);
           const fl = flips(recent);
-          if (named.length < 2 || fl < 1 || max < 3000 || max > 8000) continue;
+          if (named.length < (opt.loose ? 1 : 2) || (!opt.loose && (fl < 1 || max < 3000 || max > 8000))) continue;
           if (named.some((o) => o.name.length > 14 || /[()]/.test(o.name)) || !named[0].id || overlap(named.map((o) => o.name))) continue;
           const ent = -mk.opts.reduce((a, o) => a + (o.p > 0 ? o.p * Math.log(o.p) : 0), 0);
           const core = cat && cat.kind !== 'theme' ? 1 : 0;
@@ -166,15 +184,7 @@
         }
       });
       cands.sort((a, b) => b.score - a.score || a.qi - b.qi || a.mi - b.mi);
-      const out = [];
-      const cats = new Set();
-      for (const c of cands) {
-        if (cats.has(c.mk.q.cat)) continue;
-        cats.add(c.mk.q.cat);
-        out.push(c.mk);
-        if (out.length >= n) break;
-      }
-      return out;
+      return cands;
     }
 
     // 첫 번째 답이 지난주와 바뀐 비율: 두 주 모두 잰 (질문, AI) 쌍 가운데 겹치는 답이 하나도 없는 쌍.
@@ -196,6 +206,53 @@
       let n = 0, ch = 0;
       for (let w = Math.max(1, from); w <= to; w++) { const c = churn(w); n += c.n; ch += c.ch; }
       return { n, ch, share: n ? ch / n : 0 };
+    }
+    // 답이 이어지는 정도 (잰 주끼리만):
+    //  - 3주 연속 같은 브랜드를 첫 번째로 말했을 때, 다음 주에도 같았는지 (s3 → s3same). '다른 답'이 이어진 것은 뺍니다.
+    //  - 지난주에 첫 번째 답이 바뀌었을 때, 다음 주에 원래 답으로 돌아갔는지(back), 바뀐 답 그대로인지(stay), 또 다른 답인지(other)
+    // 데이터 파일에 미리 세어 둔 값이 있고 값 규칙(STATS_KEY)이 같으면 그것을 씁니다 (tools/fetch_genrank.mjs)
+    const PRE_STATS = DATA.predictStats && DATA.predictStats.key === STATS_KEY ? DATA.predictStats : null;
+    let STREAK = PRE_STATS && PRE_STATS.streaks && Number.isFinite(PRE_STATS.streaks.s3) ? PRE_STATS.streaks : null;
+    function streaks() {
+      if (STREAK) return STREAK;
+      const same = (a, b) => a.some((k) => b.includes(k));
+      let s3 = 0, s3same = 0, ch = 0, back = 0, stay = 0;
+      for (const q of QS) {
+        for (let mi = 0; mi < models.length; mi++) {
+          for (let w = 2; w <= LAST; w++) {
+            const a = firstAt(q, mi, w - 2), b = firstAt(q, mi, w - 1), c = firstAt(q, mi, w);
+            if (!a || !b || !c) continue;
+            if (!same(a, b)) { ch++; if (same(c, a)) back++; else if (same(c, b)) stay++; }
+            const z = w >= 3 ? firstAt(q, mi, w - 3) : null;
+            if (z && !z.includes(OTHER) && same(z, a) && same(a, b)) { s3++; if (same(b, c)) s3same++; }
+          }
+        }
+      }
+      STREAK = { s3, s3same, ch, back, stay, other: ch - back - stay };
+      return STREAK;
+    }
+    // 값이 맞는지: 지난 주들의 시장을 그 주 전까지의 답만으로 다시 만들어, 값대(1,000원 단위)마다 실제로 맞은 비율
+    let CAL = PRE_STATS && PRE_STATS.calibration && Array.isArray(PRE_STATS.calibration.bins) && PRE_STATS.calibration.bins.length === 10 ? PRE_STATS.calibration : null;
+    function calibration() {
+      if (CAL) return CAL;
+      const bins = Array.from({ length: 10 }, (_, i) => ({ lo: i * 1000, n: 0, win: 0 }));
+      let weeks = 0;
+      for (let T = 1; T <= LAST; T++) {
+        let any = false;
+        for (const q of QS) {
+          for (let mi = 0; mi < models.length; mi++) {
+            const mk = market(q, mi, T);
+            if (!mk) continue;
+            const r = settle(q, mi, T, mk.opts.map((o) => o.k));
+            if (!r) continue;
+            any = true;
+            for (const o of mk.opts) { const b = bins[Math.min(9, Math.floor(o.px / 1000))]; b.n++; if (r.pay[o.k] > 0) b.win++; }
+          }
+        }
+        if (any) weeks++;
+      }
+      CAL = { bins, weeks };
+      return CAL;
     }
 
     /* ---------- 내 예측 (이 기기에만) ---------- */
@@ -257,11 +314,11 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, said, featured, churn, churnSpan,
+      firstAt, market, settle, strip, said, featured, churn, churnSpan, streaks, calibration,
       weekOf, load, save, choose, cancel, mine, pickOf,
       modelIndex: (id) => models.findIndex((x) => x.id === id),
     };
   }
 
-  return { create, KEY, PAY };
+  return { create, KEY, PAY, STATS_KEY };
 });

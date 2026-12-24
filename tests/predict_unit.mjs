@@ -118,3 +118,35 @@ test('고르기는 다음 주 시장만, 다시 고르면 바뀌고, 데이터�
   assert.equal(mine[0].pnl, 10000 - y.px);
   assert.ok(P2.cancel('q1', 0) === false, '지난 주 예측은 다음 주 시장이 아니라 취소되지 않음');
 });
+
+test('답이 이어지는 정도: 3주 연속 같은 답 → 다음 주, 바뀐 답 → 원래대로/그대로/또 다른 답', () => {
+  const { P } = setup([
+    [0, 0, 0, 0, 1, 0, 1, 1, 3], // 3주 연속(0,0,0)이 다음 주 0, 0,0,0 → 1(끊김), 바뀜 4번
+    [-1, -1, -1, -1, -1, -1, -1, -1, -1], // '다른 답'만 이어진 것은 3주 연속에 넣지 않음
+    [null, 0, 0, 0, 0, null, 0, 0, 0], // 재지 않은 주가 끼면 그 묶음은 세지 않음
+  ]);
+  const s = P.streaks();
+  // AI 0: 3주 연속 묶음 (0,0,0)→0 [w=3], (0,0,0)→1 [w=4]. AI 2: (0,0,0)→0 [w=4]
+  assert.equal(s.s3, 3);
+  assert.equal(s.s3same, 2);
+  // AI 0의 바뀜: 0→1 뒤 0(원래대로), 1→0 뒤 1(원래대로), 0→1 뒤 1(그대로), 1→3 은 다음 주가 없어 안 셈
+  assert.deepEqual({ ch: s.ch, back: s.back, stay: s.stay, other: s.other }, { ch: 3, back: 2, stay: 1, other: 0 });
+});
+
+test('값이 맞는지 검사: 값대마다 보기 수와 맞은 수, 데이터에 미리 센 값이 있고 규칙이 같으면 그것을 씀', () => {
+  const rows = [[0, 1, 0, 1, 0, 1, 0, 1, 0], [1, 1, 1, 1, 0, 1, 1, 1, 1], steady];
+  const { P } = setup(rows);
+  const cal = P.calibration();
+  assert.equal(cal.bins.length, 10);
+  assert.ok(cal.weeks >= 1);
+  const n = cal.bins.reduce((a, b) => a + b.n, 0);
+  const win = cal.bins.reduce((a, b) => a + b.win, 0);
+  assert.ok(n > 0 && win > 0 && win <= n);
+  const q = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E, m: rows } };
+  const M = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const fake = { bins: Array.from({ length: 10 }, (_, i) => ({ lo: i * 1000, n: 1, win: 1 })), weeks: 99 };
+  const P2 = Predict.create({ DATA: { models: MODELS, questions: [q], predictStats: { key: Predict.STATS_KEY, calibration: fake, streaks: P.streaks() } }, M });
+  assert.equal(P2.calibration().weeks, 99, '미리 센 값을 씀');
+  const P3 = Predict.create({ DATA: { models: MODELS, questions: [q], predictStats: { key: 'old', calibration: fake } }, M });
+  assert.equal(P3.calibration().weeks, cal.weeks, '규칙이 다르면 다시 셈');
+});

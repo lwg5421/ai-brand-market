@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } fr
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { excerpt } from './quote.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -547,6 +548,13 @@ async function main() {
     reports,
     questions,
   };
+  // 다음 주 AI의 답 맞히기: 값이 맞는지(값대별로 실제로 맞은 비율)와 답이 이어지는 정도를 미리 세어 둡니다.
+  // 브라우저가 첫 화면을 열 때마다 시장 수천 개를 다시 만들지 않게. 값 규칙이 바뀌면 key가 달라져 브라우저가 다시 셉니다.
+  if (questions.some((q) => q.first)) {
+    const Predict = createRequire(import.meta.url)('../js/predict.js');
+    const PD = Predict.create({ DATA: data, M: { weeks, last: weeks.length - 1, catByKey: new Map(categories.map((c) => [c.key, c])) } });
+    data.predictStats = { key: Predict.STATS_KEY, calibration: PD.calibration(), streaks: PD.streaks() };
+  }
 
   if (!categories.length || !stocks.length) throw new Error(`받은 데이터가 비었습니다(업종 ${categories.length}개, 종목 ${stocks.length}개). data/market.js는 그대로 둡니다.`);
   if (before && !flag('--allow-drop')) {
