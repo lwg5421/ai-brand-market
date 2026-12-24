@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import threading
+import urllib.parse
 import urllib.request
 
 from playwright.sync_api import sync_playwright
@@ -286,7 +287,45 @@ if _QF:
     _hx = re.search(r'지난 6주 첫 번째 답</small><span>([^<]+)</span>', _rep)
     check(_hx is not None and "다른 답" not in _hx.group(1) and "(" not in _hx.group(1) and len(html_lib.unescape(_hx.group(1)).split(" → ")) == 6,
           f"그 예의 지난 6주 답은 이름이 분명한 답만 ({html_lib.unescape(_hx.group(1)) if _hx else '-'})")
+    # 41% 사실의 다른 예 3개: 그 AI의 지난주와 그 전 주 첫 번째 답이 데이터와 같고 하나도 겹치지 않음, GenRank.com 질문 링크
+    _ci = _rep.find("지난주에 바뀐 다른 예")
+    _cm = re.findall(r'<li><a href="\./q/([^/"]+)/">[^<]*</a><span>([^<:]+): ([^<]+?) → ([^<]+)</span></li>', _rep[_ci:_ci + 4000]) if _ci >= 0 else []
+    _cm_ok = len(_cm) == 3
+    for _s, _who, _fr, _to in _cm:
+        _q = next((q for q in _QF if q["slug"] == _s), None)
+        _mi = next((i for i, m in enumerate(_models) if _names[m] == html_lib.unescape(_who)), None)
+        _a = _keys(_q, _q["first"]["m"][_mi][_last - 1]) if _q is not None and _mi is not None else None
+        _b = _keys(_q, _q["first"]["m"][_mi][_last]) if _q is not None and _mi is not None else None
+        if not (_a and _b and not (_a & _b) and "x" not in (_a | _b)
+                and set(html_lib.unescape(_fr).split("·")) == {_name(_q, k) for k in _a}
+                and set(html_lib.unescape(_to).split("·")) == {_name(_q, k) for k in _b}
+                and f"genrank.com/ko-kr/q/{_s}" in _rep):
+            _cm_ok = False
+            print("    다른 예 다름:", _s, _who, _fr, _to)
+    check(_cm_ok, f"시황 '41% 바뀜'의 다른 예 3개는 지난주에 첫 번째 답이 실제로 바뀐 시장이고 GenRank.com 질문 링크가 있음 ({len(_cm)}개)")
+    # 새로 생긴 질문(같은 AI를 잰 주가 3번이 안 됨)은 시장 대신 이유와 열리는 조건을 적음
+    _young = [q for q in _QF if max(sum(1 for x in (r or []) if x is not None) for r in q["first"]["m"]) < 3]
+    check(all("3번 재면 이 질문의 다음 주 시장이 열려요" in raw(f"q/{q['slug']}/") for q in _young),
+          f"시장이 없는 새 질문 페이지({len(_young)}개)는 이유와 열리는 조건을 적음")
+    # 종목 페이지: 그 업종 질문 페이지에서 보기로 걸린 브랜드는 종목 페이지에 '다음 주 AI의 답 맞히기'가 있고, 그 질문으로 이어짐
+    _cq = [q for q in _QF if q.get("cat") == CAT]
+    _opt = {}
+    for q in _cq:
+        for k in set(re.findall(r'class="pd-opt"[^>]*data-k="([^"]+)"', raw(f"q/{q['slug']}/"))):
+            _opt.setdefault(html_lib.unescape(k), set()).add(q["slug"])
+    _sp_ok, _sp_n = True, 0
+    for s in (x for x in DATA["stocks"] if x["cat"] == CAT):
+        _sl = str(s["slug"]) if s.get("slug") is not None else s["id"][s["id"].index(":") + 1:]
+        _sh = raw(f"c/{urllib.parse.quote(CAT)}/{urllib.parse.quote(_sl)}/")
+        _i = _sh.find('id="sp-title"')
+        _linked = set(re.findall(r'q/([^/"]+)/#predict', _sh[_i:_sh.find("</section>", _i)])) if _i >= 0 else set()
+        if (s["id"] in _opt) != (_i >= 0) or not _linked <= _opt.get(s["id"], set()):
+            _sp_ok = False
+            print("    종목 예측 칸 다름:", s["id"], sorted(_linked), sorted(_opt.get(s["id"], set())))
+        _sp_n += _i >= 0
+    check(_sp_ok and _sp_n > 0, f"종목 페이지: 그 브랜드가 보기에 있는 다음 주 시장으로 가는 칸 ({CAT} 업종 {_sp_n}개 종목, 살 수 없는 종목 포함)")
     _qh = raw(f"q/{_hq['slug']}/") if _hq is not None else ""
+    check("여러 AI가 함께 꼽은 브랜드" not in _qh and "AI마다 한 답</h2>" in _qh, "질문 페이지: AI끼리 견주는 칸 없이 그 주 AI마다 한 답")
     _h1 = re.search(r'<h1 class="ask"><small>[^<]*</small>([^<]*)</h1>', _qh)
     check(_h1 is not None and _hq is not None and html_lib.unescape(_h1.group(1)) == _hq["text"], "질문 페이지의 제목(h1)이 그 질문 글")
     _cs = _cd = _cbad = 0
@@ -602,6 +641,8 @@ with sync_playwright() as p:
         page.click('.predict [data-action="pd-try"]')
         page.wait_for_selector(".pdt-sheet")
         _ok = True
+        _said_ok = True
+        _first_say = False
         _pairs = []
         for _i in range(5):
             _qt = page.inner_text(".pdt-sheet .pd-ask").split("\n")[-1].strip().strip("‘’")
@@ -619,10 +660,20 @@ with sync_playwright() as p:
             if _win != _exp:
                 _ok = False
                 print("    다름:", _qt, _who, _win, _exp)
+            # 실제 답 칸: '다른 답' 대신 실제 이름 (상위 10개 안의 답이면 그 이름 그대로)
+            _st = page.inner_text(".pdt-sheet .pdt-said strong") if page.locator(".pdt-sheet .pdt-said strong").count() else ""
+            _real = [_name(_q, k) for k in (_act or set()) if k != "x"] if _q is not None else []
+            if not _st or "다른 답" in _st or not all(n in _st for n in _real):
+                _said_ok = False
+                print("    실제 답 이름:", _qt, _who, _st, _real)
+            if _i == 0:
+                _first_say = page.locator(".pdt-sheet .pdt-say").count() == 1 and bool(_real)
             if _i == 0:
                 page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
             page.click('.pdt-sheet [data-pdt="next"]')
         check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
+        check(_said_ok, "지난주 답으로 해 보기: 실제 답 칸에 '다른 답' 대신 실제 이름(보기 밖이면 그 이름이나 '보기에 없는 브랜드')")
+        check(_first_say, "카드에서 연 해 보기의 첫 문제는 실제 답이 이름으로 보이고 그 AI가 한 문장이 있는 것")
         if _hq is not None and _hm is not None:
             _card = (_hq["text"], _names[_models[_hm]])
             check(_pairs[0][0] == _hq["text"] and _pairs[0][1] != _card[1] and _card not in _pairs,

@@ -1846,19 +1846,27 @@
     const d = (opener && opener.dataset) || {};
     const q0 = d.q ? PD.bySlug.get(d.q) : null;
     const m0 = q0 ? Number(d.m) : -1;
-    let first = null, firstTop = Infinity;
+    // 그 AI가 그 주에 한 문장이 있으면 0 (실제 답 옆에 그 문장도 보여 줄 수 있는 것부터)
+    const noSay = (mk) => { const s = PD.said(mk.q, mk.mi, mk.T); return s && s.say ? 0 : 1; };
+    const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    let first = null, firstKey = null;
     if (q0) {
       for (let mi = 0; mi < DATA.models.length; mi++) {
         if (mi === m0) continue;
         const mk = PD.market(q0, mi, PD.LAST);
         const named = mk ? mk.opts.filter((o) => o.k !== PD.OTHER) : [];
-        if (named.length < 2 || !PD.settle(q0, mi, PD.LAST, named.map((o) => o.k))) continue;
-        const top = Math.max(...mk.opts.map((o) => o.px));
-        if (top < firstTop) { first = mk; firstTop = top; }
+        const r = named.length >= 2 ? PD.settle(q0, mi, PD.LAST, named.map((o) => o.k)) : null;
+        if (!r) continue;
+        // 실제 답이 보기에 있는 것, 그 AI가 한 문장이 있는 것, 값이 고르게 나뉜 것 순서로
+        const key = [r.winners.includes(PD.OTHER) ? 1 : 0, noSay(mk), Math.max(...mk.opts.map((o) => o.px))];
+        if (!firstKey || cmp(key, firstKey) < 0) { first = mk; firstKey = key; }
       }
     }
     const shown = (mk) => q0 && mk.q === q0 && (mk.mi === m0 || (first && mk.mi === first.mi));
-    const list = (first ? [first] : []).concat(PD.featured(PD.LAST, 7).filter((mk) => !shown(mk))).slice(0, 5);
+    // 나머지는 업종마다 하나씩, 그 AI가 한 문장이 있는 것을 앞에 (같으면 원래 순서)
+    const rest = PD.featured(PD.LAST, 12).filter((mk) => !shown(mk)).map((mk, i) => ({ mk, i }))
+      .sort((a, b) => noSay(a.mk) - noSay(b.mk) || a.i - b.i).map((x) => x.mk);
+    const list = (first ? [first] : []).concat(rest).slice(0, 5);
     if (!list.length) { toast('지난주 답으로 해 볼 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
@@ -1893,10 +1901,16 @@
       const said = PD.said(mk.q, mk.mi, mk.T);
       const pnl = pay - o.px;
       const who = V.aiName(mk.mi);
+      // 실제 첫 번째 답의 이름. 상위 10개 밖이라 기록에 이름이 없으면 답변 원문의 첫 브랜드로 (보기와 헷갈리는 이름이면 '보기에 없는 브랜드')
+      const on = PD.outName(mk.q, mk.mi, mk.T);
+      const optName = new Set(mk.opts.filter((x) => x.k !== OTHER).map((x) => x.name));
+      const names = r ? r.first.map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)) : [];
+      const actual = !r ? '이 주에는 이 AI를 재지 않았어요'
+        : `첫 번째로 <strong>${esc(names.join('·'))}</strong>${r.winners.length > 1 ? ' (함께 첫 번째라 나눠 받아요)' : names.some((n) => !optName.has(n)) ? ' (보기에 없어 ‘다른 답’이 맞아요)' : ''}`;
       return `${ask(mk)}
         <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}" style="--p:${Math.round(x.px / 100)}%"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답${said && said.say ? ' 가운데 한 문장' : ''} (GenRank.com 측정)</small>${said && said.say ? `‘${esc(said.say)}’` : `첫 번째로 <strong>${esc(r ? r.first.join('·') : said ? said.name : '–')}</strong>`}</blockquote>
+        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (GenRank.com 측정)</small>${actual}${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}</blockquote>
         <p class="pdt-calc">‘${esc(o.name)}’ ${won(o.px)}에 샀다면 ${won(pay)}을 받아요.</p>
         <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
     };
