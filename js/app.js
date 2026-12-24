@@ -2446,7 +2446,7 @@
           holdTitle: `고른 종목 ${picks.length}개`,
           holdings: picks.slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: 0, text: h.s.ranks[LAST] != null ? `GenRank ${h.s.ranks[LAST]}위` : '' })),
           date: `${weekDate(M.weeks[LAST])} 측정 기준`, url: shareUrl(), sample: IS_SAMPLE,
-        }, `AI 브랜드 증시에서 이번 주 ${names} 종목을 골랐어요. ${V.nextResultText()} AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`, el);
+        }, `AI 브랜드 증시에서 이번 주 ${names} 종목을 골랐어요. ${V.nextResultText()} AI의 답이 시세가 되는 브랜드 증시예요.`, el);
         return;
       }
       shareWithCard({
@@ -2457,7 +2457,7 @@
         bars: [['나', r, pct(r, 2)], ['AI 지수', idx, pct(idx, 2)]],
         holdings: holdingRows(liveCtx()).slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: h.r, text: pct(h.r, 2) })),
         date: `${weekDate(M.weeks[LAST])} 측정 기준`, url: shareUrl(), sample: IS_SAMPLE,
-      }, `AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI가 자주 추천하는 브랜드일수록 값이 오르는 주식 게임이에요.`, el);
+      }, `AI 브랜드 증시${weeks > 0 ? ` ${weeks}주 동안` : ''} 내 수익률 ${pct(r, 2)}, 같은 기간 AI 지수 ${pct(idx, 2)}. AI의 답이 시세가 되는 브랜드 증시예요.`, el);
     } else if (a === 'reset-live') {
       if (window.confirm('처음부터 다시 할까요? 가진 종목과 거래 내역이 지워지고 1,000만 원으로 다시 시작해요.')) {
         const done = () => { toast('1,000만 원으로 다시 시작해요'); render(); };

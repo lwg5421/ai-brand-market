@@ -1,7 +1,7 @@
 {
   "name": "AI 브랜드 증시",
   "short_name": "AI 브랜드 증시",
-  "description": "AI가 추천하는 브랜드 순위로 하는 가상 주식 게임. 출처: GenRank.com",
+  "description": "AI의 답이 시세가 되는 브랜드 증시. 출처: GenRank.com",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",

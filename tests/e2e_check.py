@@ -153,6 +153,29 @@ check(len({h["image"] for h in heads}) == 3, "페이지마다 공유 그림 주�
 check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "업종 페이지 HTML에 업종 이름과 종목 목록이 들어 있음")
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
+check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
+check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
+# 시황의 'AI 큰손 여섯의 1위가 같은 업종' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄 (공동 1위 포함)
+_stocks = {s["id"]: s for s in DATA["stocks"]}
+_peers = {}
+for _id in DATA.get("ai", {}):
+    if _id in _stocks:
+        _peers.setdefault(_stocks[_id]["cat"], []).append(_id)
+_agree = 0
+for _ids in _peers.values():
+    _firsts = []
+    for _i in range(len(DATA["models"])):
+        _at = lambda x: (DATA["ai"][x][_i] if _i < len(DATA["ai"][x]) else 0) or 0
+        _top = max([_at(x) for x in _ids] + [0])
+        _firsts.append({x for x in _ids if _top > 0 and _at(x) == _top})
+    if _firsts and set.intersection(*_firsts):
+        _agree += 1
+if _peers:
+    check(f"{len(_peers)}곳 중 {_agree}곳" in home_html, f"시황 숫자가 데이터와 같음: AI 여섯의 1위가 같은 업종 {len(_peers)}곳 중 {_agree}곳")
+if DATA.get("source") == "genrank":
+    _gl = re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', home_html)
+    check(any("/c/" in u for u in _gl) and any("/e/" in u for u in _gl) and any("/q/" in u for u in _gl),
+          f"첫 화면 데이터 옆에 GenRank.com 업종·브랜드·질문 페이지 링크 ({len(_gl)}개)")
 robots, sitemap = raw("robots.txt"), raw("sitemap.xml")
 n_pages = len(list(SITE.rglob("index.html")))
 check(sitemap.count("<loc>") == n_pages, f"sitemap.xml에 페이지 {n_pages}개가 모두 있음")

@@ -1148,6 +1148,26 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .how .steps li { padding: 8px 0; }
 .how-why { margin: 10px 0 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.65; }
 
+/* 첫 화면 소개: 누가 언제 여는지 한 줄 */
+.intro .intro-when { margin-top: 12px; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.6; }
+
+/* 이번 주 시황: GenRank.com 데이터에서 찾은 사실. 사실마다 제목, 해당 업종과 종목, 근거 숫자, GenRank.com 링크 */
+.rep-list { margin: 0; padding: 0; list-style: none; }
+.rep { padding: 16px 0; border-top: 1px solid var(--line); }
+.rep:first-child { padding-top: 2px; border-top: 0; }
+.rep:last-child { padding-bottom: 0; }
+.rep-head { display: flex; align-items: center; margin: 0 0 8px; font-size: var(--fs-md); font-weight: 700; line-height: 1.45; }
+.rep-rows { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; font-size: var(--fs-md); }
+.rep-rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.rep-rows li > a:first-child { color: var(--ink-3); font-size: var(--fs-sm); }
+.rep-rows a { text-underline-offset: 3px; }
+.rep-rows span { color: var(--ink); font-weight: 600; }
+.rep-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
+
+/* 목록 아래 근거 줄: 그 목록이 나온 GenRank.com 업종, 브랜드, 질문 페이지 */
+.src-line { margin: 8px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.7; }
+.src-line a { color: var(--ink-2); text-underline-offset: 3px; }
+
 /* ---------- 연습: 지난 몇 주를 한 주씩 넘겨 보기 (12/24) ---------- */
 .practice-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; }
 .practice-note a { font-weight: 700; color: var(--warn); }

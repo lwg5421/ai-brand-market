@@ -99,6 +99,8 @@ def run(p):
     P = store(page, PKEY)
     check(P and P["week"] == P["startWeek"] and not P["done"], "연습 기록이 이 기기에 생김 (시작 주)")
     check(store(page, KEY) is None, "실전 기록은 생기지 않음")
+    check(page.locator(".report").count() == 0 and page.locator(".src-line").count() == 0,
+          "연습 중에는 지금 시황과 GenRank.com 지금 순위 링크를 보여 주지 않음 (결과를 미리 알 수 없게)")
     check(page.locator(".practice-cta [data-action=practice-next]").is_visible(), "휴대폰: 아래에 '다음 주 결과 보기' 버튼")
     no_overflow(page, "연습 화면(휴대폰)")
     page.screenshot(path=str(SHOTS / "practice_2_main.png"), full_page=True)

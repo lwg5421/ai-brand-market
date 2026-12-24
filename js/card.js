@@ -49,7 +49,7 @@
     }
   }
 
-  const FIXED_TEXT = 'AI 브랜드 증시 예시 데이터 많이 담은 종목 AI가 자주 추천하는 브랜드일수록 값이 오르는 가상 주식 게임 '
+  const FIXED_TEXT = 'AI 브랜드 증시 예시 데이터 많이 담은 종목 AI의 답이 시세가 되는 브랜드 증시 '
     + '데이터 출처: GenRank.com 시세는 이 게임이 계산한 가상의 값이에요. 0123456789+-.,%p원→…';
 
   /**
@@ -198,7 +198,7 @@
     fy -= 48;
     ctx.font = font(600, 30);
     ctx.fillStyle = C.ink2;
-    ctx.fillText('AI가 자주 추천하는 브랜드일수록 값이 오르는 가상 주식 게임', PAD, fy);
+    ctx.fillText('AI의 답이 시세가 되는 브랜드 증시', PAD, fy);
     ctx.fillStyle = C.line;
     ctx.fillRect(PAD, fy - 62, W - PAD * 2, 2);
     return cv;
