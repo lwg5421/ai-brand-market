@@ -554,6 +554,12 @@ with sync_playwright() as p:
         _start = (datetime.datetime.fromisoformat(_mon + "T08:00:00+09:00").astimezone(datetime.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
         check(_dl.value.suggested_filename == f"ai-brand-market-{_mon}.ics" and "BEGIN:VEVENT" in _ics and f"DTSTART:{_start}" in _ics and "\r\n" in _ics,
               f"'월요일 아침 알림 넣기'를 누르면 정산일 오전 8시 캘린더 파일을 받음 ({_dl.value.suggested_filename}, {_start})")
+        page.evaluate("() => { window.__shared = null; Object.defineProperty(navigator, 'share', { configurable: true, value: (d) => { window.__shared = d; return Promise.resolve(); } }); }")
+        page.click('.predict [data-action="pd-share"]')
+        page.wait_for_timeout(150)
+        _sh = page.evaluate("() => window.__shared") or {}
+        check(pick_name in (_sh.get("text") or "") and "GenRank.com" in (_sh.get("text") or "") and "/q/" in (_sh.get("url") or ""),
+              f"'내 예측 공유하기'는 고른 답과 그 질문 페이지 주소를 보냄 ({_sh.get('url')})")
         page.reload()
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1, "새로 고쳐도 고른 답이 남아 있음 (이 기기에 저장)")

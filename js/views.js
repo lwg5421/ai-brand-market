@@ -1348,7 +1348,7 @@
       return `<div class="pd-mine">
         <p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개 정산 기다림` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
         <ul class="pd-mine-list">${list.slice(0, 6).map(row).join('')}</ul>
-        ${wait.length ? (() => { const w0 = wait.map((x) => x.pick.w).sort()[0]; return `<p class="pd-cal"><button class="btn small soft" type="button" data-action="pd-cal" data-w="${esc(w0)}">${esc(md(addDays(w0, 1)))} 월요일 아침 알림 넣기</button></p>`; })() : ''}
+        ${wait.length ? (() => { const w0 = wait.map((x) => x.pick.w).sort()[0]; return `<p class="pd-cal"><button class="btn small soft" type="button" data-action="pd-cal" data-w="${esc(w0)}">${esc(md(addDays(w0, 1)))} 월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">내 예측 공유하기</button></p>`; })() : ''}
       </div>`;
     }
 

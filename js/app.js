@@ -1772,6 +1772,17 @@
       slot.innerHTML = V.predictMine(list);
     });
   }
+  // 내 예측 공유: 가장 최근에 고른 (정산 전) 예측 하나를, 받는 사람이 같은 질문에 바로 고를 수 있게 그 질문 페이지 주소와 함께
+  function sharePredict() {
+    const wait = PD ? PD.mine().filter((x) => x.state === 'wait' && x.q) : [];
+    if (!wait.length) return;
+    const x = wait.slice().sort((a, b) => String(b.pick.at || '').localeCompare(String(a.pick.at || '')))[0];
+    const m = DATA.models[x.mi];
+    const who = m ? V.MODEL_NAME.get(m.id) || m.id : x.pick.m;
+    const more = wait.length > 1 ? ` 그 밖에 ${wait.length - 1}개도 골랐어요.` : '';
+    const url = /^https?:/.test(location.protocol) ? new URL(link.question(x.q.slug), location.href).href : '';
+    share(`‘${x.q.text}’ 다음 주 ${who}의 첫 번째 답은? 저는 ${x.pick.n}에 ${won(x.pick.px)} 걸었어요(맞으면 1만 원, 가상 돈).${more} 정산은 GenRank.com이 다시 물어본 실제 답으로 해요. (AI 브랜드 증시)`, url);
+  }
   // 새 결과로 정산된 예측이 있으면 한 번 알려 줍니다
   function announcePredict() {
     if (!PD) return;
@@ -1928,8 +1939,7 @@
     if (!/^https?:/.test(location.protocol)) return '';
     return new URL(PAGE.root || './', location.href).href;
   }
-  async function share(text) {
-    const url = shareUrl();
+  async function share(text, url = shareUrl()) {
     const full = url ? `${text}\n${url}` : text;
     try {
       if (navigator.share) { await navigator.share({ title: 'AI 브랜드 증시', text, url: url || undefined }); return; }
@@ -2641,6 +2651,7 @@
     else if (a === 'pick') pickAnswer(el);
     else if (a === 'pd-try') openPredictTry(el);
     else if (a === 'pd-cal') addCalendar(el);
+    else if (a === 'pd-share') sharePredict();
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
