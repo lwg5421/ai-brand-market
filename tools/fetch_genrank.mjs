@@ -37,6 +37,7 @@ const THEME_POOL = Number(opt('--themes', 8)); // 테마 업종 후보 수 (예�
 const THEME_COUNT = 4;                         // 매주 여는 테마 수 (js/config.js themeCount 와 같게)
 const MIN_BRANDS = 12;                         // 상장(10위)하려면 브랜드가 이만큼은 있어야
 const Q_PER_CAT = Number(opt('--questions', 8)); // 업종마다 질문 페이지를 만들 전국 질문 수 (검색량 점수가 높은 순)
+const HIST_WEEKS = 12;                         // 질문별 AI 첫 번째 답 기록을 받을 주 수 (data의 주 목록에 있는 주만 씀)
 const CACHE_HOURS = flag('--fresh') ? 0 : Number(opt('--cache-hours', 20));
 const OFFLINE = flag('--offline');
 
@@ -143,6 +144,40 @@ function quotaLine() {
 }
 
 /* ---------- 도움 함수 ---------- */
+
+// 질문 기록(/questions/{slug}/history) → { e: [{ id?, name }], m: [AI마다 [주마다 첫 번째 답]] }
+// 첫 번째 답: e의 번호. 여럿이 함께 1번째면 번호 배열, 상위 10개 밖의 브랜드를 먼저 말했거나 아무도 안 꼽았으면 -1, 그 주에 그 AI를 재지 않았으면 null.
+// AI 순서는 data.models, 주 순서는 data.weeks와 같습니다.
+function firstAnswers(h, cat, { models, weeks, wIndex, stockByEid, stockByEidCat }) {
+  if (!h || !Array.isArray(h.points) || !h.points.length) return null;
+  const e = [];
+  const at = new Map();
+  const nameOf = new Map((h.entities || []).map((x) => [x.id, x.name]));
+  const idx = (eid) => {
+    if (!at.has(eid)) {
+      const st = stockByEidCat.get(`${eid}|${cat}`) || stockByEid.get(eid);
+      at.set(eid, e.length);
+      e.push(st ? { id: st.id, name: st.name } : { name: nameOf.get(eid) || '?' });
+    }
+    return at.get(eid);
+  };
+  for (const x of h.entities || []) idx(x.id);
+  const cell = new Map();
+  for (const p of h.points) {
+    if (!p.model_id || !wIndex.has(p.week_start)) continue;
+    const k = `${p.week_start}|${p.model_id}`;
+    if (!cell.has(k)) cell.set(k, []);
+    cell.get(k).push(p);
+  }
+  const m = models.map((mo) => weeks.map((wk) => {
+    const ps = cell.get(`${wk}|${mo.id}`);
+    if (!ps) return null;
+    const top = ps.filter((p) => p.mentioned && p.rank === 1).map((p) => idx(p.entity_id)).sort((a, b) => a - b);
+    return top.length === 0 ? -1 : top.length === 1 ? top[0] : top;
+  }));
+  if (m.every((row) => row.every((v) => v === null))) return null;
+  return { e, m };
+}
 
 // 주 시작(일요일) 날짜의 ISO 주 번호: 월요일 기준. GenRank의 "2026-52 주"와 같습니다.
 function isoWeek(weekStart) {
@@ -449,14 +484,35 @@ async function main() {
           const name = (st && st.name) || e.name_ko || e.name;
           return name ? { id: st ? st.id : undefined, name, rank: e.rank } : null;
         }).filter(Boolean);
-        answers.push({ model: r.model_id, brands, week: r.week_start });
+        // 첫 번째로 꼽은 브랜드가 나온 문장(다음 주 AI 답 예측의 '지난주 답으로 해 보기'에서 실제 답으로 보여 줌)
+        const b0 = brands[0];
+        const hit = b0 && b0.rank === 1 ? excerpt(r.response_text, [b0.name, ...((r.entities || []).filter((e) => e.rank === 1).map((e) => e.name))]) : null;
+        answers.push({ model: r.model_id, brands, week: r.week_start, say: hit ? hit.text : undefined });
       }
       if (!answers.length) continue;
       const week = answers.map((a) => a.week).filter(Boolean).sort().pop() || null;
       const sources = [...domains].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6).map(([domain, n]) => ({ domain, n }));
-      questions.push({ slug: q.slug, cat: c.key, text: res.question.text || q.text, intent: q.intent || null, week, answers: answers.map(({ model, brands }) => ({ model, brands })), sources });
+      questions.push({ slug: q.slug, cat: c.key, text: res.question.text || q.text, intent: q.intent || null, week, answers: answers.map(({ model, brands, say }) => ({ model, brands, say })), sources });
     }
   }
+
+  // 질문마다 AI별·주별 첫 번째 답: GET /questions/{slug}/history (질문 하나에 요청 1번).
+  // 그 질문의 상위 10개 브랜드가 주마다 AI별로 답의 몇 번째에 나왔는지 줍니다. 순서가 1인 브랜드가 그 주 그 AI의 첫 번째 답입니다.
+  // 다음 주 AI 답 예측(값과 정산)과 시황의 '첫 번째 답은 매주 바뀐다'에 씁니다.
+  // 한도가 모자라면 받은 데까지만 쓰고(나머지 질문은 예측을 열지 않음), 저장분만 쓸 때(--offline) 없는 질문은 건너뜁니다.
+  let histGot = 0;
+  for (const q of questions) {
+    let h = null;
+    try { h = await api(`/questions/${q.slug}/history`, { weeks: HIST_WEEKS }); }
+    catch (e) {
+      if (OFFLINE) continue;
+      if (/한도/.test(e.message)) { console.warn(`  한도가 모자라 질문 기록은 ${histGot}개까지만 받았어요. 나머지 질문은 예측을 열지 않아요.`); break; }
+      throw e;
+    }
+    const first = firstAnswers(h, q.cat, { models, weeks, wIndex, stockByEid, stockByEidCat });
+    if (first) { q.first = first; histGot++; }
+  }
+  console.log(`질문별 AI 첫 번째 답 기록: ${histGot}개`);
 
   // 테마 일정: 주 번호로 돌아가며 THEME_COUNT 개씩. 다시 받아도 같은 주에는 같은 테마입니다.
   const pool = categories.filter((c) => c.kind === 'theme').map((c) => c.key);
