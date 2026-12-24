@@ -101,7 +101,9 @@
       if (!named.length) return null;
       const opts = named.map(([k, v]) => ({ k, name: nameOf(q, k), id: k.startsWith('n:') ? null : k, p: v / total }));
       const pOther = Math.max(0, 1 - opts.reduce((a, o) => a + o.p, 0));
-      opts.push({ k: OTHER, name: '다른 답', id: null, p: pOther });
+      // '다른 답'에 든 브랜드 가운데 지난주 그 AI가 실제로 먼저 말한 것 (화면에 '다른 답(송가인 등)'으로)
+      const on = T === NEXT ? outName(q, mi, LAST) : null;
+      opts.push({ k: OTHER, name: '다른 답', id: null, p: pOther, ...(on ? { incl: on } : {}) });
       // 값: 100원 단위, 100원~9,900원. 가장 비싼 보기로 맞춰 모두 더하면 1만 원이 되게.
       for (const o of opts) o.px = Math.min(PAY - STEP, Math.max(STEP, Math.round(o.p * PAY / STEP) * STEP));
       const top = opts.reduce((a, o) => (o.p > a.p ? o : a), opts[0]);
@@ -123,11 +125,21 @@
     }
 
     // 지난 주들의 첫 번째 답 (최근 n주, 오래된 것부터): [{ w, names: [..] | null }]
+    // 상위 10개 밖 브랜드를 먼저 말한 주('다른 답')는 기록에 이름이 없습니다. 마지막 주는 답변 원문으로 이름을 알 수 있어 보여 줍니다(값과 정산은 '다른 답' 그대로).
+    function outName(q, mi, w) {
+      if (w !== LAST || !models[mi]) return null;
+      const f = firstAt(q, mi, w);
+      if (!f || f.length !== 1 || f[0] !== OTHER) return null;
+      const a = (q.answers || []).find((x) => x.model === models[mi].id);
+      const b = a && a.brands && a.brands[0];
+      return b && b.rank === 1 ? b.name : null;
+    }
     function strip(q, mi, T, n = 6) {
       const out = [];
       for (let w = Math.max(0, T - n); w < T; w++) {
         const f = firstAt(q, mi, w);
-        out.push({ w, keys: f, names: f ? f.map((k) => nameOf(q, k)) : null });
+        const on = outName(q, mi, w);
+        out.push({ w, keys: f, names: f ? (on ? [on] : f.map((k) => nameOf(q, k))) : null, out: !!on });
       }
       return out;
     }
@@ -274,24 +286,40 @@
       d.setUTCDate(d.getUTCDate() + 7 * (T - LAST));
       return d.toISOString().slice(0, 10);
     }
-    const weekIndex = (wk) => { const i = M.weeks.indexOf(wk); return i >= 0 ? i : wk === weekOf(NEXT) ? NEXT : -1; };
+    const DAY = 86400000;
+    // 주 날짜 → 주 번호. 데이터보다 뒤의 주는 마지막 주에서 몇 주 뒤인지로 셉니다(아직 측정 전인 주에 건 예측).
+    const weekIndex = (wk) => {
+      const i = M.weeks.indexOf(wk);
+      if (i >= 0) return i;
+      if (wk > M.weeks[LAST]) return LAST + Math.round((Date.parse(wk + 'T00:00:00Z') - Date.parse(M.weeks[LAST] + 'T00:00:00Z')) / (7 * DAY));
+      return -1;
+    };
+    // 지금 고를 수 있는 주: 가장 최근 일요일(한국 시간, 오늘이 일요일이면 오늘)의 측정은 이미 시작했거나 끝났으니 그다음 일요일 주.
+    // 일요일이나 새 결과가 아직 안 들어온 월요일에는 NEXT + 1이 됩니다(값은 그때도 가진 데이터로 매긴 시장).
+    // 결과가 그보다 더 늦으면 null: 고르기를 멈춥니다.
+    function target(date) {
+      const k = new Date(date.getTime() + 9 * 3600000);
+      const sun = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - k.getUTCDay() * DAY;
+      const T = LAST + Math.round((sun + 7 * DAY - Date.parse(M.weeks[LAST] + 'T00:00:00Z')) / (7 * DAY));
+      return T <= NEXT ? NEXT : T === NEXT + 1 ? T : null;
+    }
     const pickOf = (s, slug, modelId, wk) => s.picks.find((p) => p.s === slug && p.m === modelId && p.w === wk) || null;
-    // 고르기(같은 시장은 한 번만, 다시 고르면 바꿈). 다음 주 시장만 고를 수 있습니다.
-    function choose(slug, mi, k) {
+    // 고르기(같은 시장은 한 번만, 다시 고르면 바꿈). 목표 주 T(target())에 겁니다. 값은 가진 데이터로 매긴 다음 주 시장의 값.
+    function choose(slug, mi, k, T = NEXT) {
       const q = BY_SLUG.get(slug);
       const mk = q && market(q, mi, NEXT);
       const o = mk && mk.opts.find((x) => x.k === k);
-      if (!o) return null;
+      if (!o || T < NEXT) return null;
       const s = load();
-      const wk = weekOf(NEXT);
+      const wk = weekOf(T);
       const old = pickOf(s, slug, models[mi].id, wk);
       const pick = { s: slug, m: models[mi].id, w: wk, k, n: o.name, px: o.px, o: mk.opts.filter((x) => x.k !== OTHER).map((x) => x.k), at: new Date().toISOString() };
       if (old) Object.assign(old, pick); else s.picks.push(pick);
       return save(s) ? pick : null;
     }
-    function cancel(slug, mi) {
+    function cancel(slug, mi, T = NEXT) {
       const s = load();
-      const wk = weekOf(NEXT);
+      const wk = weekOf(T);
       const before = s.picks.length;
       s.picks = s.picks.filter((p) => !(p.s === slug && p.m === models[mi].id && p.w === wk));
       return before !== s.picks.length && save(s);
@@ -314,8 +342,8 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, said, featured, churn, churnSpan, streaks, calibration,
-      weekOf, load, save, choose, cancel, mine, pickOf,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnSpan, streaks, calibration,
+      weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       modelIndex: (id) => models.findIndex((x) => x.id === id),
     };
   }

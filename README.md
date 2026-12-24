@@ -6,9 +6,9 @@ AI의 답이 시세가 되는 브랜드 증시입니다. GenRank.com은 매주 A
 
 <p>
 <img src="docs/img/home.png" width="200" alt="휴대폰 첫 화면(스크롤 전): 다음 주 Naver AI Tab의 첫 번째 답 맞히기, 지난 6주 답, 보기 4개와 값">
-<img src="docs/img/predict.png" width="200" alt="휴대폰: 지난주 답으로 해 보기. 고른 보기와 실제 답, 맞혔어요 +7,300원, AI가 실제로 한 문장">
+<img src="docs/img/predict.gif" width="200" alt="휴대폰: 보기를 누르면 그 값에 사고, 지난주 답으로 해 보기에서 고른 보기와 실제 답, AI가 실제로 한 문장, 5개 중 맞힌 수">
 <img src="docs/img/report.png" width="200" alt="휴대폰: 이번 주 시황. 사실 세 가지와 GenRank.com 근거 링크, 할 일 버튼">
-<img src="docs/img/practice.gif" width="200" alt="휴대폰: 지난 7주로 연습. 사고 결과 보기를 누를 때마다 한 주씩 지나감">
+<img src="docs/img/question.png" width="200" alt="휴대폰: 질문 페이지. AI마다 지난 6주 첫 번째 답과 다음 주 보기, 값이 고르게 나뉜 AI부터">
 </p>
 
 휴대폰(390px) 화면입니다. 첫 화면에 예측 보기 4개가 스크롤 없이 들어가고, 엄지 버튼은 44~54px, 글자는 Pretendard 12~34px 일곱 단계, 상승 빨강·하락 파랑입니다. 1024px부터 두 칸, 1600px부터 오른쪽에 내 자산 칸이 붙고, `tests/panel_check.py`가 폭 15가지에서 넘침과 겹침을 봅니다.
@@ -21,7 +21,7 @@ AI의 답이 시세가 되는 브랜드 증시입니다. GenRank.com은 매주 A
 
 질문 181개에 AI 6곳이 한 답과 주별 첫 번째 답 기록을 세어야 나오는 사실입니다(`js/views.js`의 `reportFacts`, `js/predict.js`). 첫 화면에 GenRank.com 근거 링크, 할 일 버튼과 함께 있습니다.
 
-- **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍, 9주 동안 주마다 38~41%. 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 번째 답은 6주 동안 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
+- **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍, 11월 1일 주부터 8주 동안 주마다 38~41%(첫 화면 시황에 주별 막대). 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 번째 답은 6주 동안 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
 - **3주째 같은 답은 다음 주에도 85% 그대로, 막 바뀐 답은 셋으로 갈린다:** 3주 연속 같은 답 2,216번 중 1,886번이 다음 주에도 같았습니다. 지난주에 바뀐 답 2,740번은 다음 주에 원래 답 31%, 바뀐 답 그대로 37%, 또 다른 답 32%였습니다.
 - **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번이었습니다. 답 1,063개 중 업종 1위가 첫 번째인 답은 188개(18%)이고, 30곳 중 13곳은 다른 브랜드가 첫 번째로 더 많이 꼽혔습니다.
 
@@ -71,7 +71,7 @@ node tools/fetch_genrank.mjs --if-new  # (키 필요) 새 주 측정이 나왔�
 
 | 주소 | `<title>` | `og:image` |
 | --- | --- | --- |
-| [`/c/services-restaurant-brands/`](https://lwg5421.github.io/ai-brand-market/c/services-restaurant-brands/) | 외식 프랜차이즈 AI 추천 브랜드 시세 \| AI 브랜드 증시 | `og/c/services-restaurant-brands.png` |
+| [`/c/services-restaurant-brands/`](https://lwg5421.github.io/ai-brand-market/c/services-restaurant-brands/) | 외식 프랜차이즈, 다음 주 AI의 첫 번째 답 맞히기 \| AI 브랜드 증시 | `og/c/services-restaurant-brands.png` |
 | [`/c/services-restaurant-brands/맘스터치/`](https://lwg5421.github.io/ai-brand-market/c/services-restaurant-brands/%EB%A7%98%EC%8A%A4%ED%84%B0%EC%B9%98/) | 맘스터치 시세 10,540원 \| 외식 프랜차이즈 \| AI 브랜드 증시 | `og/c/services-restaurant-brands/맘스터치.png` |
 | [`/q/music-trot-best-general-2/`](https://lwg5421.github.io/ai-brand-market/q/music-trot-best-general-2/) | "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 \| AI 브랜드 증시 | `og/q/music-trot-best-general-2.png` |
 
@@ -91,7 +91,7 @@ node tools/fetch_genrank.mjs --if-new  # (키 필요) 새 주 측정이 나왔�
 - 값(게임 가격): 최근 측정일수록 무겁게(가장 최근 1, 그 전 0.7, 그 전 0.49 …) 센 비율에, 다른 AI들이 지난주 첫 번째로 말한 답을 한 번만큼 섞습니다. 100원 단위, 모두 더하면 1만 원. GenRank.com의 숫자가 아닙니다.
 - 정산: 다음 측정에서 그 AI가 첫 번째로 말한 브랜드를 고른 사람이 1만 원. 함께 1번째면 나눠 받고, 보기 밖 브랜드면 '다른 답'이 맞고, 그 AI를 재지 않은 주면 돌려받습니다.
 - 값이 맞는지 검사: 지난 6주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 15%, 3,000원대 35%, 5,000원대 53%, 7,000원대 78%, 9,000원대 92%였습니다(보기 20,143개). 첫 화면에도 이 검사 결과를 적었습니다.
-- 일요일(측정일)과 새 결과가 늦을 때는 고를 수 없습니다. 예측은 이 기기에만 두고 1,000만 원 자산과 따로 셉니다. 고른 뒤 '월요일 아침 알림 넣기'를 누르면 정산일 오전 8시 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다.
+- 일요일(측정일)과 새 결과를 받기 전 월요일에는 그다음 주에 겁니다(값은 가진 데이터로 매긴 그대로). 결과가 한 주 넘게 늦을 때만 멈춥니다. 예측은 이 기기에만 두고 1,000만 원 자산과 따로 셉니다. 고른 뒤 '월요일 아침 알림 넣기'를 누르면 정산일 오전 8시 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다.
 - 지난주 답으로 해 보기: 12월 13일 주까지의 답만 보고 12월 20일 주 답을 고르면, 실제 답과 그 AI가 한 문장을 바로 보여 줍니다. 질문 페이지 181개마다 AI 6곳의 다음 주 시장이, 업종 페이지마다 그 업종 질문 하나의 시장이 있습니다(예: [트로트 가수 질문](https://lwg5421.github.io/ai-brand-market/q/music-trot-best-general-2/#predict)).
 
 ## 이 증시에만 있는 것

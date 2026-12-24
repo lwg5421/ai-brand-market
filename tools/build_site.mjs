@@ -165,7 +165,9 @@ for (const c of DATA.categories) {
     meta: V0.meta('cat', c.key),
     crumbs: [['AI 브랜드 증시', ''], [c.name, rel]],
   });
-  ogList.push({
+  // 공유 그림: 그 업종 질문의 다음 주 시장(업종 페이지 맨 위 카드와 같은 것). 없으면 시세 1~3위
+  const cmk = V0.PD && V0.catMarket(c.key);
+  ogList.push(cmk ? ogMarket(og, '업종', c.name, cmk, `‘${cmk.q.text}’ 다음 주 ${V0.aiName(cmk.mi)}의 첫 번째 답은?`) : {
     file: og, kind: '업종', title: c.name, sub: c.question || '', week: V0.measured(LAST),
     rows: top.slice(0, 3).map((s) => ({ name: s.name, price: V0.won(M.price(s, LAST)), change: M.change(s, LAST) })),
   });
@@ -202,11 +204,19 @@ for (const q of DATA.questions || []) {
     meta: V0.meta('question', q.slug),
     crumbs: [['AI 브랜드 증시', ''], ...(c ? [[c.name, V0.link.paths.cat(q.cat)]] : []), ['질문', rel]],
   });
-  // 질문 페이지의 "여러 AI가 함께 꼽은 브랜드"와 같은 셈
-  ogList.push({
+  // 공유 그림: 이 질문에서 값이 가장 고르게 나뉜 AI의 다음 주 시장. 시장이 없으면 여러 AI가 함께 꼽은 브랜드
+  const pq = V0.PD && V0.PD.bySlug.get(q.slug);
+  const qmk = pq ? DATA.models.map((_, mi) => V0.PD.market(pq, mi, V0.PD.NEXT)).filter(Boolean)
+    .sort((a, b) => Math.max(...a.opts.map((o) => o.px)) - Math.max(...b.opts.map((o) => o.px)))[0] : null;
+  ogList.push(qmk ? ogMarket(og, c ? `${c.name} 질문` : '질문', q.text, qmk, `다음 주 ${V0.aiName(qmk.mi)}의 첫 번째 답은?`) : {
     file: og, kind: c ? `${c.name} 질문` : '질문', title: q.text, week: q.week ? `${V0.weekDate(q.week)} 주 답변` : V0.measured(LAST),
     rows: V0.agreeList(q).slice(0, 3).map((e) => ({ name: e.name, note: `AI ${e.n}곳이 꼽음` })),
   });
+}
+
+// 공유 그림 한 장: 다음 주 AI의 답 보기와 값 (tools/make_og.py가 그림)
+function ogMarket(file, kind, title, mk, who) {
+  return { file, kind, title, who, week: `${V0.weekDate(V0.PD.weekOf(V0.PD.NEXT))} 주 예측, 맞으면 1만 원`, opts: mk.opts.map((o) => ({ name: o.name, px: o.px })) };
 }
 
 // 찾을 수 없는 주소 (어느 깊이에서 열릴지 몰라서 절대 경로를 씁니다)

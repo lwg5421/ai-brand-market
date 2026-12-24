@@ -41,6 +41,14 @@ h1.q { font-size: 56px; line-height: 1.2; }
 .rows .r { font-variant-numeric: tabular-nums; font-size: 30px; }
 .rows .n { color: #8a909c; width: 44px; display: inline-block; }
 .foot { display: flex; justify-content: space-between; margin-top: 18px; font-size: 20px; color: #8a909c; }
+.who { margin: 16px 0 0; font-size: 30px; font-weight: 800; }
+.opts { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.opts li { position: relative; display: flex; justify-content: space-between; align-items: center; height: 50px; padding: 0 22px;
+  border-radius: 14px; background: #f4f5f8; font-size: 27px; font-weight: 700; overflow: hidden; }
+.opts li::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--p); background: #e7e9ee; }
+.opts li span { position: relative; }
+.opts .r { font-variant-numeric: tabular-nums; }
+h1.q.has-opts { margin-top: 30px; font-size: 50px; }
 """
 LOGO = ('<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#15171c"/>'
         '<path d="M7 21l6-6 4 4 8-9" fill="none" stroke="#e0323c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>')
@@ -70,7 +78,12 @@ def spark(series, change):
 
 def render(item, sample):
     is_q = "질문" in item["kind"]
-    if "price" in item:
+    if item.get("opts"):
+        # 다음 주 AI의 답 맞히기: 그 AI의 첫 번째 답 보기와 게임 가격 (첫 화면·질문 페이지와 같은 시장)
+        middle = f'<p class="who">{e(item.get("who", ""))}</p>'
+        lis = "".join(f'<li style="--p:{max(1, round(o["px"] / 100))}%"><span>{e(o["name"])}</span><span class="r">{o["px"]:,}원</span></li>' for o in item["opts"])
+        low = f'<ol class="opts">{lis}</ol>'
+    elif "price" in item:
         middle = f'<div class="price">{e(item["price"])}{chg(item.get("change"))}</div><p class="sub">{e(item.get("sub", ""))}</p>'
         low = spark(item.get("series"), item.get("change"))
     else:
@@ -85,7 +98,7 @@ def render(item, sample):
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{PAGE_CSS}</style></head>
 <body>
   <div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span><span class="kind">{e(item["kind"])}{'<span class="sample">예시</span>' if sample else ''}</span></div>
-  <h1 class="{'q' if is_q else ''}">{e(item["title"])}</h1>
+  <h1 class="{'q' if is_q else ''}{' has-opts' if item.get('opts') else ''}">{e(item["title"])}</h1>
   {middle}
   <div class="mid">{low}</div>
   <div class="foot"><span>{e(item.get("week", ""))}</span><span>{src}</span></div>
@@ -109,13 +122,15 @@ with sync_playwright() as p:
         if not src.exists():
             raise SystemExit("먼저 node tools/build_site.mjs 를 실행해 주세요.")
         spec = json.loads(src.read_text(encoding="utf-8"))
-        for item in spec["items"]:
+        only = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--only=")), None)  # 몇 장만 확인할 때: --only=og/q/
+        items = [x for x in spec["items"] if not only or only in x["file"]]
+        for item in items:
             page.set_content(render(item, spec.get("sample")), wait_until="load")
             page.evaluate("document.fonts.ready")
             out = SITE / item["file"]
             out.parent.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out))
-        print(f"_site/og/ 에 공유 그림 {len(spec['items'])}장을 만들었어요.")
+        print(f"_site/og/ 에 공유 그림 {len(items)}장을 만들었어요.")
     else:
         page.goto((ROOT / "tools" / "og.html").as_uri())
         page.evaluate("document.fonts.ready")

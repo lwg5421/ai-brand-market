@@ -26,6 +26,17 @@
     // 미리 그려 둔 내용이 있으면 그대로 두고 알림만 띄웁니다.
     const msg = '<p class="notice" role="alert">데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.</p>';
     if (app.children.length) app.insertAdjacentHTML('afterbegin', msg); else app.innerHTML = msg;
+    // 미리 그려 둔 버튼(다음 주 답 보기, 사기)을 누르면 왜 안 되는지 알려 줍니다
+    let failTimer = 0;
+    app.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-action], a[href$="#buy"]');
+      if (!b || !toastEl) return;
+      ev.preventDefault();
+      toastEl.textContent = '데이터를 불러오지 못해 지금은 고를 수 없어요. 페이지를 새로 고쳐 주세요.';
+      toastEl.classList.add('show');
+      clearTimeout(failTimer);
+      failTimer = setTimeout(() => toastEl.classList.remove('show'), 3200);
+    });
     return;
   }
 
@@ -1645,6 +1656,12 @@
       ${holdingsList(ctx)}
       <div class="row" style="min-height:52px"><span class="pic" data-fam="stone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 9.5v5M17.5 9.5v5"/></svg></span><span class="row-main"><span class="row-name">현금</span>${heldCash > 0 ? `<span class="row-sub">주문에 묶인 ${won(heldCash)}</span>` : ''}</span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
     </section>
+    ${PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
+      <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
+      ${PD.mine().length ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
+        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. 같은 질문에도 AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요.</p>
+      <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
+    </section>` : ''}
     ${orders.length ? `<section class="sec" id="me-orders">
       <h2 class="sec-title">걸어 둔 주문 <span class="sec-count num">${orders.length}</span>${V.info('orderKind')}</h2>
       ${V.orderList(ctx, orders.slice().sort((a, b) => a.at - b.at), { names: true })}
@@ -1707,12 +1724,14 @@
     const slug = el.dataset.q, mi = Number(el.dataset.m), k = el.dataset.k;
     const model = DATA.models[mi];
     if (!model) return;
-    const cur = PD.pickOf(PD.load(), slug, model.id, PD.weekOf(PD.NEXT));
+    const T = V.pdTarget();
+    if (T == null) { toast(V.pdClosed()); return; }
+    const cur = PD.pickOf(PD.load(), slug, model.id, PD.weekOf(T));
     if (cur && cur.k === k) {
-      PD.cancel(slug, mi);
+      PD.cancel(slug, mi, T);
       toast('예측을 취소했어요');
     } else {
-      const p = PD.choose(slug, mi, k);
+      const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
       toast(`‘${p.n}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
     }
@@ -1720,8 +1739,8 @@
   }
   // 첫 화면 '다음 주 AI의 답 맞히기'의 지난 답은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
   // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가게 합니다.
-  function fitHist() {
-    app.querySelectorAll('.predict .pd-hist').forEach((ol) => {
+  function fitHist(root) {
+    (root || app).querySelectorAll(root ? '.pd-hist' : '.predict .pd-hist').forEach((ol) => {
       const items = [...ol.children];
       if (items.length < 2) return;
       items.forEach((li) => { li.hidden = false; });
@@ -1733,13 +1752,13 @@
     });
   }
   let fitTimer = 0;
-  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitHist, 120); });
+  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitHist(), 120); });
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
     if (!PD) return;
     fitHist();
     const s = PD.load();
-    const wk = PD.weekOf(PD.NEXT);
+    const wk = V.pdWeek();
     app.querySelectorAll('.pd-opt[data-action="pick"]').forEach((b) => {
       const m = DATA.models[Number(b.dataset.m)];
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
@@ -1767,10 +1786,10 @@
   }
 
   // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
-  function addCalendar() {
+  function addCalendar(el) {
     if (!PD) return;
-    const base = Date.parse(M.weeks[PD.LAST] + 'T00:00:00Z');
-    const mon = new Date(base + 8 * 86400000).toISOString().slice(0, 10);
+    const wk = (el && el.dataset && el.dataset.w) || V.pdWeek(); // 가장 먼저 정산하는 예측의 주
+    const mon = new Date(Date.parse(wk + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
     const start = new Date(Date.parse(mon + 'T08:00:00+09:00'));
     const end = new Date(start.getTime() + 15 * 60000);
     const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -1800,14 +1819,17 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(`${V.pdMonday()} 월요일 오전 8시 알림 파일을 받았어요. 열면 캘린더에 들어가요`);
+    toast(`${Number(mon.slice(5, 7))}월 ${Number(mon.slice(8, 10))}일 월요일 오전 8시 알림 파일을 받았어요. 열면 캘린더에 들어가요`);
   }
 
   // 지난주 답으로 해 보기: 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
     if (!PD) return;
-    const list = PD.featured(PD.LAST, 5);
+    // 누른 카드의 질문·AI가 있으면 그 시장부터 (지난주 시점으로 다시 만든 값)
+    const d = (opener && opener.dataset) || {};
+    const first = d.q ? PD.market(PD.bySlug.get(d.q), Number(d.m), PD.LAST) : null;
+    const list = (first ? [first] : []).concat(PD.featured(PD.LAST, 6).filter((mk) => !(first && mk.q === first.q && mk.mi === first.mi))).slice(0, 5);
     if (!list.length) { toast('지난주 답으로 해 볼 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
@@ -1859,6 +1881,7 @@
       const step = sheet.querySelector('[data-slot="pdt-step"]');
       const paint = (html) => {
         box.innerHTML = html;
+        fitHist(box); // 지난 답 칩은 한 줄 (넘치면 오래된 주부터 숨김)
         step.textContent = at < list.length ? `${at + 1}/${list.length} · 맞힌 수 ${right}` : '';
         const f = box.querySelector('button:not([disabled])');
         if (f) f.focus({ preventScroll: true });
@@ -2617,7 +2640,7 @@
     else if (a === 'quick-buy') quickBuy(el);
     else if (a === 'pick') pickAnswer(el);
     else if (a === 'pd-try') openPredictTry(el);
-    else if (a === 'pd-cal') addCalendar();
+    else if (a === 'pd-cal') addCalendar(el);
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
@@ -2784,11 +2807,17 @@
 
   // 페이지를 켜 둔 채 휴장(일요일)이 시작되거나 끝나면 사기·팔기 버튼을 다시 그립니다.
   // 열려 있던 사기·팔기 창은 닫고, 휴장이 시작됐으면 이유를 알려 줍니다.
+  // 다음 주 AI의 답 맞히기도 고르는 주가 바뀌면(일요일 0시, 한 주 넘게 결과가 늦을 때) 다시 그립니다.
   let wasStopped = V.tradeStopped();
+  let wasTarget = PD ? V.pdTarget() : null;
   setInterval(() => {
     const stopped = V.tradeStopped();
-    if (stopped === wasStopped) return;
+    const tgt = PD ? V.pdTarget() : null;
+    if (stopped === wasStopped && tgt === wasTarget) return;
+    const tradeChanged = stopped !== wasStopped;
     wasStopped = stopped;
+    wasTarget = tgt;
+    if (!tradeChanged) { render(); return; }
     if (sheetRoot.querySelector('form[data-form="trade"]')) {
       closeSheet();
       if (stopped) toast(V.isClosed() ? V.CLOSED_REASON : V.STALE_REASON);

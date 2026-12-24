@@ -69,8 +69,21 @@ function score(s, at) {
   return at / s.length + commas * 0.12 + (s.length > 120 ? 0.2 : 0);
 }
 
+// 첫 번째 답의 근거로 쓸 문장인지: 그 브랜드를 첫 번째라고 말하지 않는 문장은 뺍니다.
+// ("장윤정은 같은 순위에서 2위…", "1위는 송가인, 장윤정은…"처럼 읽으면 첫 번째 답과 어긋나는 문장)
+const OTHER_RANK = /(?:^|[^\d])(?:[2-9]|1\d)\s*(?:위|등)(?!\d)|(?:두|세|네|다섯|여섯) ?번째|(?:2|3|4|5)nd|second|third/i;
+export function namesFirst(ls, at, key) {
+  if (OTHER_RANK.test(ls)) return false;
+  const m = /1\s*(?:위|등)|첫 ?번째|가장 먼저/.exec(ls);
+  if (!m) return true;
+  const after = at - (m.index + m[0].length);  // "1위는 장윤정", "1위 장윤정"
+  const before = m.index - (at + key.length);   // "장윤정이 1위", "장윤정은 첫 번째로"
+  return (after >= 0 && after <= 5) || (before >= 0 && before <= 6);
+}
+
 // text에서 names 가운데 하나가 든 좋은 문장 { text, score } 또는 null
-export function excerpt(text, names) {
+// opts.first: 첫 번째 답의 근거 문장만 (위 namesFirst)
+export function excerpt(text, names, opts = {}) {
   if (!text) return null;
   const lower = (s) => s.toLowerCase();
   const keys = [...new Set(names.filter(Boolean).map(lower))];
@@ -81,8 +94,10 @@ export function excerpt(text, names) {
       const s = clean(raw);
       if (!isSentence(s)) continue;
       const ls = lower(s);
-      const at = Math.min(...keys.map((k) => { const i = findName(ls, k); return i < 0 ? Infinity : i; }));
+      let at = Infinity, key = '';
+      for (const k of keys) { const i = findName(ls, k); if (i >= 0 && i < at) { at = i; key = k; } }
       if (!Number.isFinite(at)) continue;
+      if (opts.first && !namesFirst(ls, at, key)) continue;
       const sc = score(s, at);
       if (!best || sc < best.score) best = { text: s, score: sc };
     }

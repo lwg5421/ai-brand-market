@@ -150,3 +150,52 @@ test('값이 맞는지 검사: 값대마다 보기 수와 맞은 수, 데이터�
   const P3 = Predict.create({ DATA: { models: MODELS, questions: [q], predictStats: { key: 'old', calibration: fake } }, M });
   assert.equal(P3.calibration().weeks, cal.weeks, '규칙이 다르면 다시 셈');
 });
+
+test('고를 수 있는 주: 평일은 다음 주, 일요일·결과 전 월요일은 그다음 주, 결과가 한 주 넘게 늦으면 멈춤', () => {
+  store.clear();
+  const { P } = setup([[0, 1, 0, 1, 0, 1, 0, 1, 0], [1, 1, 1, 1, 0, 1, 1, 1, 1], steady]);
+  const at = (iso) => new Date(iso);
+  // 데이터 마지막 주 = 12월 20일(일). 다음 주 = 12월 27일
+  assert.equal(P.target(at('2026-12-22T12:00:00+09:00')), P.NEXT, '화요일');
+  assert.equal(P.target(at('2026-12-26T23:59:00+09:00')), P.NEXT, '토요일 밤');
+  assert.equal(P.target(at('2026-12-27T00:00:00+09:00')), P.NEXT + 1, '일요일 0시부터 그다음 주');
+  assert.equal(P.target(at('2026-12-28T09:00:00+09:00')), P.NEXT + 1, '결과를 받기 전 월요일');
+  assert.equal(P.target(at('2027-01-02T12:00:00+09:00')), P.NEXT + 1, '그 주 토요일까지');
+  assert.equal(P.target(at('2027-01-03T00:00:00+09:00')), null, '한 주 넘게 늦으면 멈춤');
+  assert.equal(P.target(at('2026-12-15T12:00:00+09:00')), P.NEXT, '시계가 데이터보다 이르면 다음 주');
+  assert.equal(P.weekOf(P.NEXT + 1), '2027-01-03');
+  assert.equal(P.weekIndex('2027-01-03'), P.NEXT + 1);
+  assert.equal(P.weekIndex('2026-12-13'), P.LAST - 1);
+  assert.equal(P.weekIndex('2026-12-01'), -1, '데이터에 없는 지난 주');
+});
+
+test('그다음 주에 건 예측은 다음 주 결과가 들어와도 기다리고, 그 주 결과로 정산', () => {
+  store.clear();
+  const rows = [[0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1, 1, 1, 1], steady];
+  const { P } = setup(rows);
+  const T = P.NEXT + 1;
+  const p = P.choose('q1', 0, 'c1:x', T);
+  assert.ok(p, '고를 수 있음');
+  assert.equal(p.w, '2027-01-03');
+  assert.equal(p.px, P.market(P.bySlug.get('q1'), 0, P.NEXT).opts.find((o) => o.k === 'c1:x').px, '값은 가진 데이터로 매긴 다음 주 시장 값');
+  assert.equal(P.mine()[0].state, 'wait');
+  // 12월 27일 결과가 들어옴: 아직 1월 3일 전이라 기다림
+  const W2 = [...WEEKS, '2026-12-27'];
+  const q2 = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E, m: rows.map((r) => [...r, r[0]]) } };
+  const M2 = { weeks: W2, last: W2.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const P2 = Predict.create({ DATA: { models: MODELS, questions: [q2] }, M: M2 });
+  assert.equal(P2.mine()[0].state, 'wait', '12월 27일 결과로는 정산하지 않음');
+  // 1월 3일 결과까지 들어옴: X가 첫 번째 → 맞힘
+  const W3 = [...W2, '2027-01-03'];
+  const q3 = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E, m: rows.map((r) => [...r, r[0], r[0]]) } };
+  const M3 = { weeks: W3, last: W3.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const P3 = Predict.create({ DATA: { models: MODELS, questions: [q3] }, M: M3 });
+  assert.equal(P3.mine()[0].state, 'win');
+  assert.equal(P3.mine()[0].got, 10000);
+  // 데이터가 1월 3일을 건너뛰고 1월 10일이 들어오면 돌려받음
+  const W4 = [...W2, '2027-01-10'];
+  const M4 = { weeks: W4, last: W4.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const P4 = Predict.create({ DATA: { models: MODELS, questions: [q3] }, M: M4 });
+  assert.equal(P4.mine()[0].state, 'void', '재지 않은 주');
+  assert.equal(P.choose('q1', 0, 'c1:x', P.NEXT - 1), null, '이미 측정한 주에는 걸 수 없음');
+});

@@ -579,13 +579,32 @@ with sync_playwright() as p:
             check("정산" not in (page.inner_text("#toast") if page.locator("#toast.show").count() else ""), "정산 알림은 한 번만")
         check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
         ctx.close()
+        # 일요일: 다음 주는 측정하는 중이라 그다음 주에 겁니다(값은 가진 데이터로 매긴 그대로). 결과가 한 주 넘게 늦으면 멈춥니다.
+        _w2 = LAST_WEEK + datetime.timedelta(days=14)
+        _m2 = _w2 + datetime.timedelta(days=1)
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
         ctx.add_init_script(SUNDAY)
         page = ctx.new_page()
         page.goto(URL)
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
-        check(page.locator(".predict .pd-opt:not([disabled])").count() == 0 and "일요일" in page.inner_text(".predict .pd-note"),
-              "일요일(AI가 다시 답하는 날)에는 다음 주 답을 고를 수 없음")
+        check(page.locator(".predict .pd-opt:not([disabled])").count() >= 2
+              and f"{_w2.month}월 {_w2.day}일 주" in page.inner_text(".predict .week-date")
+              and "받는 중이라" in page.inner_text(".predict"),
+              f"일요일에도 그다음 주({_w2.month}월 {_w2.day}일 주) 답을 고를 수 있고, 값이 어느 주까지의 답으로 매겨졌는지 알려 줌")
+        page.click(".predict .pd-opt[data-action='pick']")
+        page.wait_for_timeout(200)
+        _saved = page.evaluate("JSON.parse(localStorage.getItem('abm.predict') || '{}')")
+        check(any(x.get("w") == str(_w2) for x in _saved.get("picks", []))
+              and f"{_m2.month}월 {_m2.day}일 정산" in page.inner_text(".predict .pd-mine"),
+              "일요일에 건 예측은 그다음 주로 저장되고, 그 주 다음 월요일 정산을 기다림")
+        ctx.close()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+        ctx.add_init_script(LATE)
+        page = ctx.new_page()
+        page.goto(URL)
+        page.wait_for_function("document.documentElement.dataset.ready === '1'")
+        check(page.locator(".predict .pd-opt:not([disabled])").count() == 0 and "잠시 멈췄어요" in page.inner_text(".predict .pd-note"),
+              "결과가 한 주 넘게 늦으면 고르기를 멈추고 이유를 알림")
         ctx.close()
 
     # ---------- 바로 사기: 첫 화면·시황의 [사기] → 종목 화면에서 사기 창 ----------
@@ -611,11 +630,11 @@ with sync_playwright() as p:
     page.goto(URL)
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     act = page.locator('.report .rep-act a.rise[href*="#buy"]').first
-    act_name = act.inner_text().replace(" 사기", "")
+    act_name = act.inner_text().replace(" 사러 가기", "")
     act.click()
     page.wait_for_selector("form[data-form=trade]")
     check(page.locator(".tour-sheet").count() == 0 and act_name in page.inner_text("#sheet-title"),
-          f"시작한 사람이 시황의 '{act_name} 사기'를 누르면 시작 창 없이 바로 사기 창")
+          f"시작한 사람이 시황의 '{act_name} 사러 가기'를 누르면 시작 창 없이 바로 사기 창")
     check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
@@ -681,6 +700,11 @@ with sync_playwright() as p:
     check("데이터를 불러오지 못했어요" in alert and "새로 고쳐" in alert, "데이터 파일을 못 받으면 이유와 할 일을 알려 줌")
     check(page.locator("a.row").count() > 0, "그래도 미리 그려 둔 업종 시세 목록은 그대로 보임")
     check(page.evaluate("document.documentElement.dataset.ready") is None, "데이터 없이 게임 화면을 그리지 않음")
+    _opt = page.locator(".pd-opt[data-action='pick']").first
+    if _opt.count():
+        _opt.click()
+        page.wait_for_timeout(200)
+        check("불러오지 못해" in page.inner_text("#toast"), "데이터 없이 미리 그려 둔 보기를 누르면 왜 안 되는지 알려 줌")
     ctx.close()
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
     ctx.add_init_script(TUESDAY)
