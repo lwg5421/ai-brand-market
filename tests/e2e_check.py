@@ -15,6 +15,7 @@ node tools/build_site.mjs 로 _site/ 를 만들고, 그 폴더를 이 컴퓨터 
 import base64
 import datetime
 import functools
+import html as html_lib
 import http.server
 import json
 import os
@@ -155,8 +156,8 @@ check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HT
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
 check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML 맨 위 '이번 주 대장주'에 종목마다 [사기]")
-_pos = [home_html.find(k) for k in ('id="buy-now-title"', 'id="report-title"', 'id="how-title"')]
-check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 대장주와 [사기] → 시황 → 이렇게 해요 (사용법은 아래에)")
+_pos = [home_html.find(k) for k in ('id="predict-title"', 'id="buy-now-title"', 'id="report-title"', 'id="how-title"')]
+check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 대장주와 [사기] → 시황 → 이렇게 해요 (사용법은 아래에)")
 check(home_html.count('class="rep-act"') >= 2, "시황의 사실마다 바로 할 일 버튼(그 종목 사기, 견줄 종목 보기)")
 # 시황의 '업종 1위를 첫 번째로 꼽은 답' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄
 # (그 질문의 업종에 상장된 종목만, 공동 첫째 포함. 1위보다 첫 번째로 '더 많이' 꼽힌 브랜드가 있는 업종 수도)
@@ -185,6 +186,49 @@ if _na:
     _txt = f"{_na:,}개 가운데, 그 업종 1위를 첫 번째로 꼽은 답은 {_hit:,}개({int(_hit / _na * 100 + 0.5)}%)"
     check(_txt in home_html, f"시황 숫자가 데이터와 같음: {_txt}")
     check(f"곳 중 {_miss}곳은 AI가 첫 번째로" in home_html, f"시황 숫자가 데이터와 같음: 1위보다 첫 번째로 더 많이 꼽힌 브랜드가 있는 업종 {_miss}곳")
+# 다음 주 AI의 답 맞히기: 질문별 AI 첫 번째 답 기록(questions[].first)을 따로 읽어 화면과 맞춰 봄
+_models = [m["id"] for m in DATA["models"]]
+_names = {m["id"]: m["name"] for m in DATA["models"]}
+def _keys(q, v):
+    """그 주 첫 번째 답 → 열쇠 집합 (상위 10개 밖이면 {'x'}), 재지 않았으면 None"""
+    if v is None:
+        return None
+    if v == -1:
+        return {"x"}
+    e = q["first"]["e"]
+    return {e[i].get("id") or "n:" + e[i]["name"] for i in (v if isinstance(v, list) else [v])}
+def _name(q, k):
+    if k == "x":
+        return "다른 답"
+    return next((e["name"] for e in q["first"]["e"] if (e.get("id") or "n:" + e["name"]) == k), k)
+_QF = [q for q in DATA.get("questions", []) if q.get("first")]
+if _QF:
+    _n = _ch = 0
+    for _q in _QF:
+        for _mi in range(len(_models)):
+            _a, _b = _keys(_q, _q["first"]["m"][_mi][_last - 1]), _keys(_q, _q["first"]["m"][_mi][_last])
+            if _a is None or _b is None:
+                continue
+            _n += 1
+            _ch += 0 if _a & _b else 1
+    _t1 = f"{_n:,}쌍 가운데 {_ch:,}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요"
+    check(_t1 in home_html and f"달라진 것이 {int(_ch / _n * 100 + 0.5)}%" in home_html, f"시황 숫자가 데이터와 같음: {_t1}")
+    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="buy-now-title"')]
+    _px = [int(x.replace(",", "")) for x in re.findall(r'class="pd-px">([\d,]+)원', _pd)]
+    check(len(_px) >= 3 and sum(_px) == 10000, f"첫 화면 'AI의 답 맞히기' 보기 {len(_px)}개, 값을 모두 더하면 1만 원 ({sum(_px):,}원)")
+    _hq = next((q for q in _QF if f"‘{html_lib.escape(q['text'], quote=True)}’" in _pd), None)
+    _hm = next((i for i, m in enumerate(_models) if f"<strong>{html_lib.escape(_names[m])}</strong>의 첫 번째 답은?" in _pd), None)
+    check(_hq is not None and _hm is not None, "첫 화면 'AI의 답 맞히기'에 질문과 AI 이름이 있음")
+    if _hq is not None and _hm is not None:
+        _want = []
+        for _w in range(max(0, _last + 1 - 6), _last + 1):
+            _k = _keys(_hq, _hq["first"]["m"][_hm][_w])
+            _want.append("측정 없음" if _k is None else "·".join(_name(_hq, k) for k in sorted(_k, key=lambda k: [(e.get("id") or "n:" + e["name"]) for e in _hq["first"]["e"]].index(k) if k != "x" else 99)))
+        _got = [html_lib.unescape(x) for x in re.findall(r'<li(?: class="none")?><small>[^<]*</small><span>([^<]*)</span></li>', _pd)]
+        check(_got == _want, f"첫 화면 'AI의 답 맞히기'의 지난 6주 첫 번째 답이 데이터와 같음 ({' → '.join(_want)})")
+    _qp = raw(f"q/{_QF[0]['slug']}/")
+    _rows = _qp.count('class="pd-row"')
+    check('id="predict"' in _qp and _rows >= 1 and 'data-action="pick"' in _qp, f"질문 페이지 HTML에 AI마다 다음 주 첫 번째 답 고르기가 있음 ({_rows}곳)")
 if DATA.get("source") == "genrank":
     _gl = re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', home_html)
     check(any("/c/" in u for u in _gl) and any("/e/" in u for u in _gl) and any("/q/" in u for u in _gl),
@@ -217,8 +261,8 @@ with sync_playwright() as p:
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     page.wait_for_timeout(300)
     check(page.locator(".tour-sheet").count() == 0, "처음 와도 설명 창이 저절로 열리지 않음")
-    _bb = page.locator(".buy-now .row-buy").first.bounding_box()
-    check(_bb is not None and _bb["y"] + _bb["height"] <= 844 - 64, "휴대폰 첫 화면(스크롤 없이, 아래 탭 위)에 대장주 [사기]가 보임")
+    _bb = page.locator(".predict .pd-opt").last.bounding_box()
+    check(_bb is not None and _bb["y"] + _bb["height"] <= 844 - 64, "휴대폰 첫 화면(스크롤 없이, 아래 탭 위)에 다음 주 AI의 답 보기가 모두 보임")
     # 시세 설명 그림은 '이렇게 해요'의 버튼으로 원할 때만 엽니다
     page.click(".how-tour")
     page.wait_for_selector(".tour-sheet")
@@ -408,6 +452,86 @@ with sync_playwright() as p:
     check(not errors, "콘솔 오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
+    # ---------- 다음 주 AI의 답 맞히기: 고르기·취소·저장, 지난주 답으로 해 보기, 정산, 일요일 ----------
+    if _QF:
+        print("다음 주 AI의 답 맞히기")
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+        ctx.add_init_script(TUESDAY)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.wait_for_function("document.documentElement.dataset.ready === '1'")
+        opt = page.locator(".predict .pd-opt").first
+        pick_name = opt.locator(".pd-name").inner_text()
+        opt.click()
+        page.wait_for_timeout(150)
+        check(opt.get_attribute("aria-pressed") == "true" and "샀어요" in page.inner_text("#toast"),
+              f"보기를 누르면 바로 예측이 되고(가입 없이) 알림이 뜸: {page.inner_text('#toast')}")
+        check(pick_name in page.inner_text(".predict .pd-mine") and "정산" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 고른 답과 정산 날짜가 보임")
+        page.reload()
+        page.wait_for_function("document.documentElement.dataset.ready === '1'")
+        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1, "새로 고쳐도 고른 답이 남아 있음 (이 기기에 저장)")
+        page.locator('.predict .pd-opt[aria-pressed="true"]').click()
+        page.wait_for_timeout(150)
+        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 0 and "취소" in page.inner_text("#toast"), "같은 보기를 다시 누르면 취소")
+        # 지난주 답으로 해 보기: 화면의 실제 답이 데이터(그 주 그 AI의 첫 번째 답)와 같은지
+        page.click('.predict [data-action="pd-try"]')
+        page.wait_for_selector(".pdt-sheet")
+        _ok = True
+        for _i in range(5):
+            _qt = page.inner_text(".pdt-sheet .pd-ask").split("\n")[-1].strip().strip("‘’")
+            _who = page.inner_text(".pdt-sheet .pd-who strong")
+            _q = next((q for q in _QF if q["text"] == _qt), None)
+            _mi = next((i for i, m in enumerate(_models) if _names[m] == _who), None)
+            _opts = page.locator(".pdt-sheet .pd-opt .pd-name").all_inner_texts()
+            page.locator('.pdt-sheet [data-action="pdt-pick"]').nth(_i % len(_opts)).click()
+            page.wait_for_selector(".pdt-sheet .pdt-said")
+            _act = _keys(_q, _q["first"]["m"][_mi][_last]) if _q is not None and _mi is not None else None
+            _named = {_name(_q, k) for k in (_act or set()) if k != "x"} if _q else set()
+            _exp = sorted({n if n in _opts else "다른 답" for n in _named} | ({"다른 답"} if _act and "x" in _act else set()))
+            _win = sorted(t.split("\n")[0].replace("내 예측", "").strip() for t in page.locator(".pdt-sheet .pd-opt.is-win .pd-name").all_inner_texts())
+            if _win != _exp:
+                _ok = False
+                print("    다름:", _qt, _who, _win, _exp)
+            if _i == 0:
+                page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
+            page.click('.pdt-sheet [data-pdt="next"]')
+        check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
+        check("맞혔어요" in page.inner_text(".pdt-sheet .pdt-sum") and "원" in page.inner_text(".pdt-sheet .pdt-calc"), "다섯 개를 마치면 맞힌 수와 손익을 보여 줌")
+        page.click('.pdt-sheet [data-pdt="done"]')
+        page.wait_for_timeout(200)
+        check(page.locator(".pdt-sheet").count() == 0 and page.evaluate("document.activeElement.classList.contains('pd-opt')"), "'다음 주 답 맞히러 가기'를 누르면 첫 화면 보기로 돌아감")
+        # 정산: 지난주(데이터의 마지막 주)에 걸어 둔 예측이 있으면 새 결과로 정산해 한 번 알려 줌
+        _q = _hq or _QF[0]
+        _mi = _hm if _hm is not None else 0
+        _act = _keys(_q, _q["first"]["m"][_mi][_last])
+        if _act:
+            _k = sorted(_act)[0]
+            _store = {"v": 1, "picks": [{"s": _q["slug"], "m": _models[_mi], "w": DATA["weeks"][_last], "k": _k, "n": _name(_q, _k), "px": 3000, "o": [k for k in _act if k != "x"], "at": "2026-01-01T00:00:00Z"}]}
+            page.evaluate("s => localStorage.setItem('abm.predict', s)", json.dumps(_store, ensure_ascii=False))
+            page.reload()
+            page.wait_for_function("document.documentElement.dataset.ready === '1'")
+            page.wait_for_timeout(200)
+            _gain = 10000 // len(_act) - 3000
+            check("정산" in page.inner_text("#toast") and "1개 맞힘" in page.inner_text("#toast") and f"{_gain:,}원" in page.inner_text("#toast"),
+                  f"지난주에 걸어 둔 예측을 실제 답으로 정산해 알려 줌: {page.inner_text('#toast')}")
+            check("맞힘" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 정산 결과(맞힘)가 보임")
+            page.reload()
+            page.wait_for_function("document.documentElement.dataset.ready === '1'")
+            page.wait_for_timeout(200)
+            check("정산" not in (page.inner_text("#toast") if page.locator("#toast.show").count() else ""), "정산 알림은 한 번만")
+        check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
+        ctx.close()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+        ctx.add_init_script(SUNDAY)
+        page = ctx.new_page()
+        page.goto(URL)
+        page.wait_for_function("document.documentElement.dataset.ready === '1'")
+        check(page.locator(".predict .pd-opt:not([disabled])").count() == 0 and "일요일" in page.inner_text(".predict .pd-note"),
+              "일요일(AI가 다시 답하는 날)에는 다음 주 답을 고를 수 없음")
+        ctx.close()
+
     # ---------- 바로 사기: 첫 화면·시황의 [사기] → 종목 화면에서 사기 창 ----------
     print("바로 사기 (#buy)")
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
@@ -430,7 +554,7 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.goto(URL)
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
-    act = page.locator(".report .rep-act a.rise").first
+    act = page.locator('.report .rep-act a.rise[href*="#buy"]').first
     act_name = act.inner_text().replace(" 사기", "")
     act.click()
     page.wait_for_selector("form[data-form=trade]")

@@ -34,6 +34,7 @@ const load = (file, name) => {
 const CFG0 = require('../js/config.js');
 const Engine = require('../js/engine.js');
 const Views = require('../js/views.js');
+const Predict = require('../js/predict.js');
 const DATA = load('data/market.js', 'MARKET_DATA');
 const BAL = fs.existsSync(path.join(ROOT, 'data/balance.js')) ? load('data/balance.js', 'BALANCE_BY_CAT') : null;
 const CFG = Object.assign({}, CFG0, { gammaByCat: (BAL && BAL.gamma) || {} });
@@ -44,7 +45,7 @@ if (!SITE.endsWith('/')) SITE += '/';
 const M = Engine.createMarket(DATA, CFG);
 const viewsAt = new Map();
 const V = (depth) => {
-  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, root: depth ? '../'.repeat(depth) : './', server: SERVER_MODE, prerender: true }));
+  if (!viewsAt.has(depth)) viewsAt.set(depth, Views.create({ DATA, CFG, E: Engine, M, Predict, root: depth ? '../'.repeat(depth) : './', server: SERVER_MODE, prerender: true }));
   return viewsAt.get(depth);
 };
 const V0 = V(0);
@@ -67,7 +68,7 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/predict.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
 if (BAL) copy('data/balance.js');
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
 
@@ -130,6 +131,7 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   ${BAL ? `<script src="${root}data/balance.js"></script>` : ''}
   <script src="${root}js/engine.js"></script>
   <script src="${root}js/pics.js"></script>
+  <script src="${root}js/predict.js"></script>
   <script src="${root}js/views.js"></script>
   <script src="${root}js/card.js"></script>
   <script src="${root}js/live.js"></script>

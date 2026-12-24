@@ -33,6 +33,9 @@
     const N_AI = DATA.models.length;
     const QUESTIONS = DATA.questions || [];
     const QUESTION_BY_SLUG = new Map(QUESTIONS.map((q) => [q.slug, q]));
+    // 다음 주 AI 답 맞히기 (js/predict.js). 질문별 AI 첫 번째 답 기록(questions[].first)이 있을 때만 엽니다.
+    const PredictLib = env.Predict || (typeof self !== 'undefined' ? self.Predict : null);
+    const PD = PredictLib && QUESTIONS.some((q) => q.first) ? PredictLib.create({ DATA, M }) : null;
 
     /* ---------- 글자·숫자 ---------- */
 
@@ -79,6 +82,8 @@
         listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
         theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
         leader: ['대장주', '업종에서 GenRank 순위 1위인 종목이에요. 시황의 숫자는 GenRank.com이 공개한 순위와 AI 답변으로 이 증시가 직접 세었어요.'],
+        predict: ['다음 주 AI의 답 맞히기', `GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 고른 AI가 다음 주 그 질문에서 첫 번째로 말한 브랜드를 맞히면 1만 원을 받아요. 보기 옆 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값(게임 가격)이에요. 최근에 자주 먼저 말한 답일수록 비싸서 맞혀도 덜 남고, 보기 값을 모두 더하면 1만 원이에요. 예측은 이 기기에만 저장되고 1,000만 원 자산과 따로 세요.`],
+        churn: ['첫 번째 답이 바뀐 비율', `같은 질문을 같은 AI에게 두 주 연속 물었을 때, 첫 번째로 말한 브랜드가 지난주와 하나도 겹치지 않은 경우예요. 질문마다 GenRank.com이 공개한 상위 10개 브랜드의 AI별 주간 순서(GET /questions/{slug}/history)로 이 증시가 셌어요. 상위 10개 밖의 브랜드끼리는 같은 브랜드인지 몰라 '안 바뀜'으로 셌어요.`],
         firstAns: ['첫 번째 답', 'AI가 한 질문에 답하면서 첫 번째로 꼽은 브랜드예요(GenRank.com이 답에서 찾은 브랜드 순서의 1번째). GenRank.com이 공개한 질문별 AI 답변에서 이 증시가 직접 셌어요. 업종 순위는 여러 질문의 답 전체로 정해져서, 질문마다 첫 번째로 꼽힌 브랜드와 다를 수 있어요.'],
         avgCost: ['평단가', '1주를 평균 얼마에 샀는지예요. 여러 번 나눠 샀으면 산 금액을 받은 수량으로 나눈 값이에요(수수료는 빼고). 일부를 팔아도 평단가는 그대로예요. 지금 1주 값이 평단가보다 높으면 수익이에요.'],
         value: ['평가금액', '가진 주식을 지금 값으로 계산한 금액이에요. 지금 팔면 여기서 수수료만 빠져요.'],
@@ -1086,22 +1091,14 @@
         }).filter((x) => x.moved);
         out.push({ key: 'leader', now, ever, core: core.length, weeks: M.weeks.length });
       }
-      // 3) AI 큰손이 가장 많이 참고한 곳: 질문마다 저장한 출처 상위 6곳에 든 질문 수
-      const seen = new Map();
-      let nq = 0;
-      for (const q of QUESTIONS) {
-        if (!q.sources || !q.sources.length) continue;
-        nq++;
-        for (const s of q.sources) seen.set(s.domain, (seen.get(s.domain) || 0) + 1);
-      }
-      const doms = [...seen].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-      if (doms.length) {
-        let q = null, best = 0;
-        for (const x of QUESTIONS) {
-          const s = (x.sources || []).find((d) => d.domain === doms[0][0]);
-          if (s && s.n > best) { q = x; best = s.n; }
-        }
-        out.push({ key: 'source', nq, top: doms[0], second: doms[1] || null, q });
+      // 3) AI의 첫 번째 답은 매주 바뀐다: 같은 질문을 같은 AI에게 다시 물었을 때 첫 번째 답이 지난주와 하나도 겹치지 않은 쌍.
+      //    예는 첫 화면 '다음 주 AI의 답 맞히기'와 같은 질문·AI (지난 몇 주의 첫 번째 답이 실제로 바뀐 것)
+      //    ('AI가 가장 많이 참고한 곳'은 다른 참가작과 겹치는 주제라 뺐습니다.)
+      if (PD && LAST >= 1) {
+        const now = PD.churn(LAST);
+        const span = PD.churnSpan(1, LAST);
+        const ex = PD.featured(PD.NEXT, 1)[0] || null;
+        if (now.n >= 30) out.splice(1, 0, { key: 'churn', now, span, ex, nq: PD.questions.length });
       }
       FACTS = out;
       return out;
@@ -1151,12 +1148,19 @@
             ${srcLine(ctx, 'GenRank.com 근거', rows.map((x) => [genrank.cat(x.c.key), `${x.c.name} 순위`]).concat(f.now.filter((x) => x.ev).map((x) => [genrank.question(x.ev.q.slug), qText(x.ev.q)])))}
           </li>`;
         }
-        const [dom, cnt] = f.top;
+        // churn: 첫 번째 답이 지난주와 달라진 비율과, 한 질문·한 AI의 지난 주들 첫 번째 답
+        const sh = Math.round(f.now.share * 100);
+        const ex = f.ex;
+        const exRows = ex ? PD.strip(ex.q, ex.mi, ex.T, 6) : [];
         return `<li class="rep">
-          <h3 class="rep-head">AI 큰손이 가장 많이 참고한 곳은 ${esc(dom)}</h3>
-          <p class="rep-note">질문 ${f.nq}개의 AI 답변에서 출처로 든 사이트를 질문마다 6곳씩 모으면, ${cnt}개 질문에 이곳이 있어요.${f.second ? ` 2위 ${esc(f.second[0])}: ${f.second[1]}개 질문.` : ''}${f.q && f.q.week ? ` ${esc(weekDate(f.q.week))} 주 답변 기준이에요.` : ''}</p>
-          ${f.q ? `<ul class="rep-rows"><li><span>${pageA(link.question(f.q.slug), `‘${f.q.text}’에 AI가 참고한 출처`)}</span></li></ul>` : ''}
-          ${f.q ? srcLine(ctx, 'GenRank.com 근거', [[genrank.question(f.q.slug), '같은 질문의 AI 답변']]) : ''}
+          <h3 class="rep-head">AI의 첫 번째 답, 지난주와 달라진 것이 ${sh}%${info('churn')}</h3>
+          ${ex ? `<ul class="rep-rows">
+            <li>${pageA(link.question(ex.q.slug), qText(ex.q))}<span>${esc(aiName(ex.mi))}</span></li>
+            <li class="rep-ev"><small>지난 ${exRows.length}주 첫 번째 답</small><span>${esc(exRows.map((r) => (r.names ? r.names.join('·') : '측정 없음')).join(' → '))}</span></li>
+          </ul>` : ''}
+          <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.span.n ? `${esc(weekDate(M.weeks[0]))} 주부터 ${M.weeks.length}주 동안 주마다 세면 ${Math.round(f.span.share * 100)}%예요. ` : ''}${esc(measured(LAST))} 기준이에요. 그래서 다음 주 AI의 답을 미리 맞히는 시장을 열었어요.</p>
+          ${acts([ex && !isPractice(ctx) ? `<a class="btn small rise" href="#predict">다음 주 ${esc(aiName(ex.mi))}의 답 맞히기</a>` : '', '<button class="btn small soft" type="button" data-action="pd-try">지난주 답으로 해 보기</button>'])}
+          ${ex ? srcLine(ctx, 'GenRank.com 근거', [[genrank.question(ex.q.slug), qText(ex.q)]]) : ''}
         </li>`;
       });
       return `<section class="sec report" aria-labelledby="report-title">
@@ -1168,6 +1172,83 @@
 
     // 첫 화면 맨 위: 이번 주 대장주를 바로 사기. 처음 온 사람도 설명을 읽지 않고 [사기]를 누르면 닉네임 한 칸 뒤 사기 창이 열립니다.
     // 업종 순서는 데이터의 기본 업종 순서(누구나 아는 업종부터)입니다.
+    /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
+
+    const aiName = (mi) => MODEL_NAME.get(DATA.models[mi].id) || DATA.models[mi].id;
+    const pdMonday = () => md(addDays(M.weeks[LAST], 8));
+    // 고를 수 있는지: 일요일(측정하는 날)과 새 결과가 늦을 때는 멈춥니다. 미리 그리는 HTML은 시간을 모르니 열어 둡니다.
+    const pdClosed = () => (PRE ? '' : isClosed() ? '일요일은 AI가 다시 답하는 날이라 고를 수 없어요. 월요일에 결과와 함께 다음 주 예측이 열려요.'
+      : isStale() ? '이번 주 결과를 받는 중이라 잠시 멈췄어요. 결과가 들어오면 다시 열려요.' : '');
+    // 보기 버튼: 브랜드 이름과 게임 가격. 누르면 app.js가 이 기기에 저장합니다(다시 누르면 취소).
+    function pdOpts(mk, opts = {}) {
+      const dis = opts.closed ? ' disabled' : '';
+      return `<div class="pd-opts" role="group" aria-label="다음 주 ${esc(aiName(mk.mi))}의 첫 번째 답 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="${opts.act || 'pick'}" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}" data-k="${esc(o.k)}" aria-pressed="false"${dis} style="--p:${Math.round(o.px / 100)}%"><span class="pd-name">${esc(o.name)}</span><span class="pd-px">${won(o.px)}</span></button>`).join('')}</div>`;
+    }
+    // 지난 몇 주의 첫 번째 답 (오래된 것부터)
+    function pdHist(mk, n = 6) {
+      const rows = PD.strip(mk.q, mk.mi, mk.T, n);
+      return `<ol class="pd-hist" aria-label="${esc(aiName(mk.mi))}의 지난 ${rows.length}주 첫 번째 답">${rows.map((r) => `<li${r.names ? '' : ' class="none"'}><small>${esc(shortDate(weekDate(M.weeks[r.w])))}</small><span>${esc(r.names ? r.names.join('·') : '측정 없음')}</span></li>`).join('')}</ol>`;
+    }
+    // 첫 화면: 질문 하나, AI 하나. 답이 최근에 바뀐 적 있는 것 가운데 값이 가장 고르게 나뉜 것.
+    function predictHero(ctx) {
+      if (!PD || isPractice(ctx)) return '';
+      const mk = PD.featured(PD.NEXT, 1)[0];
+      if (!mk) return '';
+      const c = M.catByKey.get(mk.q.cat);
+      const closed = pdClosed();
+      return `<section class="sec predict" id="predict" aria-labelledby="predict-title">
+        <div class="week-head"><h2 class="sec-title" id="predict-title">다음 주 AI의 답 맞히기${info('predict')}</h2><span class="week-date">${esc(weekDate(PD.weekOf(PD.NEXT)))} 주</span></div>
+        <p class="ask pd-ask"><small>${c ? esc(c.name) + ' 질문' : '질문'}</small>‘${esc(mk.q.text)}’</p>
+        <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
+        ${pdHist(mk)}
+        ${pdOpts(mk, { closed })}
+        <p class="pd-note">${closed ? esc(closed) : `맞으면 1만 원. ${esc(pdMonday())} 월요일, GenRank.com이 다시 물어본 실제 답으로 정산해요.`}</p>
+        <div data-slot="pd-mine"></div>
+        <div class="pd-actions">
+          <button class="btn small soft" type="button" data-action="pd-try">지난주 답으로 먼저 해 보기</button>
+          <a class="btn small soft" href="${esc(link.question(mk.q.slug))}#predict">이 질문의 AI ${N_AI}곳 모두</a>
+        </div>
+        ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
+      </section>`;
+    }
+    // 질문 화면: AI마다 다음 주 첫 번째 답 고르기
+    function questionPredict(q, gSrc) {
+      const pq = PD && PD.bySlug.get(q.slug);
+      if (!pq) return '';
+      const mks = DATA.models.map((_, mi) => PD.market(pq, mi, PD.NEXT)).filter(Boolean);
+      if (!mks.length) return '';
+      const closed = pdClosed();
+      return `<section class="sec predict-q" id="predict" aria-labelledby="pdq-title">
+        <div class="week-head"><h2 class="sec-title" id="pdq-title">다음 주 AI의 답 맞히기${info('predict')}</h2><span class="week-date">${esc(weekDate(PD.weekOf(PD.NEXT)))} 주</span></div>
+        <p class="sec-sub">${closed ? esc(closed) : `AI마다 다음 주 이 질문에서 첫 번째로 말할 브랜드를 골라 보세요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
+        <div data-slot="pd-mine"></div>
+        ${mks.map((mk) => `<div class="pd-row">
+          <h3 class="answer-who">${esc(aiName(mk.mi))}</h3>
+          ${pdHist(mk)}
+          ${pdOpts(mk, { closed })}
+        </div>`).join('')}
+        <p class="small muted" style="margin:12px 0 0">보기 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값이에요(GenRank.com의 숫자가 아니에요). 지난 답 출처: ${gSrc}</p>
+      </section>`;
+    }
+    // 내 예측 목록 (app.js가 data-slot="pd-mine"에 넣음). list: PD.mine()의 결과 가운데 보여 줄 것
+    function predictMine(list) {
+      if (!list.length) return '';
+      const wait = list.filter((x) => x.state === 'wait');
+      const done = list.filter((x) => x.state !== 'wait');
+      const pnl = done.reduce((a, x) => a + x.pnl, 0);
+      const row = (x) => {
+        const who = x.mi >= 0 ? aiName(x.mi) : x.pick.m;
+        const res = x.state === 'wait' ? `<span class="pd-state">${esc(pdMonday())} 정산</span>`
+          : x.state === 'void' ? '<span class="pd-state">측정이 없어 산 값을 돌려받음</span>'
+          : `<span class="pd-state ${x.state === 'win' ? 'up' : 'down'}">${x.state === 'win' ? '맞힘' : '틀림'} ${x.pnl > 0 ? '+' : ''}${won(x.pnl)}${x.first ? ` (실제: ${esc(x.first.join('·'))})` : ''}</span>`;
+        return `<li><span class="pd-what">${x.q ? `<a href="${esc(link.question(x.q.slug))}#predict">‘${esc(x.q.text)}’</a>` : ''} ${esc(who)} → <strong>${esc(x.pick.n)}</strong> ${won(x.pick.px)}</span>${res}</li>`;
+      };
+      return `<div class="pd-mine">
+        <p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개 정산 기다림` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
+        <ul class="pd-mine-list">${list.slice(0, 6).map(row).join('')}</ul>
+      </div>`;
+    }
+
     function leaderBuy(ctx) {
       const picks = M.openCategories(LAST).filter((c) => c.kind !== 'theme')
         .map((c) => leaderOf(c.key, LAST)).filter(canBuyNow).slice(0, 5);
@@ -1198,7 +1279,7 @@
       </section>`;
     }
 
-    // 처음 온 사람: 한 줄 소개 → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
+    // 처음 온 사람: 한 줄 소개 → 다음 주 AI의 답 맞히기(보기를 누르면 바로 예측) → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
     // 설명 창을 저절로 띄우지 않습니다. 사용법은 '이렇게 해요'와 그 아래 그림 보기 버튼에 있습니다.
     function viewHomeGuest(opts = {}) {
       const ctx = opts.ctx || guestCtx();
@@ -1206,10 +1287,11 @@
       return `${sampleNotice()}
       <section class="intro">
         <h1>AI의 답이 시세가 되는 브랜드 증시</h1>
-        <p>AI ${N_AI}곳이 더 많이 꼽은 브랜드일수록 값이 올라요. 가상 돈 1,000만 원으로 다음 주에 AI가 더 꼽을 브랜드를 사 보세요.</p>
+        <p>GenRank.com이 매주 AI ${N_AI}곳에 같은 질문을 다시 물어요. 다음 주 AI의 답을 미리 사 보세요.</p>
       </section>
       ${homeSearch()}
-      ${cols(`${leaderBuy(ctx)}
+      ${cols(`${predictHero(ctx)}
+      ${leaderBuy(ctx)}
       ${marketReport(ctx)}
       <section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
@@ -1367,6 +1449,7 @@
         ${weekStrip()}
         ${statusLine()}
       </section>
+      ${predictHero(ctx)}
       ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
       ${watchSection(ctx)}
@@ -1735,6 +1818,7 @@
         <p class="ask"><small>${c ? esc(c.name) + ' 업종 질문' : '질문'}</small>${esc(q.text)}</p>
         <p class="small muted" style="margin:10px 0 0">${q.week ? esc(weekDate(q.week)) + ' 주 답변' : esc(measured(LAST))}. AI ${answers.length}곳이 답했어요.</p>
       </section>
+      ${questionPredict(q, gSrc)}
       ${answers.length ? `<section class="sec">
         <h2 class="sec-title">여러 AI가 함께 꼽은 브랜드</h2>
         <ul class="plain">${agree.map((e) => `<li>${brandLink({ id: e.id, name: e.name })} <span class="muted">AI ${e.n}곳</span></li>`).join('')}</ul>
@@ -1782,12 +1866,15 @@
         const first = firstNames(q);
         return {
           title: `"${q.text}" AI ${N_AI}곳의 답 | ${site}`,
-          description: `${c ? c.name + ' 업종 질문. ' : ''}AI ${(q.answers || []).length}곳이 이 질문에 꼽은 브랜드와 순서${first.length ? `(첫 번째로 꼽은 브랜드: ${first.slice(0, 3).join(', ')})` : ''}. ${q.week ? weekDate(q.week) + ' 주 답변' : wk}, ${SRC}`,
+          description: `${c ? c.name + ' 업종 질문. ' : ''}AI ${(q.answers || []).length}곳이 이 질문에 꼽은 브랜드와 순서${first.length ? `(첫 번째로 꼽은 브랜드: ${first.slice(0, 3).join(', ')})` : ''}.${PD && PD.bySlug.has(q.slug) ? ' 다음 주 AI마다 첫 번째로 말할 브랜드를 맞혀 보세요.' : ''} ${q.week ? weekDate(q.week) + ' 주 답변' : wk}, ${SRC}`,
         };
       }
+      const ch = PD && LAST >= 1 ? PD.churn(LAST) : null;
       return {
         title: `${site}: AI의 답이 시세가 되는 브랜드 증시`,
-        description: `브랜드가 종목으로 상장되고 AI ${N_AI}곳의 답이 시세를 움직이는 가상 증시. 가상 돈 1,000만 원으로 사고팔고 월요일 아침에 결과를 확인해요. 이번 주 시황, AI 큰손 의견, 지난 ${practiceWeeks()}주 연습. ${wk}, ${SRC}`,
+        description: PD
+          ? `GenRank.com이 매주 AI ${N_AI}곳에 다시 묻는 질문에서, 다음 주 AI가 첫 번째로 말할 브랜드를 미리 사는 증시.${ch && ch.n ? ` 같은 질문에 AI의 첫 번째 답은 매주 ${Math.round(ch.share * 100)}%가 바뀌어요.` : ''} 브랜드 주식도 가상 돈 1,000만 원으로 사고팔아요. ${wk}, ${SRC}`
+          : `브랜드가 종목으로 상장되고 AI ${N_AI}곳의 답이 시세를 움직이는 가상 증시. 가상 돈 1,000만 원으로 사고팔고 월요일 아침에 결과를 확인해요. 이번 주 시황, AI 큰손 의견, 지난 ${practiceWeeks()}주 연습. ${wk}, ${SRC}`,
       };
     }
 
@@ -1799,6 +1886,8 @@
       // 상태
       SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
       practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport,
+      // 다음 주 AI의 답 맞히기
+      PD, aiName, pdMonday, pdClosed, pdOpts, pdHist, predictHero, questionPredict, predictMine,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,

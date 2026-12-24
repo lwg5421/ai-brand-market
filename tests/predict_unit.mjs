@@ -1,0 +1,120 @@
+// 다음 주 AI의 답 맞히기(js/predict.js): 값과 정산을 지어낸 기록으로 확인합니다.
+//   node --test tests/predict_unit.mjs   (npm run test:predict)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const Predict = require('../js/predict.js');
+
+// 이 기기 저장소 흉내
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+
+const WEEKS = ['2026-10-25', '2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13', '2026-12-20'];
+const MODELS = [{ id: 'ai/a', name: 'A' }, { id: 'ai/b', name: 'B' }, { id: 'ai/c', name: 'C' }];
+const E = [{ id: 'c1:x', name: 'X' }, { id: 'c1:y', name: 'Y' }, { name: 'Z' }, { id: 'c1:w', name: 'W' }];
+// 0=X, 1=Y, 2=Z(종목 아님), 3=W, -1=상위 10개 밖, null=재지 않음, [0,1]=함께 1번째
+function setup(rows, weeks = WEEKS) {
+  const q = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E, m: rows } };
+  const DATA = { models: MODELS, questions: [q] };
+  const M = { weeks, last: weeks.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  return { P: Predict.create({ DATA, M }), q };
+}
+const steady = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+test('값은 100원 단위, 100원~9,900원이고 모두 더하면 1만 원', () => {
+  const { P, q } = setup([[0, 1, 0, 3, 0, 1, -1, 0, 1], [1, 1, 1, 1, 0, 1, 1, 1, 1], steady]);
+  for (let mi = 0; mi < MODELS.length; mi++) {
+    for (const T of [5, 8, 9]) {
+      const mk = P.market(q, mi, T);
+      assert.ok(mk, `시장이 열려야 함 (AI ${mi}, 주 ${T})`);
+      const sum = mk.opts.reduce((a, o) => a + o.px, 0);
+      assert.equal(sum, 10000);
+      for (const o of mk.opts) {
+        assert.equal(o.px % 100, 0);
+        assert.ok(o.px >= 100 && o.px <= 9900, `${o.name} ${o.px}`);
+      }
+      assert.equal(mk.opts[mk.opts.length - 1].k, 'x', '마지막 보기는 다른 답');
+    }
+  }
+});
+
+test('목표 주와 그 뒤의 답은 값에 쓰지 않음 (지난주 답으로 해 보기에서 정답을 미리 보지 않게)', () => {
+  const a = setup([[0, 1, 0, 1, 0, 1, 0, 1, 0], steady, steady]);
+  const b = setup([[0, 1, 0, 1, 0, 1, 0, 1, 3], steady, [0, 0, 0, 0, 0, 0, 0, 0, 1]]);
+  const pa = a.P.market(a.q, 0, 8).opts.map((o) => [o.k, o.px]);
+  const pb = b.P.market(b.q, 0, 8).opts.map((o) => [o.k, o.px]);
+  assert.deepEqual(pa, pb);
+});
+
+test('최근 답일수록 무겁게: 6주 X 뒤 2주 Y면 Y가 더 비쌈', () => {
+  const { P, q } = setup([[0, 0, 0, 0, 0, 0, 1, 1, null], [-1, -1, -1, -1, -1, -1, -1, -1, null], [-1, -1, -1, -1, -1, -1, -1, -1, null]]);
+  const mk = P.market(q, 0, 8);
+  const px = Object.fromEntries(mk.opts.map((o) => [o.name, o.px]));
+  assert.ok(px.Y > px.X, JSON.stringify(px));
+});
+
+test('다른 AI들이 지난주 먼저 말한 답에도 값이 붙음', () => {
+  const { P, q } = setup([steady, [3, 3, 3, 3, 3, 3, 3, 3, 3], [3, 3, 3, 3, 3, 3, 3, 3, 3]]);
+  const mk = P.market(q, 0, 9);
+  const w = mk.opts.find((o) => o.name === 'W');
+  assert.ok(w && w.px >= 1000, JSON.stringify(mk.opts));
+});
+
+test('그 AI를 잰 주가 3주보다 적으면 시장을 열지 않음', () => {
+  const { P, q } = setup([[null, null, null, null, null, null, null, 0, 0], steady, steady]);
+  assert.equal(P.market(q, 0, 9), null);
+  assert.ok(P.market(q, 1, 9));
+});
+
+test('정산: 맞힌 보기 1만 원, 함께 1번째면 나눠 받음, 보기 밖이면 다른 답, 재지 않았으면 돌려받음(null)', () => {
+  const { P, q } = setup([[0, 0, 0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0, 0, [0, 1]], [0, 0, 0, 0, 0, 0, 0, 0, 2]]);
+  const opts = ['c1:x', 'c1:y'];
+  assert.deepEqual(P.settle(q, 0, 8, opts).pay, { 'c1:y': 10000 });
+  assert.deepEqual(P.settle(q, 1, 8, opts).pay, { 'c1:x': 5000, 'c1:y': 5000 });
+  assert.deepEqual(P.settle(q, 2, 8, opts).pay, { x: 10000 }, 'Z는 보기에 없어 다른 답이 맞음');
+  const { P: P2, q: q2 } = setup([[0, 0, 0, 0, 0, 0, 0, 0, null], steady, steady]);
+  assert.equal(P2.settle(q2, 0, 8, opts), null);
+  const { P: P3, q: q3 } = setup([[0, 0, 0, 0, 0, 0, 0, 0, -1], steady, steady]);
+  assert.deepEqual(P3.settle(q3, 0, 8, opts).pay, { x: 10000 });
+});
+
+test('첫 번째 답이 바뀐 비율: 겹치는 답이 하나도 없을 때만 바뀜, 상위 10개 밖끼리는 같다고 셈', () => {
+  const { P } = setup([
+    [0, 0, 0, 0, 0, 0, 0, 0, 1], // 바뀜
+    [0, 0, 0, 0, 0, 0, 0, [0, 1], 1], // 겹침 → 안 바뀜
+    [0, 0, 0, 0, 0, 0, 0, -1, -1], // 둘 다 밖 → 안 바뀜
+  ]);
+  assert.deepEqual(P.churn(8), { n: 3, ch: 1, share: 1 / 3 });
+  const span = P.churnSpan(1, 8);
+  assert.equal(span.n, 24);
+  assert.equal(span.ch, 1 + 1); // 7→8 의 AI 0, 6→7 의 AI 2(0 → 밖)
+});
+
+test('고르기는 다음 주 시장만, 다시 고르면 바뀌고, 데이터가 그 주까지 들어오면 정산', () => {
+  store.clear();
+  const rows = [[0, 1, 0, 1, 0, 1, 0, 1, 0], steady, steady];
+  const { P } = setup(rows);
+  const mk = P.market(P.bySlug.get('q1'), 0, P.NEXT);
+  const y = mk.opts.find((o) => o.k === 'c1:y');
+  assert.ok(P.choose('q1', 0, 'c1:x'));
+  assert.ok(P.choose('q1', 0, 'c1:y'), '같은 시장을 다시 고르면 바꿈');
+  let mine = P.mine();
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].state, 'wait');
+  assert.equal(mine[0].pick.px, y.px);
+  assert.equal(mine[0].pick.w, '2026-12-27');
+  // 다음 주 데이터가 들어옴: AI 0이 Y를 먼저 말함
+  const weeks2 = WEEKS.concat('2026-12-27');
+  const { P: P2 } = setup(rows.map((r, i) => r.concat(i === 0 ? 1 : 0)), weeks2);
+  mine = P2.mine();
+  assert.equal(mine[0].state, 'win');
+  assert.equal(mine[0].got, 10000);
+  assert.equal(mine[0].pnl, 10000 - y.px);
+  assert.ok(P2.cancel('q1', 0) === false, '지난 주 예측은 다음 주 시장이 아니라 취소되지 않음');
+});

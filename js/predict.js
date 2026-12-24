@@ -1,0 +1,267 @@
+/*
+ * 다음 주 AI 답 예측: 질문 하나, AI 하나가 다음 주에 '첫 번째로' 말할 브랜드를 미리 사는 시장.
+ *
+ * GenRank.com은 매주 같은 질문을 AI 6곳에 다시 묻습니다. 그래서 '다음 주 이 AI는 누구를 먼저 말할까'에는
+ * 한 주 뒤 실제 정답이 생깁니다. 이 파일은 그 시장의 값과 정산을 계산합니다(화면은 views.js, 누르기는 app.js).
+ *
+ * - 데이터: data/market.js의 questions[].first = { e: [{ id?, name }], m: [AI마다 [주마다 첫 번째 답]] }
+ *   (tools/fetch_genrank.mjs가 GET /questions/{slug}/history 로 만듭니다. 첫 번째 답은 e의 번호,
+ *    함께 1번째면 번호 배열, 상위 10개 밖의 브랜드를 먼저 말했으면 -1, 그 주에 재지 않았으면 null.)
+ * - 값(게임 가격): 그 AI가 최근 몇 주에 첫 번째로 말한 답일수록, 최근일수록 무겁게 센 확률 × 1만 원.
+ *   다른 AI들이 지난주 첫 번째로 말한 답을 조금 섞어(처음 나오는 답에도 값이 붙게) 모든 선택지의 값을 더하면 1만 원입니다.
+ *   GenRank.com의 숫자가 아니라 이 게임이 정한 값입니다.
+ * - 정산: 그 주 그 AI가 첫 번째로 말한 브랜드를 고른 사람은 1만 원, 아니면 0원. 함께 1번째면 나눠 받고,
+ *   보기에 없는 브랜드를 먼저 말했으면 '다른 답'이 맞아요. 그 주에 그 AI를 재지 않았으면 산 값을 돌려줍니다.
+ * - 기록: 이 기기(localStorage 'abm.predict')에만, 1,000만 원 실전 자산과 따로 셉니다.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Predict = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const KEY = 'abm.predict';
+  const PAY = 10000;    // 맞으면 받는 돈
+  const STEP = 100;     // 값의 단위
+  const LOOK = 8;       // 값을 정할 때 보는 지난 주 수 (그 AI를 잰 주만)
+  const DECAY = 0.7;    // 한 주 전 답의 무게 (지난주 1, 2주 전 0.7, 3주 전 0.49 …)
+  const PRIOR = 1;      // 다른 AI들의 지난주 첫 번째 답을 섞는 양 (지난주 한 번만큼)
+  const MIN_OBS = 3;    // 그 AI를 잰 주가 이보다 적으면 시장을 열지 않습니다
+  const MIN_P = 0.03;   // 이보다 작은 확률의 브랜드는 '다른 답'에 넣습니다
+  const MAX_OPTS = 3;   // 이름을 걸고 보여 주는 브랜드 수 (그 밖은 '다른 답')
+  const OTHER = 'x';
+
+  function create(env) {
+    const { DATA, M } = env;
+    const models = DATA.models || [];
+    const QS = (DATA.questions || []).filter((q) => q.first && Array.isArray(q.first.m));
+    const BY_SLUG = new Map(QS.map((q) => [q.slug, q]));
+    const LAST = M.last;
+    const NEXT = LAST + 1; // 다음 주(아직 측정 전)
+
+    // 브랜드를 주가 바뀌어도 같게 가리키는 열쇠: 종목이면 종목 id, 아니면 이름
+    const keyOf = (q, i) => { const e = q.first.e[i]; return e ? (e.id || 'n:' + e.name) : OTHER; };
+    const nameOf = (q, k) => {
+      if (k === OTHER) return '다른 답';
+      const e = q.first.e.find((x) => (x.id || 'n:' + x.name) === k);
+      return e ? e.name : k.replace(/^n:/, '');
+    };
+    // 그 주 그 AI의 첫 번째 답: 열쇠 배열([OTHER]이면 상위 10개 밖), 재지 않았으면 null
+    function firstAt(q, mi, w) {
+      const row = q.first.m[mi];
+      if (!row || w < 0 || w >= row.length) return null;
+      const v = row[w];
+      if (v == null) return null;
+      if (v === -1) return [OTHER];
+      return (Array.isArray(v) ? v : [v]).map((i) => keyOf(q, i));
+    }
+    // 목표 주 T 전에 그 AI를 잰 주들 (최근 것부터, 최대 LOOK개)
+    function observed(q, mi, T) {
+      const out = [];
+      const row = q.first.m[mi] || [];
+      for (let w = Math.min(T, row.length) - 1; w >= 0 && out.length < LOOK; w--) {
+        const f = firstAt(q, mi, w);
+        if (f) out.push({ w, f });
+      }
+      return out;
+    }
+
+    // 목표 주 T의 시장. T보다 앞선 주의 답만 씁니다(연습에서 정답을 미리 보지 않게).
+    // → { q, mi, model, T, opts: [{ k, name, id, p, px }], obs } 또는 null
+    function market(q, mi, T) {
+      if (!q || !q.first || !models[mi]) return null;
+      const obs = observed(q, mi, T);
+      if (obs.length < MIN_OBS) return null;
+      const mass = new Map();
+      let wsum = 0;
+      obs.forEach((o, age) => {
+        const wt = DECAY ** age;
+        wsum += wt;
+        for (const k of o.f) mass.set(k, (mass.get(k) || 0) + wt / o.f.length);
+      });
+      // 다른 AI들의 바로 앞 주 첫 번째 답 (AI마다 같은 몫)
+      const prior = new Map();
+      let others = 0;
+      for (let j = 0; j < models.length; j++) {
+        if (j === mi) continue;
+        const f = firstAt(q, j, T - 1);
+        if (!f) continue;
+        others++;
+        for (const k of f) prior.set(k, (prior.get(k) || 0) + 1 / f.length);
+      }
+      if (!others) { prior.set(OTHER, 1); others = 1; }
+      for (const [k, v] of prior) mass.set(k, (mass.get(k) || 0) + PRIOR * v / others);
+      const total = wsum + PRIOR;
+      const order = (k) => { const i = q.first.e.findIndex((x) => (x.id || 'n:' + x.name) === k); return i < 0 ? 1e9 : i; };
+      const named = [...mass].filter(([k, v]) => k !== OTHER && v / total >= MIN_P)
+        .sort((a, b) => b[1] - a[1] || order(a[0]) - order(b[0]))
+        .slice(0, MAX_OPTS);
+      if (!named.length) return null;
+      const opts = named.map(([k, v]) => ({ k, name: nameOf(q, k), id: k.startsWith('n:') ? null : k, p: v / total }));
+      const pOther = Math.max(0, 1 - opts.reduce((a, o) => a + o.p, 0));
+      opts.push({ k: OTHER, name: '다른 답', id: null, p: pOther });
+      // 값: 100원 단위, 100원~9,900원. 가장 비싼 보기로 맞춰 모두 더하면 1만 원이 되게.
+      for (const o of opts) o.px = Math.min(PAY - STEP, Math.max(STEP, Math.round(o.p * PAY / STEP) * STEP));
+      const top = opts.reduce((a, o) => (o.p > a.p ? o : a), opts[0]);
+      const rest = opts.reduce((a, o) => a + (o === top ? 0 : o.px), 0);
+      top.px = Math.min(PAY - STEP, Math.max(STEP, PAY - rest));
+      return { q, mi, model: models[mi], T, opts, obs };
+    }
+
+    // 정산: 목표 주 T의 실제 첫 번째 답으로 보기마다 받는 돈. 그 주에 재지 않았으면 null(산 값을 돌려줌).
+    // optKeys: 살 때 이름을 걸고 보여 준 브랜드 열쇠들 (그 밖의 브랜드가 첫 번째면 '다른 답'이 맞음)
+    function settle(q, mi, T, optKeys) {
+      const f = q && firstAt(q, mi, T);
+      if (!f) return null;
+      const set = new Set(optKeys);
+      const winners = [...new Set(f.map((k) => (set.has(k) ? k : OTHER)))];
+      const pay = {};
+      for (const k of winners) pay[k] = PAY / winners.length;
+      return { winners, pay, first: f.map((k) => nameOf(q, k)) };
+    }
+
+    // 지난 주들의 첫 번째 답 (최근 n주, 오래된 것부터): [{ w, names: [..] | null }]
+    function strip(q, mi, T, n = 6) {
+      const out = [];
+      for (let w = Math.max(0, T - n); w < T; w++) {
+        const f = firstAt(q, mi, w);
+        out.push({ w, keys: f, names: f ? f.map((k) => nameOf(q, k)) : null });
+      }
+      return out;
+    }
+
+    // 그 주(T) 그 AI가 실제로 한 답의 문장 (가장 최근 측정 주만 있음): { name, say } 또는 null
+    function said(q, mi, T) {
+      if (T !== LAST || !models[mi]) return null;
+      const a = (q.answers || []).find((x) => x.model === models[mi].id);
+      if (!a || !(a.brands || []).length) return null;
+      return { name: a.brands[0].name, say: a.say || null };
+    }
+
+    // 지난 주들(최근 것부터) 사이에 첫 번째 답이 바뀐 횟수
+    const flips = (obs) => obs.slice(1).reduce((a, o, i) => a + (o.f.some((k) => obs[i].f.includes(k)) ? 0 : 1), 0);
+    // 이름이 겹치는 보기(예: '현대 그랜저'와 '현대 그랜저 하이브리드', '토스'와 '토스뱅크')는 헷갈려서 첫 화면에 쓰지 않습니다.
+    const bare = (s) => s.replace(/\([^)]*\)/g, '').replace(/\s+/g, '').toLowerCase();
+    const overlap = (names) => names.some((a, i) => names.some((b, j) => i !== j && bare(a).includes(bare(b))));
+
+    // 보여 줄 만한 시장: 최근 6주에 첫 번째 답이 바뀐 적이 있고(정해진 답이 아님) 가장 비싼 보기가 3,000~8,000원,
+    // 보기 이름이 짧고 겹치지 않으며 종목으로 이어지는 것. 업종마다 하나씩,
+    // 값이 고르게 나뉘고(불확실) 답을 자주 바꾼 순서로. 기본 업종(누구나 아는 업종)을 조금 앞에 둡니다.
+    function featured(T, n = 5) {
+      const cands = [];
+      QS.forEach((q, qi) => {
+        const cat = M.catByKey.get(q.cat);
+        for (let mi = 0; mi < models.length; mi++) {
+          const mk = market(q, mi, T);
+          if (!mk) continue;
+          const named = mk.opts.filter((o) => o.k !== OTHER);
+          const max = Math.max(...mk.opts.map((o) => o.px));
+          const recent = mk.obs.slice(0, 6);
+          const fl = flips(recent);
+          if (named.length < 2 || fl < 1 || max < 3000 || max > 8000) continue;
+          if (named.some((o) => o.name.length > 14 || /[()]/.test(o.name)) || !named[0].id || overlap(named.map((o) => o.name))) continue;
+          const ent = -mk.opts.reduce((a, o) => a + (o.p > 0 ? o.p * Math.log(o.p) : 0), 0);
+          const core = cat && cat.kind !== 'theme' ? 1 : 0;
+          cands.push({ mk, score: ent + 0.12 * fl + 0.3 * core + 0.1 * named.filter((o) => o.id).length, qi, mi });
+        }
+      });
+      cands.sort((a, b) => b.score - a.score || a.qi - b.qi || a.mi - b.mi);
+      const out = [];
+      const cats = new Set();
+      for (const c of cands) {
+        if (cats.has(c.mk.q.cat)) continue;
+        cats.add(c.mk.q.cat);
+        out.push(c.mk);
+        if (out.length >= n) break;
+      }
+      return out;
+    }
+
+    // 첫 번째 답이 지난주와 바뀐 비율: 두 주 모두 잰 (질문, AI) 쌍 가운데 겹치는 답이 하나도 없는 쌍.
+    // 상위 10개 밖의 답끼리는 같은 브랜드인지 몰라 '같다'로 셉니다(바뀐 수를 적게 셈).
+    function churn(W) {
+      let n = 0, ch = 0;
+      for (const q of QS) {
+        for (let mi = 0; mi < models.length; mi++) {
+          const a = firstAt(q, mi, W - 1), b = firstAt(q, mi, W);
+          if (!a || !b) continue;
+          n++;
+          if (!a.some((k) => b.includes(k))) ch++;
+        }
+      }
+      return { n, ch, share: n ? ch / n : 0 };
+    }
+    // 여러 주에 걸친 바뀐 비율: 주마다 쌍을 모두 더해서
+    function churnSpan(from, to) {
+      let n = 0, ch = 0;
+      for (let w = Math.max(1, from); w <= to; w++) { const c = churn(w); n += c.n; ch += c.ch; }
+      return { n, ch, share: n ? ch / n : 0 };
+    }
+
+    /* ---------- 내 예측 (이 기기에만) ---------- */
+
+    function valid(s) {
+      return !!s && s.v === 1 && Array.isArray(s.picks) && s.picks.every((p) => p && typeof p.s === 'string' && typeof p.m === 'string'
+        && typeof p.w === 'string' && typeof p.k === 'string' && Number.isFinite(p.px) && Array.isArray(p.o));
+    }
+    function load() {
+      try { const s = JSON.parse(localStorage.getItem(KEY)); return valid(s) ? s : { v: 1, picks: [] }; } catch (e) { return { v: 1, picks: [] }; }
+    }
+    function save(s) {
+      try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+    }
+    // 목표 주 T의 주 시작 날짜 (다음 주는 데이터에 없어서 마지막 주 + 7일)
+    function weekOf(T) {
+      if (T <= LAST) return M.weeks[T];
+      const d = new Date(M.weeks[LAST] + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + 7 * (T - LAST));
+      return d.toISOString().slice(0, 10);
+    }
+    const weekIndex = (wk) => { const i = M.weeks.indexOf(wk); return i >= 0 ? i : wk === weekOf(NEXT) ? NEXT : -1; };
+    const pickOf = (s, slug, modelId, wk) => s.picks.find((p) => p.s === slug && p.m === modelId && p.w === wk) || null;
+    // 고르기(같은 시장은 한 번만, 다시 고르면 바꿈). 다음 주 시장만 고를 수 있습니다.
+    function choose(slug, mi, k) {
+      const q = BY_SLUG.get(slug);
+      const mk = q && market(q, mi, NEXT);
+      const o = mk && mk.opts.find((x) => x.k === k);
+      if (!o) return null;
+      const s = load();
+      const wk = weekOf(NEXT);
+      const old = pickOf(s, slug, models[mi].id, wk);
+      const pick = { s: slug, m: models[mi].id, w: wk, k, n: o.name, px: o.px, o: mk.opts.filter((x) => x.k !== OTHER).map((x) => x.k), at: new Date().toISOString() };
+      if (old) Object.assign(old, pick); else s.picks.push(pick);
+      return save(s) ? pick : null;
+    }
+    function cancel(slug, mi) {
+      const s = load();
+      const wk = weekOf(NEXT);
+      const before = s.picks.length;
+      s.picks = s.picks.filter((p) => !(p.s === slug && p.m === models[mi].id && p.w === wk));
+      return before !== s.picks.length && save(s);
+    }
+    // 내 예측과 결과: 정산할 수 있는 것(그 주 데이터가 들어온 것)은 결과까지
+    // → [{ pick, q, mi, T, state: 'wait' | 'win' | 'lose' | 'void', got, pnl, first }]
+    function mine() {
+      return load().picks.map((p) => {
+        const q = BY_SLUG.get(p.s);
+        const mi = models.findIndex((x) => x.id === p.m);
+        const T = weekIndex(p.w);
+        if (T > LAST || T < 0) return { pick: p, q, mi, T, state: T > LAST ? 'wait' : 'void', got: 0, pnl: 0, first: null };
+        const r = q && mi >= 0 ? settle(q, mi, T, p.o) : null;
+        if (!r) return { pick: p, q, mi, T, state: 'void', got: p.px, pnl: 0, first: null };
+        const got = r.pay[p.k] || 0;
+        return { pick: p, q, mi, T, state: got > 0 ? 'win' : 'lose', got, pnl: got - p.px, first: r.first };
+      }).sort((a, b) => (b.pick.at || '').localeCompare(a.pick.at || ''));
+    }
+
+    return {
+      PAY, OTHER, NEXT, LAST,
+      questions: QS, bySlug: BY_SLUG,
+      firstAt, market, settle, strip, said, featured, churn, churnSpan,
+      weekOf, load, save, choose, cancel, mine, pickOf,
+      modelIndex: (id) => models.findIndex((x) => x.id === id),
+    };
+  }
+
+  return { create, KEY, PAY };
+});
