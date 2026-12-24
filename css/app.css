@@ -200,7 +200,7 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
 .btn.soft { background: var(--bg); color: var(--ink); }
 .btn.rise { background: var(--rise); }
 .btn.fall { background: var(--fall); }
-.btn.small { min-height: 40px; padding: 0 14px; font-size: var(--fs-md); border-radius: var(--r-sm); }
+.btn.small { min-height: 44px; padding: 0 14px; font-size: var(--fs-md); border-radius: var(--r-sm); }
 .link-btn { border: 0; background: none; padding: 8px 0; color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* 아래 고정 버튼 */
@@ -364,6 +364,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .quote p { margin: 0 0 10px; font-size: var(--fs-md); line-height: 1.6; }
 .quote footer { color: var(--ink-3); font-size: var(--fs-sm); }
 .ask { margin: 0; padding: 14px 16px; border-radius: var(--r-md); background: var(--ai-bg); font-weight: 600; }
+h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .ask small { display: block; color: var(--ai); font-size: var(--fs-xs); font-weight: 700; margin-bottom: 2px; }
 
 /* 질문 페이지: AI마다 꼽은 순서 */
@@ -507,7 +508,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
 .amount span { font-size: var(--fs-xl); font-weight: 700; }
 .amount:focus-within { border-color: var(--ai); }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
-.quick button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--bg); font-weight: 600; font-size: var(--fs-sm); }
+.quick button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--bg); font-weight: 600; font-size: var(--fs-sm); }
 .quick button:active { background: var(--press); }
 .info-rows { margin: 0 0 16px; padding: 0; list-style: none; font-size: var(--fs-sm); }
 .info-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; color: var(--ink-2); }
@@ -731,6 +732,7 @@ details.explain .explain-body { padding: 0 14px 14px; color: var(--ink-2); font-
   /* 덩어리는 둥근 흰 판 */
   .sec, .asset, .intro, .stock-head, .chart-wrap { border-radius: var(--r-lg); }
   .sec { padding: 24px 28px; margin-bottom: 16px; }
+  .part { padding: 12px 28px 0; }
   .asset { padding: 24px 28px; margin-bottom: 16px; }
   .cols .sec, .cols .asset { margin-bottom: 0; }
   /* 두 칸이 아닌 화면은 한 줄로, 글줄이 너무 길지 않게 */
@@ -1651,6 +1653,11 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-row { padding: 16px 0 0; margin-top: 16px; border-top: 1px solid var(--line); }
 .pd-row .answer-who { margin: 0; }
 .pd-mine { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); }
+.pd-mine-empty { margin: 12px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.55; }
+/* 첫 화면 아래쪽 묶음의 머리 ('브랜드 주식'): 흰 칸이 아니라 회색 바탕 위 제목으로 앞의 예측과 나눔 */
+.part { padding: 26px 20px 12px; }
+.part-title { margin: 0; font-size: var(--fs-2xl); font-weight: 800; line-height: 1.25; letter-spacing: -0.03em; }
+.part-sub { margin: 6px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.55; }
 .pd-mine-head { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .pd-mine-head strong { color: var(--ink); margin-right: 4px; }
 .pd-mine-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; font-size: var(--fs-sm); line-height: 1.45; }

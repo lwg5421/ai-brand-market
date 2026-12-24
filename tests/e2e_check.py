@@ -156,8 +156,10 @@ check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HT
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
 check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
-_pos = [home_html.find(k) for k in ('id="predict-title"', 'id="report-title"', 'id="buy-now-title"', 'id="how-title"')]
-check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 시황 → 대장주와 [사기] → 이렇게 해요 (사용법은 아래에)")
+_pos = [home_html.find(k) for k in ('id="predict-title"', 'id="report-title"', 'id="part-stock"', 'id="buy-now-title"', 'id="how-title"')]
+check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 시황(순위표에는 안 보이는 사실) → '브랜드 주식' 묶음 → 대장주와 [사기] → 이렇게 해요")
+check(re.search(r'id="report-title">순위표에는 안 보이는 사실 \d가지</h2>', home_html) is not None, "시황 제목: '순위표에는 안 보이는 사실 N가지'")
+check("다음 주 AI의 답을 고르고" in home_html and "월요일 아침: 맞히면 1만 원" in home_html, "'이렇게 해요'와 누가 언제 여는지가 예측 흐름(토요일 밤 고르기 → 월요일 아침 확인)")
 check(home_html.count('class="rep-act"') >= 2, "시황의 사실마다 바로 할 일 버튼(그 종목 사기, 견줄 종목 보기)")
 # 시황의 '업종 1위를 첫 번째로 꼽은 답' 수를 데이터에서 따로 세어 화면 숫자와 맞춰 봄
 # (그 질문의 업종에 상장된 종목만, 공동 첫째 포함. 1위보다 첫 번째로 '더 많이' 꼽힌 브랜드가 있는 업종 수도)
@@ -268,7 +270,37 @@ if _QF:
     check(all('id="predict"' in raw(f"q/{s}/") for s in _ml), "그 질문 페이지마다 다음 주 AI 시장(#predict)이 있음")
     _k = int(_sch / _sn * 10 + 0.5)
     check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
-    check("누르면 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 그 값에 사요. 맞으면 1만 원'")
+    check("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원'")
+    check('class="pd-mine-empty"' in _pd and "알림" in _pd and "공유" in _pd, "첫 화면 보기 아래에 고른 뒤 할 일(월요일 아침 알림, 공유) 한 줄")
+    check("<h1>다음 주 AI의 답을 미리 사는 증시</h1>" in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,
+          "첫 화면 제목과 페이지 제목: '다음 주 AI의 답을 미리 사는 증시'")
+    _ml_src = re.findall(r'href="https://www\.genrank\.com/ko-kr/q/([^"]+)"', _more)
+    check(len(_ml) >= 2 and sorted(_ml_src) == sorted(_ml), f"'다음 주 답이 갈리는 질문' {len(_ml)}줄 모두 GenRank.com 질문 페이지 링크가 있음")
+    _rep = home_html[home_html.find('id="report-title"'):home_html.find('id="pd-more-title"')]
+    _cx = re.search(r'지난주와 달라진 것이 \d+%.*?<a href="\./q/([^/"]+)/">.*?<span>([^<]+)</span>', _rep, re.S)
+    _cb = re.search(r'<a class="btn small rise" href="\./q/([^/"]+)/#predict">다음 주 ([^<]+)의 답 맞히기</a>', _rep)
+    check(_cx is not None and _cb is not None and _hq is not None and _hm is not None
+          and (_cx.group(1), html_lib.unescape(_cx.group(2))) != (_hq["slug"], _names[_models[_hm]])
+          and _cb.group(1) == _cx.group(1),
+          f"시황 '41% 바뀜'의 예는 첫 화면 카드와 다른 시장이고, 버튼은 그 질문의 시장으로 ({_cx.group(1) if _cx else '-'})")
+    _hx = re.search(r'지난 6주 첫 번째 답</small><span>([^<]+)</span>', _rep)
+    check(_hx is not None and "다른 답" not in _hx.group(1) and "(" not in _hx.group(1) and len(html_lib.unescape(_hx.group(1)).split(" → ")) == 6,
+          f"그 예의 지난 6주 답은 이름이 분명한 답만 ({html_lib.unescape(_hx.group(1)) if _hx else '-'})")
+    _qh = raw(f"q/{_hq['slug']}/") if _hq is not None else ""
+    _h1 = re.search(r'<h1 class="ask"><small>[^<]*</small>([^<]*)</h1>', _qh)
+    check(_h1 is not None and _hq is not None and html_lib.unescape(_h1.group(1)) == _hq["text"], "질문 페이지의 제목(h1)이 그 질문 글")
+    _cs = _cd = _cbad = 0
+    for _c in DATA["categories"]:
+        _p = re.search(r'class="ask pd-ask"><small>([^<]*)</small>‘([^’]*)’', raw(f"c/{_c['key']}/"))
+        if not _p:
+            continue
+        if html_lib.unescape(_p.group(2)).strip() == (_c.get("question") or "").strip():
+            _cs += 1
+        elif html_lib.unescape(_p.group(1)) == "같은 업종의 다른 질문":
+            _cd += 1
+        else:
+            _cbad += 1
+    check(_cs >= 1 and _cbad == 0, f"업종 페이지의 예측 질문은 위 상자 질문과 같거나 '같은 업종의 다른 질문'이라고 밝힘 (같음 {_cs}, 다름 {_cd})")
     # 답이 이어지는 정도: 3주 연속 같은 답 → 다음 주, 지난주에 바뀐 답 → 다음 주 (따로 셈)
     _s3 = _s3s = _chg = _back = _stay = 0
     for _q in _QF:
@@ -297,7 +329,7 @@ if _QF:
     if _cal:
         _b7, _b3 = _cal["bins"][7], _cal["bins"][3]
         _tcal = f"7,000원대 보기는 {_pc(_b7['win'], _b7['n'])}%, 3,000원대 보기는 {_pc(_b3['win'], _b3['n'])}%가 실제로 맞았어요"
-        check(_tcal in _pd, f"첫 화면에 값이 맞는지 검사한 결과(데이터에 센 값과 같음): {_tcal}")
+        check(_tcal in _more, f"'다음 주 답이 갈리는 질문'에 값이 맞는지 검사한 결과(데이터에 센 값과 같음): {_tcal}")
     _cards = sum(1 for _c in DATA["categories"] if 'id="predict-title"' in raw(f"c/{_c['key']}/"))
     check(_cards >= len(DATA["categories"]) - 3, f"업종 페이지 HTML에 그 업종 질문의 '다음 주 AI의 답' 카드 ({_cards}/{len(DATA['categories'])}곳)")
     _qp = raw(f"q/{_QF[0]['slug']}/")

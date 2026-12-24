@@ -169,7 +169,7 @@
     // opt.cat: 그 업종 질문만, opt.loose: 답이 바뀐 적 없거나 값이 한쪽으로 쏠린 시장도 (업종 화면에서 맞는 시장이 없을 때)
     const FEAT = new Map();
     function featured(T, n = 5, opt = {}) {
-      const ck = `${T}|${opt.cat || ''}|${opt.loose ? 1 : 0}`;
+      const ck = `${T}|${opt.cat || ''}|${opt.loose ? 1 : 0}|${opt.q || ''}`;
       if (!FEAT.has(ck)) FEAT.set(ck, featuredCands(T, opt));
       const out = [];
       const cats = new Set();
@@ -184,7 +184,7 @@
     function featuredCands(T, opt) {
       const cands = [];
       QS.forEach((q, qi) => {
-        if (opt.cat && q.cat !== opt.cat) return;
+        if ((opt.cat && q.cat !== opt.cat) || (opt.q && q.slug !== opt.q)) return;
         const cat = M.catByKey.get(q.cat);
         for (let mi = 0; mi < models.length; mi++) {
           const mk = market(q, mi, T);
