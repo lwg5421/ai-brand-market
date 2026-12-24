@@ -1174,6 +1174,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .rep-rows .rep-ev { padding-left: 14px; }
 /* 시황 '첫 번째 답이 바뀐 비율': 주마다 막대 (0~50% 눈금, 40% 기준선). 이번 주만 AI 민트, 나머지는 옅은 회색 */
 .pd-incl { margin-left: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-3); }
+.pd-more-row { grid-template-columns: 1fr auto; }
 .cbars { margin: 22px 0 4px; }
 .cb-plot { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 72px; border-bottom: 1px solid var(--line); }
 .cb-col { position: relative; flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }

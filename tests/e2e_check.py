@@ -236,6 +236,36 @@ if _QF:
                     continue
                 _sn += 1
                 _sch += 0 if _a & _b else 1
+    # 시황 카드: 주마다 센 비율의 범위와 AI마다 따로 센 비율의 범위
+    def _rng(ps):
+        lo, hi = min(ps), max(ps)
+        return f"{hi}%" if lo == hi else f"{lo}~{hi}%"
+    _wk, _ai = [], {}
+    for _w in range(1, _last + 1):
+        _wn = _wc = 0
+        for _q in _QF:
+            for _mi in range(len(_models)):
+                _a, _b = _keys(_q, _q["first"]["m"][_mi][_w - 1]), _keys(_q, _q["first"]["m"][_mi][_w])
+                if _a is None or _b is None:
+                    continue
+                _wn += 1
+                _wc += 0 if _a & _b else 1
+                _t = _ai.setdefault(_mi, [0, 0])
+                _t[0] += 1
+                _t[1] += 0 if _a & _b else 1
+        if _wn >= 30:
+            _wk.append(int(_wc / _wn * 100 + 0.5))
+    _ap = [int(c / n * 100 + 0.5) for n, c in _ai.values() if n >= 30]
+    _tr = f"주마다 세어도 {_rng(_wk)}, AI {len(_ap)}곳을 따로 세어도 {_rng(_ap)}예요"
+    check(_tr in home_html, f"시황 카드의 주별·AI별 범위가 데이터와 같음: {_tr}")
+    # 첫 화면 '다음 주 답이 갈리는 질문': 업종이 서로 다른 질문 몇 개, 누르면 그 질문 페이지의 AI 6곳 시장으로
+    _more = home_html[home_html.find('id="pd-more-title"'):]
+    _more = _more[:_more.find('</section>')]
+    _ml = re.findall(r'class="row pd-more-row" href="\./q/([^/"]+)/#predict"', _more)
+    _mq = [next((q for q in _QF if q["slug"] == s), None) for s in _ml]
+    check(len(_ml) >= 2 and all(_mq) and len({q["cat"] for q in _mq}) == len(_mq) and _hq is not None and _hq["slug"] not in _ml,
+          f"첫 화면 '다음 주 답이 갈리는 질문' {len(_ml)}개: 업종이 모두 다르고 첫 카드 질문과 겹치지 않음")
+    check(all('id="predict"' in raw(f"q/{s}/") for s in _ml), "그 질문 페이지마다 다음 주 AI 시장(#predict)이 있음")
     _k = int(_sch / _sn * 10 + 0.5)
     check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
     check("누르면 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 그 값에 사요. 맞으면 1만 원'")

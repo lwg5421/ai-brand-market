@@ -1114,8 +1114,10 @@
         // 주마다 센 비율 (막대 그림과 '주마다 38~41%')
         const weekly = [];
         for (let w = 1; w <= LAST; w++) { const c = PD.churn(w); if (c.n >= 30) weekly.push({ w, n: c.n, ch: c.ch, share: c.ch / c.n }); }
+        // AI마다 따로 센 비율 (한 곳만 흔들리는 것이 아닌지)
+        const byAi = DATA.models.map((_, mi) => PD.churnSpan(1, LAST, mi)).filter((c) => c.n >= 30);
         const ex = PD.featured(PD.NEXT, 1)[0] || null;
-        if (now.n >= 30) out.splice(1, 0, { key: 'churn', now, span, weekly, ex, nq: PD.questions.length });
+        if (now.n >= 30) out.splice(1, 0, { key: 'churn', now, span, weekly, byAi, ex, nq: PD.questions.length });
       }
       FACTS = out;
       return out;
@@ -1223,7 +1225,7 @@
             <li class="rep-ev"><small>지난 ${exRows.length}주 첫 번째 답</small><span>${esc(exRows.map((r) => (r.names ? r.names.join('·') : '측정 없음')).join(' → '))}</span></li>
           </ul>` : ''}
           ${churnBars(f.weekly)}
-          <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.weekly.length >= 2 ? `${esc(weekDate(M.weeks[f.weekly[0].w]))} 주부터 ${f.weekly.length}주 동안 주마다 세어도 ${pctRange(f.weekly)}예요. ` : ''}그래서 다음 주 AI의 답을 미리 맞히는 시장을 열었어요.</p>
+          <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.weekly.length >= 2 ? `${esc(weekDate(M.weeks[f.weekly[0].w]))} 주부터 ${f.weekly.length}주 동안 주마다 세어도 ${pctRange(f.weekly)}${f.byAi.length >= 2 ? `, AI ${f.byAi.length}곳을 따로 세어도 ${pctRange(f.byAi)}` : ''}예요. ` : ''}그래서 다음 주 AI의 답을 미리 맞히는 시장을 열었어요.</p>
           ${acts([ex && !isPractice(ctx) ? `<a class="btn small rise" href="#predict">다음 주 ${esc(aiName(ex.mi))}의 답 맞히기</a>` : '', `<button class="btn small soft" type="button" data-action="pd-try"${ex ? ` data-q="${esc(ex.q.slug)}" data-m="${ex.mi}"` : ''}>지난주 답으로 해 보기</button>`])}
           ${ex ? srcLine(ctx, 'GenRank.com 근거', [[genrank.question(ex.q.slug), qText(ex.q)]]) : ''}
         </li>`;
@@ -1269,6 +1271,21 @@
     function predictHero(ctx) {
       if (!PD || isPractice(ctx)) return '';
       return predictCard(ctx, PD.featured(PD.NEXT, 1)[0], '다음 주 AI의 답 맞히기');
+    }
+    // 첫 화면: 다음 주 답이 갈리는 질문 몇 개 더 (업종마다 하나, 첫 카드와 다른 것). 누르면 그 질문의 AI 6곳 시장으로
+    function predictMore(ctx, n = 5) {
+      if (!PD || isPractice(ctx)) return '';
+      const list = PD.featured(PD.NEXT, n + 1).slice(1, n + 1);
+      if (list.length < 2) return '';
+      return `<section class="sec pd-more" aria-labelledby="pd-more-title">
+        <div class="week-head"><h2 class="sec-title" id="pd-more-title">다음 주 답이 갈리는 질문</h2><span class="week-date">${esc(weekDate(pdWeek()))} 주</span></div>
+        <p class="sec-sub">보기 값이 고르게 나뉜 질문이에요. 누르면 그 질문의 AI ${N_AI}곳 시장이 열려요.</p>
+        <ul class="list">${list.map((mk) => {
+          const top = mk.opts.filter((o) => o.k !== PD.OTHER).slice(0, 2).map((o) => `${o.name} ${won(o.px)}`).join(', ');
+          return `<li><a class="row pd-more-row" href="${esc(link.question(mk.q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(mk.q.text)}’</span><span class="row-sub">${esc(aiName(mk.mi))} 보기: ${esc(top)}</span></span><span class="row-end" aria-hidden="true">›</span></a></li>`;
+        }).join('')}</ul>
+        ${srcLine(ctx, 'GenRank.com 근거', list.slice(0, 3).map((mk) => [genrank.question(mk.q.slug), `‘${mk.q.text}’`]))}
+      </section>`;
     }
     // 업종 화면: 그 업종 질문 가운데 하나 (맞는 시장이 없으면 조건을 늦춰서)
     const catMarket = (key) => (PD ? PD.featured(PD.NEXT, 1, { cat: key })[0] || PD.featured(PD.NEXT, 1, { cat: key, loose: true })[0] || null : null);
@@ -1386,6 +1403,7 @@
       ${cols(`${predictHero(ctx)}
       ${homeSearch()}
       ${marketReport(ctx)}
+      ${predictMore(ctx)}
       ${leaderBuy(ctx)}
       <section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
@@ -1544,6 +1562,7 @@
         ${statusLine()}
       </section>
       ${predictHero(ctx)}
+      ${predictMore(ctx, 3)}
       ${indexPanel(ctx)}
       ${assetCard(ctx, link.me())}
       ${watchSection(ctx)}

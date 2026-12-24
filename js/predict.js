@@ -201,10 +201,11 @@
 
     // 첫 번째 답이 지난주와 바뀐 비율: 두 주 모두 잰 (질문, AI) 쌍 가운데 겹치는 답이 하나도 없는 쌍.
     // 상위 10개 밖의 답끼리는 같은 브랜드인지 몰라 '같다'로 셉니다(바뀐 수를 적게 셈).
-    function churn(W) {
+    function churn(W, only = -1) {
       let n = 0, ch = 0;
       for (const q of QS) {
         for (let mi = 0; mi < models.length; mi++) {
+          if (only >= 0 && mi !== only) continue;
           const a = firstAt(q, mi, W - 1), b = firstAt(q, mi, W);
           if (!a || !b) continue;
           n++;
@@ -213,10 +214,10 @@
       }
       return { n, ch, share: n ? ch / n : 0 };
     }
-    // 여러 주에 걸친 바뀐 비율: 주마다 쌍을 모두 더해서
-    function churnSpan(from, to) {
+    // 여러 주에 걸친 바뀐 비율: 주마다 쌍을 모두 더해서 (only: 그 AI만)
+    function churnSpan(from, to, only = -1) {
       let n = 0, ch = 0;
-      for (let w = Math.max(1, from); w <= to; w++) { const c = churn(w); n += c.n; ch += c.ch; }
+      for (let w = Math.max(1, from); w <= to; w++) { const c = churn(w, only); n += c.n; ch += c.ch; }
       return { n, ch, share: n ? ch / n : 0 };
     }
     // 답이 이어지는 정도 (잰 주끼리만):
