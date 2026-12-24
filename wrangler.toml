@@ -18,5 +18,9 @@ database_name = "ai-brand-market"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "server/migrations"
 
+# 1분마다: 걸어 둔 주문(지정가·예약)을 체결하고 끝난 주문을 정리 (server/worker.mjs scheduled)
+[triggers]
+crons = ["* * * * *"]
+
 [observability]
 enabled = true

@@ -428,14 +428,35 @@
    * 사기 창의 미리 보기와 실제 체결이 같은 함수(quote)를 쓰므로, 같은 x에서는 보인 금액과 낸 돈이 같습니다.
    */
 
+  // 걸어 둔 주문(아래 '걸어 두는 주문')에 묶인 것: { cash: 현금, qty: { 종목: 팔기 주문 수량 }, buy: { 종목: 지정가 사기 수량 } }
+  // 묶인 현금·수량은 다른 주문이나 사고팔기에 쓰지 못합니다(증권사처럼). 지정가 사기는 그 종목의 비중 한도도 미리 잡아 둡니다.
+  function orderCash(m, o) {
+    if (o.side !== 'buy') return 0;
+    const a = o.kind === 'limit' ? o.qty * o.px : o.amount;
+    return a + Math.round(a * m.cfg.feeRate);
+  }
+  function held(m, state) {
+    const h = { cash: 0, qty: {}, buy: {} };
+    for (const o of state.orders || []) {
+      if (o.side === 'buy') {
+        h.cash += orderCash(m, o);
+        if (o.kind === 'limit') h.buy[o.id] = (h.buy[o.id] || 0) + o.qty;
+      } else h.qty[o.id] = (h.qty[o.id] || 0) + o.qty;
+    }
+    return h;
+  }
+
   // 이 종목을 지금 최대 얼마까지 살 수 있는지: { amount: 원(수수료 빼기 전), qty: 주, cash, room }.
   // 현금(수수료까지 낼 수 있는 금액)과 종목당 최대 비중 중 작은 쪽. 비중은 기준가로 잽니다(순위와 같은 값).
+  // 걸어 둔 주문에 묶인 현금과, 이 종목에 걸어 둔 지정가 사기 몫의 비중은 빼고 셉니다.
   function buyLimit(m, state, id, w, live) {
     const s = m.stockById.get(id);
     const B = s ? m.price(s, w) : null;
-    let cash = Math.max(0, Math.floor(state.cash / (1 + m.cfg.feeRate)));
-    while (cash > 0 && cash + Math.round(cash * m.cfg.feeRate) > state.cash + 1e-9) cash--; // 수수료를 반올림해도 현금을 넘지 않게
-    const room = Math.max(0, m.cfg.maxWeight * totalValue(m, state, w) - positionValue(m, state, id, w));
+    const h = held(m, state);
+    const free = state.cash - h.cash;
+    let cash = Math.max(0, Math.floor(free / (1 + m.cfg.feeRate)));
+    while (cash > 0 && cash + Math.round(cash * m.cfg.feeRate) > free + 1e-9) cash--; // 수수료를 반올림해도 현금을 넘지 않게
+    const room = Math.max(0, m.cfg.maxWeight * totalValue(m, state, w) - positionValue(m, state, id, w) - (B && h.buy[id] ? h.buy[id] * B : 0));
     if (!B) return { amount: 0, qty: 0, cash, room };
     if (!live) {
       const amount = Math.floor(Math.min(cash, room));
@@ -457,6 +478,9 @@
 
   const fail = (reason) => ({ ok: false, reason });
   const weightMsg = (m) => '한 종목에는 총자산의 ' + Math.round(m.cfg.maxWeight * 100) + '%까지만 담을 수 있어요.';
+  const HELD_CASH = '걸어 둔 주문에 묶인 현금을 빼면 현금이 모자라요.';
+  const HELD_QTY = '걸어 둔 팔기 주문에 묶인 수량을 빼면 그만큼 팔 수 없어요.';
+  const HELD_ALL = '이 종목은 모두 걸어 둔 팔기 주문에 묶여 있어요. 주문을 취소하면 팔 수 있어요.';
 
   // 주문 계산 (체결하지 않음). spec: { amount } 금액(원, 수수료 빼기 전) | { qty } 수량 | { all: true } 전부 팔기
   // 결과: { ok: true, side, qty, amount, fee, price, x1 } 또는 { ok: false, reason }
@@ -489,7 +513,10 @@
       }
       const q = { ok: true, side, qty, amount, fee: Math.round(amount * m.cfg.feeRate), price: live ? amount / qty : B, x1 };
       const lim = buyLimit(m, state, id, w, live);
-      if (amount > lim.cash || amount + q.fee > state.cash + 1e-9) return over(q, '현금이 모자라요.');
+      const free = state.cash - held(m, state).cash;
+      if (amount > lim.cash || amount + q.fee > free + 1e-9) {
+        return over(q, free < state.cash && amount + q.fee <= state.cash + 1e-9 ? HELD_CASH : '현금이 모자라요.');
+      }
       if (spec.qty != null ? qty * B > lim.room + 1e-6 : amount > lim.amount) return over(q, weightMsg(m));
       return q;
     }
@@ -504,19 +531,23 @@
       const amount = Math.round(r.gross);
       return { ok: true, side, qty, amount, fee: Math.round(amount * m.cfg.feeRate), price: live ? r.gross / qty : B, x1: r.x1 };
     };
+    // 걸어 둔 팔기 주문에 묶인 수량은 빼고 팝니다 ('전부'도 묶이지 않은 만큼)
+    const hq = held(m, state).qty[id] || 0;
+    const avail = hq ? Math.max(0, p.qty - hq) : p.qty;
+    if (hq && !(avail > 1e-9)) return fail(HELD_ALL);
     let qty;
-    if (spec.all) qty = p.qty;
+    if (spec.all) qty = avail;
     else if (spec.qty != null) {
       if (!(spec.qty > 0)) return fail('팔 수량을 입력해 주세요.');
-      if (spec.qty > p.qty + 1e-9) return over(out(spec.qty), '가진 수량보다 많이 팔 수 없어요.');
-      qty = spec.qty >= p.qty - 1e-9 ? p.qty : spec.qty;
+      if (spec.qty > avail + 1e-9) return over(out(spec.qty), hq ? HELD_QTY : '가진 수량보다 많이 팔 수 없어요.');
+      qty = spec.qty >= avail - 1e-9 ? avail : spec.qty;
     } else {
-      const have = out(p.qty).amount;
-      if (spec.amount == null || spec.amount >= have - 1) qty = p.qty;
+      const have = out(avail).amount;
+      if (spec.amount == null || spec.amount >= have - 1) qty = avail;
       else {
         const a = Math.floor(spec.amount);
         if (!(a > 0)) return fail('팔 금액을 입력해 주세요.');
-        qty = Math.min(p.qty, live ? sellQty(B, live.x0, a, live.R) : a / B);
+        qty = Math.min(avail, live ? sellQty(B, live.x0, a, live.R) : a / B);
       }
     }
     return out(qty);
@@ -579,6 +610,191 @@
     return new Date(date.getTime() + 9 * 3600 * 1000 - back * 86400000).toISOString().slice(0, 10);
   }
 
+  /* ---------- 걸어 두는 주문: 지정가, 예약 ----------
+   * order = { oid, kind, side, id, qty | amount, px, week, at, until }
+   *   지정가(kind 'limit'): 1주 평균 가격이 px 이하(사기)·이상(팔기)이 되면 qty주를 한 번에 체결합니다(나눠서 체결하지 않음).
+   *     이번 주 장이 끝나면(until: 다음 휴장일 0시) 저절로 끝납니다. 장이 열렸을 때만 걸 수 있어요.
+   *   예약(kind 'next'): 다음 측정 결과가 나온 뒤 첫 장에 그때 값으로 체결합니다. 사기는 금액(amount), 팔기는 수량(qty). 휴장일에도 걸 수 있어요.
+   * 걸어 둔 동안 필요한 현금·수량은 묶어 둡니다(위 held). 체결은 사고팔기와 같은 계산(quote, apply)이라 값도 수수료도 같습니다.
+   * 끝난 주문(체결, 취소, 만료, 못 함)은 orderLog에 최근 것만 남깁니다. 서버(server/core.mjs)와 화면이 이 함수들을 같이 씁니다.
+   */
+  const MAX_ORDERS = 20; // 한 사람이 걸어 둘 수 있는 주문 수
+  const ORDER_LOG = 30;  // 끝난 주문을 남겨 두는 수
+  const wonText = (v) => Math.round(v).toLocaleString('ko-KR') + '원';
+
+  // 이번 주 장이 끝나는 때(ms): 다음 휴장일(일요일) 0시, 한국 시간
+  function marketEnd(cfg, t) {
+    const day = Math.floor((t + 9 * 3600 * 1000) / 86400000);
+    const dow = (day + 4) % 7; // 1970-01-01은 목요일
+    const add = (cfg.closedWeekday - dow + 7) % 7 || 7;
+    return (day + add) * 86400000 - 9 * 3600 * 1000;
+  }
+
+  // 지정가로 정할 수 있는 1주 가격: 이번 주 값이 움직일 수 있는 범위(기준가 위아래 한도)
+  function limitRange(m, s, w) {
+    const B = s ? m.price(s, w) : null;
+    if (!B) return null;
+    const R = liveRules(m.cfg);
+    return { lo: Math.ceil(B * (1 - R.cap)), hi: Math.floor(B * (1 + R.cap)), B };
+  }
+
+  // 걸 수 있는 주문인지 보고 저장할 모양으로 만듭니다. req: { kind, side, id, qty, amount, all, px, oid }
+  // w: 지금 측정 주 번호, now: ms, wk: 지금 측정 주(문자열). 결과: { ok: true, order } 또는 { ok: false, reason }
+  function makeOrder(m, state, req, w, now, wk) {
+    const kind = req.kind;
+    const side = req.side;
+    if (kind !== 'limit' && kind !== 'next') return fail('주문 종류를 알 수 없어요.');
+    if (side !== 'buy' && side !== 'sell') return fail('사기인지 팔기인지 알 수 없어요.');
+    const s = m.stockById.get(req.id);
+    if (!s) return fail('없는 종목이에요.');
+    if ((state.orders || []).length >= MAX_ORDERS) return fail(`주문은 ${MAX_ORDERS}개까지 걸어 둘 수 있어요. 걸어 둔 주문을 취소하고 다시 걸어 주세요.`);
+    const h = held(m, state);
+    // 건 순서: 같은 사람이 같은 1/1000초에 여러 개를 걸어도 먼저 건 것이 먼저 체결되게 시각을 하나씩 늘림
+    const last = (state.orders || []).reduce((a, x) => Math.max(a, x.at || 0), 0);
+    const o = { oid: req.oid, kind, side, id: req.id, week: wk, at: Math.max(now, last + 1) };
+    if (side === 'sell') {
+      const p = state.pos[req.id];
+      if (!p) return fail('가지고 있지 않은 종목이에요.');
+      const avail = p.qty - (h.qty[req.id] || 0);
+      if (!(avail > 1e-9)) return fail(HELD_ALL);
+      if (req.all) o.qty = avail;
+      else {
+        if (!(Number.isInteger(req.qty) && req.qty > 0)) return fail('팔 수량을 입력해 주세요.');
+        if (req.qty > avail + 1e-9) return fail(h.qty[req.id] ? HELD_QTY : '가진 수량보다 많이 팔 수 없어요.');
+        o.qty = req.qty;
+      }
+    } else if (kind === 'limit') {
+      if (!m.isListed(s, w)) return fail('지금은 이 종목을 살 수 없어요. 이번 주 상장 종목이 아니에요.');
+      if (!(Number.isInteger(req.qty) && req.qty > 0)) return fail('살 수량을 입력해 주세요.');
+      o.qty = req.qty;
+    } else {
+      const a = Math.floor(req.amount);
+      if (!(a > 0)) return fail('살 금액을 입력해 주세요.');
+      o.amount = a;
+    }
+    if (kind === 'limit') {
+      const r = limitRange(m, s, w);
+      if (!r) return fail('이번 주 시세가 없어요.');
+      const px = req.px;
+      if (!(Number.isInteger(px) && px > 0)) return fail('1주 가격을 입력해 주세요.');
+      // 이번 주에 닿을 수 없는 가격은 받지 않습니다 (영영 체결되지 않거나, 묶어 둘 현금만 커짐)
+      if (side === 'buy' && px < r.lo) return fail(`이번 주에는 1주 값이 ${wonText(r.lo)} 아래로 내려가지 않아요. ${wonText(r.lo)} 이상으로 정해 주세요.`);
+      if (side === 'buy' && px > r.hi) return fail(`이번 주에는 1주 값이 ${wonText(r.hi)}보다 오르지 않아요. ${wonText(r.hi)} 이하로 정해 주세요.`);
+      if (side === 'sell' && px > r.hi) return fail(`이번 주에는 1주 값이 ${wonText(r.hi)}보다 오르지 않아요. ${wonText(r.hi)} 이하로 정해 주세요.`);
+      if (side === 'sell' && px < r.lo) return fail(`이번 주에는 1주 값이 ${wonText(r.lo)} 아래로 내려가지 않아요. ${wonText(r.lo)} 이상으로 정해 주세요.`);
+      o.px = px;
+      o.until = marketEnd(m.cfg, now);
+    }
+    if (side === 'buy') {
+      const free = state.cash - h.cash;
+      if (orderCash(m, o) > free + 1e-9) return fail(h.cash > 0 ? HELD_CASH : '현금이 모자라요.');
+      // 한 종목 비중: 가진 것과 이 종목에 걸어 둔 지정가 사기를 모두 체결했을 때 기준 (예약은 다음 주 값으로 체결할 때 봄)
+      if (kind === 'limit' && o.qty * m.price(s, w) > buyLimit(m, state, o.id, w).room + 1e-6) return fail(weightMsg(m));
+    }
+    return { ok: true, order: o };
+  }
+
+  // 지금 x에서 이 지정가 주문이 체결될 값인지 (참가자 기록 없이 주문만으로 빨리 봄). 체결할 때는 fillOrder가 기록까지 다시 봅니다.
+  function orderReady(m, o, w, live) {
+    if (o.kind !== 'limit') return true;
+    const s = m.stockById.get(o.id);
+    const B = s ? m.price(s, w) : null;
+    if (!B || !(o.qty > 0)) return false;
+    if (o.side === 'buy') {
+      const amount = live ? Math.ceil(buyCost(B, live.x0, o.qty, live.R).amount - 1e-6) : o.qty * B;
+      return amount / o.qty <= o.px + 1e-9;
+    }
+    const gross = live ? sellMove(B, live.x0, o.qty, live.R).gross : o.qty * B;
+    return gross / o.qty >= o.px - 1e-9;
+  }
+
+  // 주문을 지금 체결합니다. 결과: { ok: true, state, fill, x1 }
+  //   또는 { ok: false, wait: true } 아직 그 값이 아님 | { ok: false, reason } 현금·한도 등으로 체결할 수 없음 | { ok: false, gone: true } 없는 주문
+  function fillOrder(m, state, oid, w, now, live, wk) {
+    const list = state.orders || [];
+    const o = list.find((x) => x.oid === oid);
+    if (!o) return { ok: false, gone: true };
+    const rest = Object.assign({}, state, { orders: list.filter((x) => x !== o) }); // 이 주문에 묶어 둔 것은 풀고 계산
+    const q = quote(m, rest, o.id, o.side, o.amount != null ? { amount: o.amount } : { qty: o.qty }, w, live);
+    if (!q.ok) return { ok: false, reason: q.reason };
+    if (o.kind === 'limit' && (o.side === 'buy' ? q.price > o.px + 1e-9 : q.price < o.px - 1e-9)) return { ok: false, wait: true };
+    const r = apply(rest, o.id, q, w, now);
+    r.fill.oid = o.oid;
+    r.fill.kind = o.kind;
+    if (wk) { r.fill.week = wk; delete r.fill.w; }
+    const log = Object.assign({}, o, { end: 'filled', endAt: now, price: q.price, amount: q.amount, filled: q.qty, fee: q.fee });
+    r.state.orderLog = (rest.orderLog || []).concat([log]).slice(-ORDER_LOG);
+    return r;
+  }
+
+  // 주문을 끝냄: end 'cancelled' 취소 | 'expired' 이번 주 장이 끝남 | 'failed' 체결할 수 없었음(reason). 없는 주문이면 null
+  function closeOrder(state, oid, end, now, reason) {
+    const list = state.orders || [];
+    const o = list.find((x) => x.oid === oid);
+    if (!o) return null;
+    const log = Object.assign({}, o, { end, endAt: now });
+    if (reason) log.reason = reason;
+    return Object.assign({}, state, { orders: list.filter((x) => x !== o), orderLog: (state.orderLog || []).concat([log]).slice(-ORDER_LOG) });
+  }
+
+  // 지정가: 이번 주 장이 끝났거나 새 주가 됨. 예약: 새 결과가 나와 체결할 차례
+  const orderExpired = (o, wk, now) => o.kind === 'limit' && (o.week !== wk || !(now < o.until));
+  const orderDue = (o, wk) => o.kind === 'next' && o.week < wk;
+
+  // 먼저 체결할 주문: 예약은 먼저 건 것부터. 지정가는 사기는 높은 가격, 팔기는 낮은 가격이 먼저(같으면 먼저 건 것),
+  // 사기와 팔기가 함께 체결될 수 있으면 먼저 건 쪽부터. list는 지금 체결될 수 있는 주문만.
+  function pickOrder(list) {
+    let n = null, b = null, s = null;
+    const first = (a, c) => a.at < c.at || (a.at === c.at && a.oid < c.oid);
+    for (const o of list) {
+      if (o.kind === 'next') { if (!n || first(o, n)) n = o; continue; }
+      if (o.side === 'buy') { if (!b || o.px > b.px || (o.px === b.px && first(o, b))) b = o; }
+      else if (!s || o.px < s.px || (o.px === s.px && first(o, s))) s = o;
+    }
+    if (n) return n;
+    if (b && s) return first(s, b) ? s : b;
+    return b || s;
+  }
+
+  // 한 사람의 주문을 지금 값으로 처리합니다 (서버가 없을 때 화면이 씀. 서버는 종목마다 여러 사람의 주문을 같은 규칙으로 처리).
+  // open: 장이 열렸는지, liveOf(id) → { x0, R } | null(그 주 시세로). 체결하면 그 종목 값이 움직인 채로 다음 주문을 봅니다.
+  // 결과: { state, events: [{ type: 'filled' | 'expired' | 'failed', order, fill, x1, reason }] }
+  function runOrders(m, state, w, now, wk, open, liveOf) {
+    let st = state;
+    const events = [];
+    for (const o of state.orders || []) {
+      if (orderExpired(o, wk, now)) { st = closeOrder(st, o.oid, 'expired', now); events.push({ type: 'expired', order: o }); }
+    }
+    if (!open) return { state: st, events };
+    const xs = {};
+    const lv = (id) => {
+      const L = liveOf ? liveOf(id) : null;
+      return L && xs[id] != null ? Object.assign({}, L, { x0: xs[id] }) : L;
+    };
+    const skip = new Set();
+    for (let i = 0; i < 2 * MAX_ORDERS; i++) {
+      const ready = (st.orders || []).filter((o) => !skip.has(o.oid) && (o.kind === 'next' ? orderDue(o, wk) : orderReady(m, o, w, lv(o.id))));
+      const o = pickOrder(ready);
+      if (!o) break;
+      const r = fillOrder(m, st, o.oid, w, now, lv(o.id), wk);
+      if (r.ok) {
+        st = r.state;
+        if (r.x1 != null) xs[o.id] = r.x1;
+        events.push({ type: 'filled', order: o, fill: r.fill, x1: r.x1 });
+      } else if (r.wait) skip.add(o.oid);
+      else {
+        st = closeOrder(st, o.oid, 'failed', now, r.reason);
+        events.push({ type: 'failed', order: o, reason: r.reason });
+      }
+    }
+    return { state: st, events };
+  }
+
+  const orders = {
+    MAX: MAX_ORDERS, LOG: ORDER_LOG, held, cash: orderCash, end: marketEnd, range: limitRange,
+    make: makeOrder, ready: orderReady, fill: fillOrder, close: closeOrder, expired: orderExpired, due: orderDue, pick: pickOrder, run: runOrders,
+  };
+
   const curve = { rules: liveRules, decay, buyMove, buyCost, sellMove, sellQty };
-  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve };
+  return { createMarket, newPortfolio, positionValue, totalValue, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
 });

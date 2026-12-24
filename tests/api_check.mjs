@@ -139,6 +139,74 @@ check(fo.status === 200 && fo.data.removed === 1, '이 기기만 남기고 연�
 const gone = await call('GET', '/api/me', null, B);
 check(gone.status === 401 && gone.data.code === 'unlinked', '끊긴 기기는 더 이상 기록을 못 봄');
 
+// 걸어 두는 주문: 지정가(그 가격이 되면 서버가 체결, 기기가 꺼져 있어도), 예약(다음 결과가 나온 뒤 첫 장). 걸어 둔 동안 현금·수량을 묶어 둠
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 1주 2만 원 언저리 종목 (주문 수량이 값을 너무 많이 움직이지 않게)
+const s2 = g.M.listed(g.LAST).filter((x) => x.id !== s.id).sort((x, y) => Math.abs(g.M.price(x, g.LAST) - 20000) - Math.abs(g.M.price(y, g.LAST) - 20000))[0];
+const B2 = g.M.price(s2, g.LAST);
+const oA = (await call('POST', '/api/players', { nick: '주문시험' })).data.token;
+const oP = (await call('POST', '/api/players', { nick: '다른참가자' })).data.token;
+const meOf = async (tok) => (await call('GET', '/api/me', null, tok)).data.me;
+// 서버는 응답한 뒤에 그 종목의 지정가 주문을 확인하므로 잠깐 기다리며 봄
+async function waitFilled(tok, oid) {
+  let me = null;
+  for (let i = 0; i < 40; i++) {
+    me = await meOf(tok);
+    if (!(me.live.orders || []).some((o) => o.oid === oid)) break;
+    await sleep(150);
+  }
+  return me;
+}
+const up = await call('POST', '/api/trade', { id: s2.id, side: 'buy', amount: 2_000_000 }, oP);
+const xUp = up.data.live[1];
+const pxLow = Math.floor(B2 * (1 + xUp / 2)); // 지금 값보다 낮게: 다른 참가자가 팔면 닿는 값
+const lo = await call('POST', '/api/orders', { kind: 'limit', side: 'buy', id: s2.id, qty: 10, px: pxLow }, oA);
+check(lo.status === 200 && lo.data.order.kind === 'limit' && lo.data.me.live.orders.length === 1 && lo.data.me.live.cash === 10_000_000 && lo.data.live === null,
+  `지정가 사기 걸기: 지금 값보다 낮으면 걸어 두고 현금은 묶기만 함 (${pxLow}원 이하에 10주)`);
+const reserve = 10 * pxLow + Math.round(10 * pxLow * g.CFG.feeRate);
+const nb = await call('POST', '/api/orders', { kind: 'next', side: 'buy', id: s.id, amount: Math.floor((10_000_000 - reserve) * 0.9) }, oA);
+check(nb.status === 200 && nb.data.order.kind === 'next' && nb.data.me.live.orders.length === 2, '예약 사기 걸기 (다음 결과가 나오면 첫 장에 그때 값으로)');
+const blockedBuy = await call('POST', '/api/trade', { id: s.id, side: 'buy', amount: 2_000_000 }, oA);
+check(blockedBuy.status === 400 && /묶인 현금/.test(blockedBuy.data.error), '걸어 둔 주문에 묶인 현금은 사고팔기에 못 씀');
+const cx = await call('POST', '/api/orders/cancel', { oid: nb.data.order.oid }, oA);
+check(cx.status === 200 && cx.data.me.live.orders.length === 1 && cx.data.me.live.orderLog.at(-1).end === 'cancelled', '예약 취소: 묶인 현금이 풀리고 끝난 주문에 남음');
+const cx2 = await call('POST', '/api/orders/cancel', { oid: nb.data.order.oid }, oA);
+check(cx2.status === 404 && cx2.data.code === 'noOrder' && cx2.data.me, '이미 끝난 주문은 다시 취소할 수 없고, 지금 기록을 돌려줌');
+await call('POST', '/api/trade', { id: s2.id, side: 'sell', all: true }, oP);
+const m1 = await waitFilled(oA, lo.data.order.oid);
+const f1 = m1.live.tx.find((t) => t.oid === lo.data.order.oid);
+check(!!f1 && f1.qty === 10 && f1.price <= pxLow && m1.live.orderLog.some((o) => o.oid === lo.data.order.oid && o.end === 'filled'),
+  `다른 참가자가 팔아 값이 내려오자 서버가 지정가 사기를 체결 (평균 ${f1 ? Math.round(f1.price) : '-'}원 ≤ ${pxLow}원)`);
+check(!!f1 && m1.live.cash === 10_000_000 - f1.amount - f1.fee, '체결된 금액과 수수료만 빠지고 묶였던 나머지 현금은 풀림');
+const lv2 = await liveOf(s2.id);
+const pxHi = Math.min(Math.floor(B2 * 1.1), Math.ceil(B2 * (1 + lv2.x) * 1.03)); // 지금 값보다 높게: 걸자마자 체결
+const im = await call('POST', '/api/orders', { kind: 'limit', side: 'buy', id: s2.id, qty: 5, px: pxHi }, oA);
+check(im.status === 200 && !(im.data.me.live.orders || []).length && im.data.me.live.tx.at(-1).oid === im.data.order.oid && Array.isArray(im.data.live) && im.data.live[0] === s2.id,
+  '지금 값으로 체결될 수 있는 지정가는 걸자마자 체결하고 그 종목의 새 값을 돌려줌');
+const have = im.data.me.live.pos[s2.id].qty;
+const pxS = Math.floor(B2 * (1 + im.data.live[1] + 0.005)); // 지금보다 조금 높게
+const ls = await call('POST', '/api/orders', { kind: 'limit', side: 'sell', id: s2.id, all: true, px: pxS }, oA);
+check(ls.status === 200 && ls.data.order.qty === have && ls.data.me.live.orders.length === 1, `지정가 팔기 걸기: 가진 ${have}주 전부, ${pxS}원 이상에`);
+const heldSell = await call('POST', '/api/trade', { id: s2.id, side: 'sell', qty: 1 }, oA);
+check(heldSell.status === 400 && /묶여/.test(heldSell.data.error), '팔기 주문에 묶인 수량은 따로 팔 수 없음');
+await call('POST', '/api/trade', { id: s2.id, side: 'buy', amount: 2_500_000 }, oP);
+const m2 = await waitFilled(oA, ls.data.order.oid);
+const f2 = m2.live.tx.find((t) => t.oid === ls.data.order.oid);
+check(!!f2 && f2.price >= pxS && !m2.live.pos[s2.id], `다른 참가자가 사서 값이 오르자 지정가 팔기를 체결 (평균 ${f2 ? Math.round(f2.price) : '-'}원 ≥ ${pxS}원)`);
+for (const [body, why] of [
+  [{ kind: 'limit', side: 'buy', id: s2.id, qty: 1, px: String(B2) }, '가격이 숫자가 아님'],
+  [{ kind: 'limit', side: 'buy', id: s2.id, qty: 1.5, px: B2 }, '수량이 정수가 아님'],
+  [{ kind: 'stop', side: 'buy', id: s2.id, qty: 1, px: B2 }, '없는 주문 종류'],
+  [{ kind: 'limit', side: 'buy', id: 'nope', qty: 1, px: B2 }, '없는 종목'],
+  [{ kind: 'limit', side: 'buy', id: s2.id, qty: 1, px: Math.floor(B2 * 0.8) }, '이번 주에 닿을 수 없는 가격'],
+  [{ kind: 'next', side: 'buy', id: s2.id, amount: 'lots' }, '금액이 숫자가 아님'],
+]) check((await call('POST', '/api/orders', body, oA)).status === 400, `주문 거절: ${why}`);
+check((await call('POST', '/api/orders', { kind: 'next', side: 'buy', id: s2.id, amount: 1000 })).status === 401, '열쇠 없이 주문할 수 없음');
+await call('POST', '/api/trade', { id: s2.id, side: 'sell', all: true }, oP); // 다른 참가자 정리 (값이 처음 자리로)
+await call('POST', '/api/orders', { kind: 'next', side: 'buy', id: s2.id, amount: 100_000 }, oA);
+const rsO = await call('POST', '/api/reset', null, oA);
+check(rsO.status === 200 && !(rsO.data.me.live.orders || []).length, '처음부터 다시 하면 걸어 둔 주문도 없어짐');
+
 // 처음부터 다시
 const rs = await call('POST', '/api/reset', null, A);
 check(rs.status === 200 && rs.data.me.live.tx.length === 0 && rs.data.me.live.cash === 10_000_000, '처음부터 다시 하면 1,000만 원');

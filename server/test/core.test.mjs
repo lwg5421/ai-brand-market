@@ -420,3 +420,221 @@ test('차트 거래 수: 흐름을 먼저 받고 같은 거래를 지금 값으�
   st.sync(s.id, 0.03, t0 + 30000, 2, 3);                           // 새 거래는 그대로 더함
   assert.equal(st.candles(s, t0, t0 + 60000, 60000)[0].n, 3);
 });
+
+/* ---------- 걸어 두는 주문: 지정가, 예약 ---------- */
+const O = g.E.orders;
+const WK = g.weeks[g.LAST];
+const place = (pf, req, now = TUE, oid = 'o' + Math.random().toString(36).slice(2, 10)) => C.placeOrder(g, pf, req, now, oid);
+const bought = (qty) => C.trade(g, newPf(), { id: firstListed(g.LAST).id, side: 'buy', qty }, TUE, L(0)).state;
+
+test('지정가 걸기: 수량·가격을 숫자로만 받고, 이번 주에 닿을 수 없는 가격은 받지 않음', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  const pf = newPf();
+  const ok = place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 3, px: Math.round(B * 0.97) });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.order.week, WK);
+  assert.equal(ok.order.until, Date.parse('2026-12-27T00:00:00+09:00'), '이번 주 장이 끝나는 일요일 0시까지');
+  assert.equal(ok.state.orders.length, 1);
+  assert.equal(ok.state.cash, pf.cash, '현금은 그대로 두고 묶기만 함');
+  for (const qty of [0, -1, 1.5, '3', 1e10, true, null]) assert.equal(place(pf, { kind: 'limit', side: 'buy', id: s.id, qty, px: B }).status, 400, `qty ${qty}`);
+  for (const px of [0, -1, 1.5, '100', NaN, Infinity, null]) assert.equal(place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 1, px }).status, 400, `px ${px}`);
+  assert.match(place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 1, px: Math.floor(B * 0.85) }).reason, /아래로 내려가지 않아요/);
+  assert.match(place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 1, px: Math.ceil(B * 1.15) }).reason, /오르지 않아요/);
+  assert.equal(place(pf, { kind: 'limit', side: 'sell', id: s.id, qty: 1, px: B }).ok, false, '없는 종목은 팔기 주문도 못 함');
+  assert.equal(place(pf, { kind: 'market', side: 'buy', id: s.id, qty: 1, px: B }).ok, false);
+  assert.equal(place(pf, { kind: 'limit', side: 'buy', id: 'nope', qty: 1, px: B }).ok, false);
+  // 일요일: 지정가는 못 걸고 예약은 걸 수 있음
+  const sun = place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 1, px: B }, SUN);
+  assert.equal(sun.status, 409);
+  assert.equal(sun.code, 'closed');
+  assert.equal(place(pf, { kind: 'next', side: 'buy', id: s.id, amount: 500_000 }, SUN).ok, true);
+  assert.equal(place(pf, { kind: 'next', side: 'buy', id: s.id, amount: 500_000 }, LATE_MON).ok, true, '결과를 기다리는 동안에도 예약은 됨');
+  for (const amount of [0, -5, '1000', NaN, 1e13]) assert.equal(place(pf, { kind: 'next', side: 'buy', id: s.id, amount }).ok, false, `amount ${amount}`);
+});
+
+test('묶어 두기: 걸어 둔 사기 주문의 현금, 팔기 주문의 수량은 다른 주문·사고팔기에 못 씀', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  const px = Math.round(B * 0.98);
+  const fee = g.CFG.feeRate;
+  const a = place(newPf(), { kind: 'limit', side: 'buy', id: s.id, qty: 50, px });
+  const need = 50 * px + Math.round(50 * px * fee);
+  assert.equal(O.held(g.M, a.state).cash, need);
+  const lim = g.E.buyLimit(g.M, a.state, s.id, g.LAST, L(0));
+  assert.ok(lim.cash <= a.state.cash - need, '살 수 있는 현금에서 묶인 현금을 뺌');
+  // 다른 종목을 남은 현금보다 많이 사려 하면 묶인 현금 때문이라고 알려 줌
+  const other = g.M.listed(g.LAST)[1];
+  const amt = Math.floor((a.state.cash - need / 2) / (1 + fee)); // 묶인 현금이 없으면 살 수 있는 금액
+  const big = place(a.state, { kind: 'next', side: 'buy', id: other.id, amount: amt });
+  assert.equal(big.ok, false);
+  assert.match(big.reason, /묶인 현금/);
+  const q = g.E.quote(g.M, a.state, other.id, 'buy', { amount: a.state.cash - need + 1000 }, g.LAST, L(0));
+  assert.equal(q.ok, false);
+  assert.match(q.reason, /묶인 현금/);
+  // 같은 종목: 걸어 둔 지정가 사기 수량도 비중 한도에 넣음
+  const room = g.CFG.maxWeight * g.E.totalValue(g.M, a.state, g.LAST);
+  const more = Math.floor(room / B) - 50 + 1;
+  assert.match(place(a.state, { kind: 'limit', side: 'buy', id: s.id, qty: more, px }).reason, /30%/);
+  assert.equal(place(a.state, { kind: 'limit', side: 'buy', id: s.id, qty: more - 1, px }).ok, true);
+  // 팔기: 10주 가진 사람이 6주 팔기 주문을 걸면 4주만 더 팔 수 있음, '전부'도 4주
+  const h = bought(10);
+  const sOrd = place(h, { kind: 'limit', side: 'sell', id: s.id, qty: 6, px: Math.round(B * 1.02) });
+  assert.equal(sOrd.ok, true);
+  assert.match(g.E.quote(g.M, sOrd.state, s.id, 'sell', { qty: 5 }, g.LAST, L(0)).reason, /묶인 수량/);
+  assert.equal(g.E.quote(g.M, sOrd.state, s.id, 'sell', { all: true }, g.LAST, L(0)).qty, 4);
+  assert.match(place(sOrd.state, { kind: 'next', side: 'sell', id: s.id, qty: 5 }).reason, /묶인 수량/);
+  const rest = place(sOrd.state, { kind: 'next', side: 'sell', id: s.id, all: true });
+  assert.equal(rest.order.qty, 4);
+  assert.match(g.E.quote(g.M, rest.state, s.id, 'sell', { all: true }, g.LAST, L(0)).reason, /모두 걸어 둔 팔기 주문에 묶여/);
+  // 사고팔기를 해도 걸어 둔 주문은 그대로 남음
+  const t2 = C.trade(g, a.state, { id: other.id, side: 'buy', qty: 1 }, TUE, L(0));
+  assert.equal(t2.ok, true);
+  assert.deepEqual(t2.state.orders, a.state.orders);
+});
+
+test('지정가 체결: 1주 평균 가격이 정한 값에 닿을 때만, 정한 수량을 한 번에 (사는 만큼 오르는 값까지 넣어서)', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  const px = Math.round(B * 1.01);
+  const a = place(newPf(), { kind: 'limit', side: 'buy', id: s.id, qty: 40, px }, TUE, 'b1');
+  const o = a.state.orders[0];
+  assert.equal(O.ready(g.M, o, g.LAST, L(0.03)), false, '지금 값이 더 높으면 기다림');
+  assert.equal(C.fillOrder(g, a.state, 'b1', TUE, L(0.03)).wait, true);
+  // 값이 1%에 딱 닿아도 40주를 사면 평균이 1%를 넘으니 아직 아님
+  assert.equal(O.ready(g.M, o, g.LAST, L(0.01)), false);
+  const r = C.fillOrder(g, a.state, 'b1', TUE, L(0));
+  assert.equal(r.ok, true);
+  assert.equal(r.fill.qty, 40);
+  assert.equal(r.fill.oid, 'b1');
+  assert.equal(r.fill.kind, 'limit');
+  assert.ok(r.fill.price <= px, `평균 ${r.fill.price} ≤ ${px}`);
+  assert.equal(r.state.cash, a.state.cash - r.fill.amount - r.fill.fee);
+  assert.equal((r.state.orders || []).length, 0);
+  assert.equal(r.state.orderLog.at(-1).end, 'filled');
+  assert.equal(O.held(g.M, r.state).cash, 0, '체결되면 묶인 현금이 풀림');
+  assert.equal(C.fillOrder(g, r.state, 'b1', TUE, L(0)).gone, true, '같은 주문을 두 번 체결하지 않음');
+  assert.equal(C.fillOrder(g, a.state, 'b1', SUN, L(0)).wait, true, '휴장일에는 체결하지 않음');
+  // 팔기: 평균이 정한 값 이상일 때
+  const h = bought(30);
+  const sp = Math.round(B * 1.02);
+  const sOrd = place(h, { kind: 'limit', side: 'sell', id: s.id, qty: 30, px: sp }, TUE, 's1');
+  assert.equal(C.fillOrder(g, sOrd.state, 's1', TUE, L(0.02)).wait, true, '30주를 팔면 평균이 2% 아래');
+  const rs = C.fillOrder(g, sOrd.state, 's1', TUE, L(0.03));
+  assert.equal(rs.ok, true);
+  assert.ok(rs.fill.price >= sp);
+  assert.ok(!rs.state.pos[s.id], '30주 다 팔림');
+  assert.ok(Math.abs(rs.state.cash - (h.cash + rs.fill.amount - rs.fill.fee)) < 1e-6);
+});
+
+test('지정가는 이번 주 장이 끝나면(일요일 0시) 저절로 끝나고, 취소하면 묶인 것이 바로 풀림', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  const a = place(newPf(), { kind: 'limit', side: 'buy', id: s.id, qty: 5, px: Math.round(B * 0.95) }, TUE, 'e1');
+  const b = place(a.state, { kind: 'next', side: 'buy', id: s.id, amount: 100_000 }, TUE, 'n1');
+  const end = Date.parse('2026-12-27T00:00:00+09:00');
+  assert.equal(C.expireOrders(g, b.state, end - 1), null);
+  const x = C.expireOrders(g, b.state, end);
+  assert.deepEqual(x.gone, ['e1'], '예약은 남음');
+  assert.equal(x.state.orders.length, 1);
+  assert.equal(x.state.orderLog.at(-1).end, 'expired');
+  const c = C.closeOrder(g, b.state, 'n1', 'cancelled', TUE.getTime());
+  assert.equal(c.orders.length, 1);
+  assert.equal(c.orderLog.at(-1).end, 'cancelled');
+  assert.equal(O.held(g.M, c).cash, 5 * Math.round(B * 0.95) + Math.round(5 * Math.round(B * 0.95) * g.CFG.feeRate));
+  assert.equal(C.closeOrder(g, c, 'n1', 'cancelled', TUE.getTime()), null, '이미 끝난 주문');
+  // 지난주에 건 지정가는 새 주가 되면 끝남
+  const old = { ...a.state, orders: a.state.orders.map((o) => ({ ...o, week: g.weeks[g.LAST - 1] })) };
+  assert.deepEqual(C.expireOrders(g, old, TUE.getTime()).gone, ['e1']);
+});
+
+test('예약: 다음 결과가 나온 뒤 첫 장에 그때 값으로 체결 (먼저 건 것부터), 그 전에는 기다림', () => {
+  const s = firstListed(g.LAST);
+  const h = bought(10);
+  const a = place(h, { kind: 'next', side: 'buy', id: s.id, amount: 300_000 }, TUE, 'n1');
+  const b = place(a.state, { kind: 'next', side: 'sell', id: s.id, qty: 4 }, TUE, 'n2');
+  assert.equal(C.fillOrder(g, b.state, 'n1', TUE, L(0)).wait, true, '이번 주에는 체결하지 않음');
+  // 지난주에 건 것으로 바꿔 봄 = 새 결과가 나온 뒤
+  const lastWeek = { ...b.state, orders: b.state.orders.map((o) => ({ ...o, week: g.weeks[g.LAST - 1] })) };
+  assert.equal(C.fillOrder(g, lastWeek, 'n1', SUN, L(0)).wait, true, '휴장일에는 기다림');
+  const r = C.fillOrder(g, lastWeek, 'n1', TUE, L(0));
+  assert.equal(r.ok, true);
+  assert.equal(r.fill.amount, 300_000);
+  assert.equal(r.fill.kind, 'next');
+  const run = O.run(g.M, lastWeek, g.LAST, TUE.getTime(), WK, true, () => L(0));
+  assert.deepEqual(run.events.map((e) => [e.type, e.order.oid]), [['filled', 'n1'], ['filled', 'n2']]);
+  assert.equal((run.state.orders || []).length, 0);
+  assert.ok(Math.abs(run.state.pos[s.id].qty - (10 + r.fill.qty - 4)) < 1e-9);
+  const closed = O.run(g.M, lastWeek, g.LAST, SUN.getTime(), WK, false, () => L(0));
+  assert.equal(closed.events.length, 0, '장이 닫혀 있으면 그대로');
+});
+
+test('주문 여러 개: 사기는 높은 가격부터, 체결할 때마다 값이 움직인 채로 다음 주문을 봄, 못 하는 주문은 이유와 함께 끝냄', () => {
+  const s = firstListed(g.LAST);
+  const B = g.M.price(s, g.LAST);
+  let st = newPf();
+  st = place(st, { kind: 'limit', side: 'buy', id: s.id, qty: 30, px: Math.round(B * 1.005) }, TUE, 'lo').state;
+  st = place(st, { kind: 'limit', side: 'buy', id: s.id, qty: 30, px: Math.round(B * 1.02) }, new Date(TUE.getTime() + 1000), 'hi').state;
+  const run = O.run(g.M, st, g.LAST, TUE.getTime(), WK, true, () => L(0));
+  const types = run.events.map((e) => e.order.oid);
+  assert.equal(types[0], 'hi', '높은 가격이 먼저');
+  if (types.length === 2) assert.ok(run.events[1].fill.price <= Math.round(B * 1.005));
+  // 우선순위: 같은 가격이면 먼저 건 것
+  const p = O.pick([{ oid: 'a', kind: 'limit', side: 'buy', px: 100, at: 2 }, { oid: 'b', kind: 'limit', side: 'buy', px: 100, at: 1 }, { oid: 'c', kind: 'limit', side: 'buy', px: 99, at: 0 }]);
+  assert.equal(p.oid, 'b');
+  assert.equal(O.pick([{ oid: 'x', kind: 'limit', side: 'sell', px: 100, at: 5 }, { oid: 'n', kind: 'next', side: 'buy', amount: 1, at: 9 }]).oid, 'n', '예약이 먼저');
+  // 예약 사기가 다음 주 비중 한도를 넘으면 체결하지 않고 이유를 남김
+  const big = place(newPf(), { kind: 'next', side: 'buy', id: s.id, amount: 5_000_000 }, TUE, 'nb').state;
+  const lastWeek = { ...big, orders: big.orders.map((o) => ({ ...o, week: g.weeks[g.LAST - 1] })) };
+  const fr = O.run(g.M, lastWeek, g.LAST, TUE.getTime(), WK, true, () => L(0));
+  assert.equal(fr.events[0].type, 'failed');
+  assert.match(fr.events[0].reason, /30%/);
+  assert.equal(fr.state.orderLog.at(-1).end, 'failed');
+  assert.equal(O.held(g.M, fr.state).cash, 0);
+});
+
+test('주문은 20개까지, 거래 기록 한도까지 생각해서 받음', () => {
+  const s = firstListed(g.LAST);
+  let st = newPf();
+  for (let i = 0; i < 20; i++) st = place(st, { kind: 'next', side: 'buy', id: s.id, amount: 1000 }, TUE, 'k' + i).state;
+  assert.match(place(st, { kind: 'next', side: 'buy', id: s.id, amount: 1000 }).reason, /20개/);
+  const full = { ...newPf(), tx: new Array(C.MAX_TX).fill(null) };
+  assert.equal(place(full, { kind: 'next', side: 'buy', id: s.id, amount: 1000 }).ok, false);
+});
+
+test('묶어 둔 덕에 현금이 0 아래로 가지 않음: 주문과 사고팔기를 마구 섞어도', () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const ids = g.M.listed(g.LAST).slice(0, 6).map((s) => s.id);
+  for (let run = 0; run < 150; run++) {
+    let st = newPf();
+    let x = Object.fromEntries(ids.map((id) => [id, (rnd() - 0.5) * 0.1]));
+    let n = 0;
+    for (let step = 0; step < 40; step++) {
+      const id = ids[Math.floor(rnd() * ids.length)];
+      const B = g.M.price(g.M.stockById.get(id), g.LAST);
+      const k = rnd();
+      let r;
+      if (k < 0.3) r = place(st, { kind: 'limit', side: 'buy', id, qty: 1 + Math.floor(rnd() * 40), px: Math.round(B * (0.92 + rnd() * 0.16)) }, TUE, 'r' + n++);
+      else if (k < 0.45) r = place(st, { kind: 'next', side: 'buy', id, amount: Math.floor(rnd() * 3_000_000) + 1 }, TUE, 'r' + n++);
+      else if (k < 0.6 && st.pos[id]) r = place(st, { kind: 'limit', side: 'sell', id, all: rnd() < 0.3, qty: 1 + Math.floor(rnd() * 5), px: Math.round(B * (0.92 + rnd() * 0.16)) }, TUE, 'r' + n++);
+      else if (k < 0.8) {
+        const lim = g.E.buyLimit(g.M, st, id, g.LAST, L(x[id]));
+        r = C.trade(g, st, { id, side: 'buy', amount: Math.max(1, Math.floor(lim.amount * rnd())) }, TUE, L(x[id]));
+        if (r.ok) x[id] = r.x1;
+      } else if (st.pos[id]) {
+        r = C.trade(g, st, { id, side: 'sell', all: true }, TUE, L(x[id]));
+        if (r.ok) x[id] = r.x1;
+      }
+      if (r && r.ok) st = r.state;
+      // 값이 아무렇게나 움직인 뒤 체결될 수 있는 주문을 모두 체결
+      for (const v of ids) x[v] = Math.max(-0.1, Math.min(0.1, x[v] + (rnd() - 0.5) * 0.06));
+      const done = O.run(g.M, st, g.LAST, TUE.getTime(), WK, true, (v) => L(x[v]));
+      st = done.state;
+      for (const e of done.events) if (e.x1 != null) x[e.order.id] = e.x1;
+      assert.ok(st.cash >= -1e-6, `현금 ${st.cash}`);
+      assert.ok(st.cash - O.held(g.M, st).cash >= -1e-6, `묶이지 않은 현금 ${st.cash - O.held(g.M, st).cash}`);
+      for (const [id, p] of Object.entries(st.pos)) assert.ok(p.qty - (O.held(g.M, st).qty[id] || 0) >= -1e-9, '팔기 주문이 가진 수량보다 많이 묶지 않음');
+    }
+  }
+});

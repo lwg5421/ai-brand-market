@@ -5,6 +5,7 @@
 // - 다른 기기 연결: 10분짜리 1회용 코드(QR 또는 직접 입력)로 같은 기록에 새 열쇠를 줍니다.
 // - 주간 순위: 그 주 수익률로만 매깁니다. 거래 횟수는 보지 않습니다.
 // - 평일 실시간 값: 종목마다 서버가 갖고(live_px), 체결도 이 값으로 합니다. 화면은 /api/live를 몇 초마다 받아 봅니다.
+// - 걸어 두는 주문(지정가, 예약): 기기가 꺼져 있어도 서버가 체결합니다. 거래가 있을 때, 그리고 1분마다(scheduled) 확인합니다.
 //
 // 비밀 값: LIMIT_SALT 하나 (잦은 요청을 셀 때 접속 주소를 섞는 소금값). GenRank API 키는 서버에도 두지 않습니다
 // (데이터는 배포할 때 data/market.js로 들어옴).
@@ -21,6 +22,8 @@ const LIVE_TTL = 2000;           // /api/live 결과를 이 서버 조각 안에
 const HIST_TTL = 5000;
 let liveCache = null;            // { at, week, data }
 const histCache = new Map();     // '주|종목' → { at, data }
+const ORDER_EVERY = 20000;       // 누군가 /api/live를 받을 때 걸어 둔 주문을 확인하는 간격 (1분마다 도는 scheduled와 별도로)
+let lastOrderRun = -Infinity;
 const kstDay = (t) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
 const PAIR_TTL = 10 * 60 * 1000;
@@ -225,7 +228,7 @@ const routes = {
 
   'GET /api/me': async (req, env, now, t) => {
     const { player } = await auth(req, env, t);
-    return json({ me: meOf(player) });
+    return json({ me: meOf(await tidyOrders(env, player, t)) });
   },
 
   // 닉네임, 순위표에 보이기
@@ -239,62 +242,72 @@ const routes = {
     return json({ me: meOf(await getPlayer(env, player.id)) });
   },
 
-  // 사고팔기: 종목의 지금 실시간 값(x)에서 출발해 체결하고, 참가자 기록과 종목 값을 한 묶음으로 바꿉니다.
-  // 동시에 들어온 거래가 같은 x에서 출발해 서로 덮어쓰지 않게, 둘 다 rev가 그대로일 때만 바꾸고 아니면 다시 읽어 계산합니다.
-  'POST /api/trade': async (req, env, now, t) => {
+  // 사고팔기: 종목의 지금 실시간 값(x)에서 출발해 체결하고, 참가자 기록과 종목 값을 한 묶음으로 바꿉니다(execTrade).
+  'POST /api/trade': async (req, env, now, t, ctx) => {
     const { player } = await auth(req, env, t);
     const body = await readBody(req);
     if (!(await limit(env, 'trade:' + player.id, 120, 60 * 1000, t))) throw new HttpError(429, '거래를 너무 빨리 했어요. 잠시 뒤 다시 해 주세요.');
     const id = typeof body.id === 'string' ? body.id : '';
-    const known = M.stockById.has(id);
-    const week = weeks[LAST];
-    const day = kstDay(t);
-    let p = player;
-    for (let i = 0; i < 6; i++) {
-      if (i) p = await getPlayer(env, player.id);
-      const row = known ? await env.DB.prepare('SELECT x, t, week, day, n, rev FROM live_px WHERE id = ?').bind(id).first() : null;
-      const same = !!row && row.week === week;
-      // 같이 들어온 거래가 먼저 저장돼 다시 계산할 때도 시각이 뒤로 가지 않게
-      const tt = same && row.t > t ? row.t : t;
-      const x0 = same ? E.curve.decay(row.x, tt - row.t, LR) : 0;
-      const rev0 = row ? row.rev : 0;
-      const cur = JSON.parse(p.live);
-      const r = C.trade(game, cur, body, now, { x0, R: LR });
-      if (!r.ok) throw new HttpError(r.status, r.reason, r.code === 'moved' ? { code: 'moved', live: liveItem(id, row, week, day, t) } : undefined);
-      const live = JSON.stringify(r.state);
-      // 이번 측정 주의 첫 거래면, 거래 직전에 가진 것을 남겨 둡니다(지난주 끝에 가진 것 = 이번 주 순위의 기준)
-      const holdPrev = p.trade_week === week ? p.hold_prev : JSON.stringify(C.holdOf(cur));
-      const op = crypto.randomUUID();
-      const x1 = r.x1;
-      const ours = '(SELECT op FROM live_px WHERE id = ?) = ?';
-      const res = await env.DB.batch([
-        env.DB.prepare('INSERT OR IGNORE INTO live_px (id, week, x, t, day, n, rev) VALUES (?, ?, 0, ?, ?, 0, 0)').bind(id, week, tt, day),
-        env.DB.prepare(`UPDATE players SET live = ?, hold = ?, hold_prev = ?, trade_week = ?, rev = rev + 1, op = ?, updated_at = ?
-          WHERE id = ? AND rev = ? AND (SELECT rev FROM live_px WHERE id = ?) = ?`)
-          .bind(live, JSON.stringify(C.holdOf(r.state)), holdPrev, week, op, t, p.id, p.rev, id, rev0),
-        env.DB.prepare('UPDATE live_px SET week = ?, x = ?, t = ?, rev = rev + 1, op = ? WHERE id = ? AND rev = ? AND (SELECT op FROM players WHERE id = ?) = ?')
-          .bind(week, x1, tt, op, id, rev0, p.id, op),
-        env.DB.prepare(`INSERT INTO live_ev (id, week, t, x, side) SELECT ?, ?, ?, ?, ? WHERE ${ours}`)
-          .bind(id, week, tt, x1, body.side === 'buy' ? 1 : -1, id, op),
-        env.DB.prepare(`INSERT OR IGNORE INTO live_who (id, day, player) SELECT ?, ?, ? WHERE ${ours}`).bind(id, day, p.id, id, op),
-        env.DB.prepare('UPDATE live_px SET day = ?, n = (SELECT COUNT(*) FROM live_who WHERE id = ? AND day = ?) WHERE id = ? AND op = ? RETURNING n')
-          .bind(day, id, day, id, op),
-      ]);
-      if (res[1].meta.changes === 1) {
-        const got = res[5].results && res[5].results[0];
-        liveCache = null; // 이 서버 조각에서 바로 다음 /api/live가 새 값을 보게
-        histCache.delete(week + '|' + id);
-        return json({ me: meOf({ ...p, live, rev: p.rev + 1 }), fill: r.fill, live: [id, x1, tt, got ? got.n : 1, rev0 + 1] });
-      }
+    const res = await execTrade(env, player, id, t, (cur, live) => C.trade(game, cur, body, now, live));
+    if (!res) throw new HttpError(409, '거래가 몰려서 저장하지 못했어요. 다시 해 주세요.');
+    if (!res.ok) {
+      const r = res.r;
+      throw new HttpError(r.status || 400, r.reason, r.code === 'moved' ? { code: 'moved', live: liveItem(id, res.row, weeks[LAST], kstDay(t), t) } : undefined);
     }
-    throw new HttpError(409, '거래가 몰려서 저장하지 못했어요. 다시 해 주세요.');
+    // 이 거래로 값이 움직였으니 이 종목에 걸린 지정가 주문을 확인합니다 (응답은 기다리지 않음)
+    if (ctx) ctx.waitUntil(processStock(env, id, now).catch(logErr));
+    return json({ me: meOf(res.p), fill: res.fill, live: res.live });
+  },
+
+  // 걸어 두는 주문: 지정가(이번 주 장이 끝날 때까지, 그 가격이 되면 체결), 예약(다음 결과가 나온 뒤 첫 장에 그때 값으로 체결).
+  // 걸어 둔 동안 필요한 현금·수량은 묶어 둡니다. 지정가가 지금 값으로 체결될 수 있으면 바로 체결합니다.
+  'POST /api/orders': async (req, env, now, t) => {
+    const { player } = await auth(req, env, t);
+    const body = await readBody(req);
+    if (!(await limit(env, 'order:' + player.id, 60, 10 * 60 * 1000, t))) throw new HttpError(429, '주문을 너무 자주 걸었어요. 잠시 뒤 다시 해 주세요.');
+    const oid = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    let order = null;
+    const u = await updatePlayer(env, player, t, (cur) => {
+      const r = C.placeOrder(game, cur, body, now, oid);
+      if (!r.ok) return { err: r };
+      order = r.order;
+      return { state: r.state, stmts: (op, pid) => [env.DB.prepare(ORDER_INSERT_IF).bind(...orderRow(pid, r.order), pid, op)] };
+    });
+    if (u.err) throw new HttpError(u.err.status || 400, u.err.reason, u.err.code ? { code: u.err.code } : undefined);
+    if (!u.p || u.busy) throw new HttpError(409, '주문이 몰려서 저장하지 못했어요. 다시 해 주세요.');
+    let p = u.p;
+    let live = null;
+    if (order.kind === 'limit') {
+      const done = await processStock(env, order.id, now);
+      if (done.n) { p = (await getPlayer(env, player.id)) || p; live = done.live; }
+    }
+    return json({ me: meOf(p), order, live });
+  },
+
+  'POST /api/orders/cancel': async (req, env, now, t) => {
+    const { player } = await auth(req, env, t);
+    const body = await readBody(req);
+    if (!(await limit(env, 'order:' + player.id, 60, 10 * 60 * 1000, t))) throw new HttpError(429, '주문을 너무 자주 바꿨어요. 잠시 뒤 다시 해 주세요.');
+    const oid = typeof body.oid === 'string' ? body.oid : '';
+    const u = await updatePlayer(env, player, t, (cur) => {
+      const next = C.closeOrder(game, cur, oid, 'cancelled', t);
+      return next ? { state: next, stmts: (op, pid) => [delOrder(env, oid, pid, op)] } : { err: true };
+    });
+    if (u.err) throw new HttpError(404, '이미 체결됐거나 끝난 주문이에요.', { code: 'noOrder', me: meOf(u.p) });
+    if (!u.p || u.busy) throw new HttpError(409, '주문이 몰려서 저장하지 못했어요. 다시 해 주세요.');
+    return json({ me: meOf(u.p) });
   },
 
   // 지금 실시간 값: 이번 주에 거래가 있었던 종목만 [종목, x, 마지막 거래 시각, 오늘 거래한 사람 수, rev(거래마다 1씩 느는 번호)].
   // x는 받은 쪽에서 시간에 따라 줄여 씁니다(js/engine.js curve.decay, 1분마다).
-  'GET /api/live': async (req, env, now, t) => {
+  'GET /api/live': async (req, env, now, t, ctx) => {
     const week = weeks[LAST];
     const rt = Date.now();
+    // 누군가 보고 있으면 걸어 둔 주문도 확인 (값이 1분마다 기준가 쪽으로 돌아가며 지정가에 닿을 수 있어서)
+    if (ctx && !(rt - lastOrderRun < ORDER_EVERY && rt >= lastOrderRun)) {
+      lastOrderRun = rt;
+      ctx.waitUntil(runAllOrders(env, now).catch(logErr));
+    }
     if (!(liveCache && liveCache.week === week && rt - liveCache.at >= 0 && rt - liveCache.at < LIVE_TTL)) {
       const day = kstDay(t);
       const { results } = await env.DB.prepare('SELECT id, x, t, day, n, rev FROM live_px WHERE week = ?').bind(week).all();
@@ -331,8 +344,11 @@ const routes = {
     const { player } = await auth(req, env, t);
     if (!(await limit(env, 'reset:' + player.id, 10, 24 * 3600 * 1000, t))) throw new HttpError(429, '오늘은 처음부터 다시 하기를 너무 많이 했어요. 내일 다시 해 주세요.');
     const fresh = E.newPortfolio(CFG, weeks[LAST]);
-    await env.DB.prepare('UPDATE players SET live = ?, hold = ?, hold_prev = NULL, trade_week = NULL, joined_week = ?, rev = rev + 1, updated_at = ? WHERE id = ?')
-      .bind(JSON.stringify(fresh), JSON.stringify(C.holdOf(fresh)), weeks[LAST], t, player.id).run();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE players SET live = ?, hold = ?, hold_prev = NULL, trade_week = NULL, joined_week = ?, rev = rev + 1, op = NULL, updated_at = ? WHERE id = ?')
+        .bind(JSON.stringify(fresh), JSON.stringify(C.holdOf(fresh)), weeks[LAST], t, player.id),
+      env.DB.prepare('DELETE FROM orders WHERE player = ?').bind(player.id), // 걸어 둔 주문도 같이 없어짐
+    ]);
     return json({ me: meOf(await getPlayer(env, player.id)) });
   },
 
@@ -435,6 +451,189 @@ const routes = {
   },
 };
 
+const logErr = (e) => console.error(e && e.stack ? e.stack : e);
+
+/* ---------- 체결: 사고팔기와 걸어 둔 주문이 같이 씀 ---------- */
+
+// 한 참가자의 거래 하나를 체결해 저장합니다: 종목의 지금 값(live_px)과 참가자 기록을 한 묶음으로 바꿉니다.
+// 동시에 들어온 거래가 같은 x에서 출발해 서로 덮어쓰지 않게, 둘 다 rev가 그대로일 때만 바꾸고 아니면 다시 읽어 계산합니다.
+// calc(cur, live) → C.trade / C.fillOrder 결과. extra(op, pid) → 같은 묶음에 넣을 문장 (이 거래가 저장됐을 때만 바뀌게 op로 조건을 붙여서)
+// 결과: { ok: true, p, fill, live } | { ok: false, r, row, p } (계산이 거절) | null (거래가 몰려 6번 다 저장하지 못함)
+async function execTrade(env, p, id, t, calc, extra) {
+  const known = M.stockById.has(id);
+  const week = weeks[LAST];
+  const day = kstDay(t);
+  for (let i = 0; i < 6; i++) {
+    if (i) {
+      p = await getPlayer(env, p.id);
+      if (!p) return { ok: false, r: { ok: false, gone: true }, row: null, p: null };
+    }
+    const row = known ? await env.DB.prepare('SELECT x, t, week, day, n, rev FROM live_px WHERE id = ?').bind(id).first() : null;
+    const same = !!row && row.week === week;
+    // 같이 들어온 거래가 먼저 저장돼 다시 계산할 때도 시각이 뒤로 가지 않게
+    const tt = same && row.t > t ? row.t : t;
+    const x0 = same ? E.curve.decay(row.x, tt - row.t, LR) : 0;
+    const rev0 = row ? row.rev : 0;
+    const cur = JSON.parse(p.live);
+    const r = calc(cur, { x0, R: LR });
+    if (!r.ok) return { ok: false, r, row, p };
+    const live = JSON.stringify(r.state);
+    const hold = JSON.stringify(C.holdOf(r.state));
+    // 이번 측정 주의 첫 거래면, 거래 직전에 가진 것을 남겨 둡니다(지난주 끝에 가진 것 = 이번 주 순위의 기준)
+    const holdPrev = p.trade_week === week ? p.hold_prev : JSON.stringify(C.holdOf(cur));
+    const op = crypto.randomUUID();
+    const x1 = r.x1;
+    const ours = '(SELECT op FROM live_px WHERE id = ?) = ?';
+    const res = await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO live_px (id, week, x, t, day, n, rev) VALUES (?, ?, 0, ?, ?, 0, 0)').bind(id, week, tt, day),
+      env.DB.prepare(`UPDATE players SET live = ?, hold = ?, hold_prev = ?, trade_week = ?, rev = rev + 1, op = ?, updated_at = ?
+        WHERE id = ? AND rev = ? AND (SELECT rev FROM live_px WHERE id = ?) = ?`)
+        .bind(live, hold, holdPrev, week, op, t, p.id, p.rev, id, rev0),
+      env.DB.prepare('UPDATE live_px SET week = ?, x = ?, t = ?, rev = rev + 1, op = ? WHERE id = ? AND rev = ? AND (SELECT op FROM players WHERE id = ?) = ?')
+        .bind(week, x1, tt, op, id, rev0, p.id, op),
+      env.DB.prepare(`INSERT INTO live_ev (id, week, t, x, side) SELECT ?, ?, ?, ?, ? WHERE ${ours}`)
+        .bind(id, week, tt, x1, r.fill.side === 'buy' ? 1 : -1, id, op),
+      env.DB.prepare(`INSERT OR IGNORE INTO live_who (id, day, player) SELECT ?, ?, ? WHERE ${ours}`).bind(id, day, p.id, id, op),
+      env.DB.prepare('UPDATE live_px SET day = ?, n = (SELECT COUNT(*) FROM live_who WHERE id = ? AND day = ?) WHERE id = ? AND op = ? RETURNING n')
+        .bind(day, id, day, id, op),
+      ...(extra ? extra(op, p.id) : []),
+    ]);
+    if (res[1].meta.changes === 1) {
+      const got = res[5].results && res[5].results[0];
+      liveCache = null; // 이 서버 조각에서 바로 다음 /api/live가 새 값을 보게
+      histCache.delete(week + '|' + id);
+      return {
+        ok: true,
+        p: Object.assign({}, p, { live, hold, hold_prev: holdPrev, trade_week: week, rev: p.rev + 1, op, updated_at: t }),
+        fill: r.fill,
+        live: [id, x1, tt, got ? got.n : 1, rev0 + 1],
+      };
+    }
+  }
+  return null;
+}
+
+// 참가자 기록만 바꿉니다 (주문 걸기·취소·끝내기). change(cur) → { state, stmts(op, pid) } | { err } | null(바꿀 것 없음)
+// 결과: { p } 저장함(또는 바꿀 것 없음) | { err, p } | { busy: true }
+async function updatePlayer(env, p, t, change) {
+  for (let i = 0; i < 6; i++) {
+    if (i) {
+      p = await getPlayer(env, p.id);
+      if (!p) return { busy: true };
+    }
+    const c = change(JSON.parse(p.live));
+    if (!c) return { p };
+    if (c.err) return { err: c.err, p };
+    const live = JSON.stringify(c.state);
+    const op = crypto.randomUUID();
+    const res = await env.DB.batch([
+      env.DB.prepare('UPDATE players SET live = ?, rev = rev + 1, op = ?, updated_at = ? WHERE id = ? AND rev = ?').bind(live, op, t, p.id, p.rev),
+      ...(c.stmts ? c.stmts(op, p.id) : []),
+    ]);
+    if (res[0].meta.changes === 1) return { p: Object.assign({}, p, { live, rev: p.rev + 1, op, updated_at: t }) };
+  }
+  return { busy: true };
+}
+
+/* ---------- 걸어 둔 주문 ---------- */
+
+const ORDER_COLS = 'oid, player, stock, kind, side, qty, amount, px, week, at, until';
+const ORDER_INSERT_IF = `INSERT OR IGNORE INTO orders (${ORDER_COLS}) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT op FROM players WHERE id = ?) = ?`;
+const orderRow = (pid, o) => [o.oid, pid, o.id, o.kind, o.side === 'buy' ? 1 : -1, o.qty ?? null, o.amount ?? null, o.px ?? null, o.week, o.at, o.until ?? null];
+const fromRow = (r) => {
+  const o = { oid: r.oid, player: r.player, id: r.stock, kind: r.kind, side: r.side > 0 ? 'buy' : 'sell', week: r.week, at: r.at };
+  if (r.qty != null) o.qty = r.qty;
+  if (r.amount != null) o.amount = r.amount;
+  if (r.px != null) o.px = r.px;
+  if (r.until != null) o.until = r.until;
+  return o;
+};
+// 참가자 기록이 이 묶음에서 바뀌었을 때만 목록에서 지움
+const delOrder = (env, oid, pid, op) => env.DB.prepare('DELETE FROM orders WHERE oid = ? AND (SELECT op FROM players WHERE id = ?) = ?').bind(oid, pid, op);
+
+// 이 사람의 걸어 둔 주문 정리: 끝난 지정가(이번 주 장이 끝남)를 닫고, 종목별 목록에 빠진 주문이 있으면 다시 넣습니다.
+async function tidyOrders(env, p, t) {
+  const list = JSON.parse(p.live).orders || [];
+  if (!list.length) return p;
+  if (list.some((o) => E.orders.expired(o, weeks[LAST], t))) {
+    const u = await updatePlayer(env, p, t, (cur) => {
+      const r = C.expireOrders(game, cur, t);
+      return r ? { state: r.state, stmts: (op, pid) => r.gone.map((oid) => delOrder(env, oid, pid, op)) } : null;
+    });
+    if (u.p) p = u.p;
+  }
+  const left = JSON.parse(p.live).orders || [];
+  if (left.length) {
+    const { results } = await env.DB.prepare('SELECT oid FROM orders WHERE player = ?').bind(p.id).all();
+    const have = new Set(results.map((r) => r.oid));
+    const miss = left.filter((o) => !have.has(o.oid));
+    if (miss.length) {
+      await env.DB.batch(miss.map((o) => env.DB.prepare(`INSERT OR IGNORE INTO orders (${ORDER_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...orderRow(p.id, o))));
+    }
+  }
+  return p;
+}
+
+// 걸어 둔 주문 하나를 체결해 봅니다. 결과: { live } 체결 | { wait } 아직 | { closed } 체결할 수 없어 닫음 | { gone } 이미 없음 | { busy }
+async function fillOne(env, o, now) {
+  const t = now.getTime();
+  const p = await getPlayer(env, o.player);
+  const drop = () => env.DB.prepare('DELETE FROM orders WHERE oid = ?').bind(o.oid).run();
+  if (!p) { await drop(); return { gone: true }; }
+  const res = await execTrade(env, p, o.id, t, (cur, live) => C.fillOrder(game, cur, o.oid, now, live), (op, pid) => [delOrder(env, o.oid, pid, op)]);
+  if (!res) return { busy: true };
+  if (res.ok) return { live: res.live };
+  const r = res.r;
+  if (r.gone) { await drop(); return { gone: true }; } // 기록에는 없고 목록에만 남은 것 (이미 끝난 주문)
+  if (r.wait) return { wait: true };
+  // 현금·한도 등으로 체결할 수 없음: 주문을 닫고 이유를 남깁니다 (화면이 다음에 기록을 받을 때 알려 줌)
+  await updatePlayer(env, res.p || p, t, (cur) => {
+    const next = C.closeOrder(game, cur, o.oid, 'failed', t, r.reason);
+    return next ? { state: next, stmts: (op, pid) => [delOrder(env, o.oid, pid, op)] } : null;
+  });
+  return { closed: true };
+}
+
+// 이 종목에 걸린 지정가 주문 가운데 지금 값으로 체결될 수 있는 것을 우선순위대로 체결합니다(체결할 때마다 값이 움직인 채로 다음 주문을 봄).
+// 결과: { n: 체결한 수, live: 마지막 체결 뒤 그 종목 값 }
+async function processStock(env, id, now) {
+  const out = { n: 0, live: null };
+  if (!M.stockById.has(id) || !C.marketState(game, now).open) return out;
+  const t = now.getTime();
+  const week = weeks[LAST];
+  const { results } = await env.DB.prepare("SELECT * FROM orders WHERE kind = 'limit' AND stock = ? AND week = ? AND until > ?").bind(id, week, t).all();
+  let list = results.map(fromRow);
+  for (let guard = 0; guard < 40 && list.length; guard++) {
+    const row = await env.DB.prepare('SELECT x, t, week FROM live_px WHERE id = ?').bind(id).first();
+    const L = { x0: row && row.week === week ? E.curve.decay(row.x, t - row.t, LR) : 0, R: LR };
+    const o = E.orders.pick(list.filter((v) => E.orders.ready(M, v, LAST, L)));
+    if (!o) break;
+    list = list.filter((v) => v !== o);
+    const r = await fillOne(env, o, now);
+    if (r.live) { out.n++; out.live = r.live; }
+  }
+  return out;
+}
+
+// 걸어 둔 주문 전체: 끝난 지정가 정리 → 예약(새 결과가 나온 뒤 첫 장, 먼저 건 것부터) → 종목마다 지정가.
+// 1분마다(scheduled) 돌고, 누군가 화면을 보고 있으면 /api/live를 받을 때도 돕니다. 여러 곳에서 같이 돌아도 rev로 한 번만 체결됩니다.
+async function runAllOrders(env, now) {
+  const t = now.getTime();
+  const week = weeks[LAST];
+  const { results: old } = await env.DB.prepare("SELECT DISTINCT player FROM orders WHERE kind = 'limit' AND (until <= ? OR week <> ?) LIMIT 100").bind(t, week).all();
+  for (const r of old) {
+    const p = await getPlayer(env, r.player);
+    if (p) await tidyOrders(env, p, t);
+    // 기록에서는 이미 끝났는데 목록에만 남은 것
+    await env.DB.prepare("DELETE FROM orders WHERE player = ? AND kind = 'limit' AND (until <= ? OR week <> ?)").bind(r.player, t, week).run();
+  }
+  if (!C.marketState(game, now).open) return;
+  const { results: due } = await env.DB.prepare("SELECT * FROM orders WHERE kind = 'next' AND week < ? ORDER BY at, oid LIMIT 100").bind(week).all();
+  for (const r of due) await fillOne(env, fromRow(r), now);
+  const { results: stocks } = await env.DB.prepare("SELECT DISTINCT stock FROM orders WHERE kind = 'limit' AND week = ? AND until > ?").bind(week, t).all();
+  for (const r of stocks) await processStock(env, r.stock, now);
+}
+
 // 거래를 거절할 때 같이 보내는 그 종목의 지금 값 (화면이 바로 맞추게)
 function liveItem(id, row, week, day, t) {
   return row && row.week === week ? [id, row.x, row.t, row.day === day ? row.n : 0, row.rev] : [id, 0, t, 0, row ? row.rev : 0];
@@ -471,7 +670,7 @@ export default {
       return json({ error: known ? '이 방법으로는 쓸 수 없는 주소예요.' : '없는 주소예요.' }, known ? 405 : 404);
     }
     try {
-      const res = await handler(req, env, now, t);
+      const res = await handler(req, env, now, t, ctx);
       // 가끔 오래된 제한 기록과 지난 코드를 치웁니다.
       if (Math.random() < 0.02) {
         ctx.waitUntil(env.DB.batch([
@@ -484,8 +683,13 @@ export default {
       return res;
     } catch (e) {
       if (e instanceof HttpError) return json(Object.assign({ error: e.message }, e.extra || {}), e.status);
-      console.error(e && e.stack ? e.stack : e);
+      logErr(e);
       return json({ error: '서버에서 문제가 생겼어요. 잠시 뒤 다시 해 주세요.' }, 500);
     }
+  },
+
+  // 1분마다 (wrangler.toml [triggers]): 아무도 화면을 보고 있지 않아도 걸어 둔 주문을 체결하고 끝난 주문을 정리합니다.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runAllOrders(env, nowOf(env)).catch(logErr));
   },
 };

@@ -103,9 +103,8 @@ export function trade(game, pf, req, now, live) {
   }
   const px = req.px;
   if (px != null && !(typeof px === 'number' && Number.isFinite(px) && px > 0 && px <= 1e12)) return { ok: false, reason: '가격을 확인해 주세요.', status: 400 };
-  if (pf.tx.length >= MAX_TX) return { ok: false, reason: `거래 기록이 ${MAX_TX.toLocaleString('ko-KR')}건이 됐어요. 더 거래하려면 내 자산에서 처음부터 다시 해 주세요.`, status: 400 };
-  // 거래 기록은 빼고 계산합니다(엔진이 상태를 통째로 복사하므로, 긴 기록을 매번 복사하지 않게)
-  const light = { cash: pf.cash, pos: pf.pos, tx: [], startWeek: pf.startWeek };
+  if (pf.tx.length >= MAX_TX) return { ok: false, reason: TX_FULL, status: 400 };
+  const light = lightOf(pf);
   const q = En.quote(M, light, id, side, spec, LAST, live || null);
   if (!q.ok) return { ok: false, reason: q.reason, status: 400 };
   if (px != null && (side === 'buy' ? q.price > px * (1 + SLIP) : q.price < px * (1 - SLIP))) {
@@ -118,8 +117,93 @@ export function trade(game, pf, req, now, live) {
   if (!done.ok) return { ok: false, reason: done.reason, status: 400 };
   done.fill.week = weeks[LAST]; // 화면과 같은 모양: 주는 날짜 문자열로
   delete done.fill.w;
-  const state = { cash: done.state.cash, pos: done.state.pos, tx: pf.tx.concat([done.fill]), startWeek: pf.startWeek };
-  return { ok: true, state, fill: done.fill, x1: done.x1 };
+  return { ok: true, state: withTx(pf, done.state, done.fill), fill: done.fill, x1: done.x1 };
+}
+
+const TX_FULL = `거래 기록이 ${MAX_TX.toLocaleString('ko-KR')}건이 됐어요. 더 거래하려면 내 자산에서 처음부터 다시 해 주세요.`;
+
+// 거래 기록(tx)은 빼고 가볍게 계산합니다(엔진이 상태를 통째로 복사하므로, 긴 기록을 매번 복사하지 않게). 걸어 둔 주문은 같이 넘깁니다.
+function lightOf(pf) {
+  return { cash: pf.cash, pos: pf.pos, tx: [], startWeek: pf.startWeek, orders: pf.orders || [], orderLog: pf.orderLog || [] };
+}
+// 계산한 상태에 원래 거래 기록(+ 새 체결)을 다시 붙여 저장할 모양으로
+function withTx(pf, st, fill) {
+  const out = { cash: st.cash, pos: st.pos, tx: fill ? pf.tx.concat([fill]) : pf.tx, startWeek: pf.startWeek };
+  if (st.orders && st.orders.length) out.orders = st.orders;
+  if (st.orderLog && st.orderLog.length) out.orderLog = st.orderLog;
+  return out;
+}
+
+/* ---------- 걸어 두는 주문 (지정가, 예약) ----------
+ * 규칙과 계산은 js/engine.js orders (화면과 같은 코드). 주문은 참가자 기록(live.orders)에 두고, 끝난 주문은 live.orderLog에 남깁니다.
+ * worker.mjs가 종목별 목록(orders 표)을 같은 묶음으로 맞춰 두고, 거래가 있을 때와 1분마다 체결될 수 있는 주문을 찾습니다.
+ */
+const bad = (reason) => ({ ok: false, reason, status: 400 });
+const posInt = (v) => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 1e9;
+
+/** req: { kind: 'limit'|'next', side, id, qty | amount | all, px } → { ok, state, order } | { ok: false, reason, status, code }
+ *  지정가: qty(1주 단위, 팔기는 all도), px(1주 가격, 원). 장이 열렸을 때만. 예약: 사기는 amount(원), 팔기는 qty 또는 all. 휴장일에도 */
+export function placeOrder(game, pf, req, now, oid) {
+  const { M, E: En, LAST, weeks } = game;
+  const kind = req.kind;
+  if (kind !== 'limit' && kind !== 'next') return bad('주문 종류를 알 수 없어요.');
+  if (req.side !== 'buy' && req.side !== 'sell') return bad('사기인지 팔기인지 알 수 없어요.');
+  if (kind === 'limit') {
+    const st = marketState(game, now);
+    if (!st.open) return { ok: false, reason: st.reason + ' 지정가 주문은 장이 열렸을 때 걸 수 있어요. 지금은 예약 주문을 걸 수 있어요.', status: 409, code: 'closed' };
+  }
+  const r0 = { kind, side: req.side, id: typeof req.id === 'string' ? req.id : '', oid };
+  if (kind === 'next' && req.side === 'buy') {
+    const a = req.amount;
+    if (!(typeof a === 'number' && Number.isFinite(a) && a >= 1 && a <= 1e12)) return bad('금액을 확인해 주세요.');
+    r0.amount = Math.floor(a);
+  } else if (req.side === 'sell' && req.all === true) r0.all = true;
+  else if (posInt(req.qty)) r0.qty = req.qty;
+  else return bad('수량을 확인해 주세요.');
+  if (kind === 'limit') {
+    if (!posInt(req.px)) return bad('1주 가격을 확인해 주세요.');
+    r0.px = req.px;
+  }
+  // 걸어 둔 주문이 모두 체결돼도 거래 기록 한도를 넘지 않게
+  if (pf.tx.length + (pf.orders || []).length >= MAX_TX) return bad(TX_FULL);
+  const light = lightOf(pf);
+  const r = En.orders.make(M, light, r0, LAST, now.getTime(), weeks[LAST]);
+  if (!r.ok) return bad(r.reason);
+  return { ok: true, state: withTx(pf, Object.assign(light, { orders: light.orders.concat([r.order]) })), order: r.order };
+}
+
+/** 걸어 둔 주문을 지금 체결: live는 trade와 같음. 결과: { ok, state, fill, x1 }
+ *  | { ok: false, wait } 아직(값이 안 됨, 장이 닫힘, 예약은 새 결과 전) | { ok: false, gone } 없는 주문 | { ok: false, reason } 체결할 수 없음 */
+export function fillOrder(game, pf, oid, now, live) {
+  const { M, E: En, LAST, weeks } = game;
+  const o = (pf.orders || []).find((x) => x.oid === oid);
+  if (!o) return { ok: false, gone: true };
+  if (!marketState(game, now).open) return { ok: false, wait: true };
+  if (En.orders.expired(o, weeks[LAST], now.getTime())) return { ok: false, wait: true }; // 끝내는 것은 expireOrders
+  if (o.kind === 'next' && !En.orders.due(o, weeks[LAST])) return { ok: false, wait: true };
+  if (pf.tx.length >= MAX_TX) return { ok: false, reason: TX_FULL };
+  const r = En.orders.fill(M, lightOf(pf), oid, LAST, now.getTime(), live || null, weeks[LAST]);
+  if (!r.ok) return r;
+  return { ok: true, state: withTx(pf, r.state, r.fill), fill: r.fill, x1: r.x1 };
+}
+
+// 주문 끝내기: end 'cancelled' 취소, 'failed' 체결할 수 없었음(reason). 없는 주문이면 null
+export function closeOrder(game, pf, oid, end, t, reason) {
+  const next = game.E.orders.close(lightOf(pf), oid, end, t, reason);
+  return next ? withTx(pf, next) : null;
+}
+
+// 이번 주 장이 끝났거나 새 주가 된 지정가를 끝냄. 결과: { state, gone: [oid] } 또는 null (끝낼 것이 없음)
+export function expireOrders(game, pf, t) {
+  const { E: En, weeks, LAST } = game;
+  let st = lightOf(pf);
+  const gone = [];
+  for (const o of st.orders) {
+    if (!En.orders.expired(o, weeks[LAST], t)) continue;
+    st = En.orders.close(st, o.oid, 'expired', t);
+    gone.push(o.oid);
+  }
+  return gone.length ? { state: withTx(pf, st), gone } : null;
 }
 
 /* ---------- 들어온 기록 검사 ---------- */
