@@ -7,8 +7,9 @@
 //   node tools/fetch_genrank.mjs             # 데이터 받기 → data/market.js
 //   node tools/fetch_genrank.mjs --fresh     # 저장해 둔 응답을 쓰지 않고 새로 받기
 //   node tools/fetch_genrank.mjs --if-new    # 새 측정 결과가 있을 때만 받기 (매주 자동 갱신용)
+//   node tools/fetch_genrank.mjs --offline   # 저장해 둔 응답만으로 다시 만들기 (키·네트워크 없이, 저장분에 없는 요청이 있으면 멈춤)
 //
-// 키: 환경변수 GENRANK_API_KEY, 또는 C:\dev\genrank.env 의 GENRANK_API_KEY=grk_... 한 줄.
+// 키: 환경변수 GENRANK_API_KEY, 또는 저장소 바로 바깥 폴더의 genrank.env 에 GENRANK_API_KEY=grk_... 한 줄 (--env 파일 로도 지정).
 // 키는 화면에 출력하지 않고 저장소에 넣지 않습니다. 받은 응답은 tools/cache/ 에 저장합니다(.gitignore).
 // 업종 선택은 tools/categories.json 이 있으면 그것을 따릅니다. 이 파일로 업종을 고정해 두어야
 // 매주 새로 받아도 참가자가 가진 종목이 데이터에서 빠지지 않습니다. 예전에 있던 종목이 빠지면
@@ -18,6 +19,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, appendFileSync } fr
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { excerpt } from './quote.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE_DIR = join(ROOT, 'tools', 'cache');
@@ -36,12 +38,13 @@ const THEME_COUNT = 4;                         // 매주 여는 테마 수 (js/c
 const MIN_BRANDS = 12;                         // 상장(10위)하려면 브랜드가 이만큼은 있어야
 const Q_PER_CAT = Number(opt('--questions', 8)); // 업종마다 질문 페이지를 만들 전국 질문 수 (검색량 점수가 높은 순)
 const CACHE_HOURS = flag('--fresh') ? 0 : Number(opt('--cache-hours', 20));
+const OFFLINE = flag('--offline');
 
 /* ---------- 키 ---------- */
 
 function loadKey() {
   if (process.env.GENRANK_API_KEY) return process.env.GENRANK_API_KEY.trim();
-  const candidates = [opt('--env'), 'C:/dev/genrank.env', join(ROOT, '..', 'genrank.env')].filter(Boolean);
+  const candidates = [opt('--env'), join(ROOT, '..', 'genrank.env')].filter(Boolean);
   for (const f of candidates) {
     if (!existsSync(f)) continue;
     // 한 줄 안에서만 읽습니다(키 칸이 비어 있을 때 다음 줄을 키로 읽지 않게)
@@ -52,7 +55,7 @@ function loadKey() {
       process.exit(2);
     }
   }
-  console.error('API 키가 없습니다. C:\\dev\\genrank.env 에 GENRANK_API_KEY=grk_... 한 줄로 저장하거나 환경변수로 주세요.');
+  console.error('API 키가 없습니다. 저장소 바로 바깥 폴더의 genrank.env 에 GENRANK_API_KEY=grk_... 한 줄로 저장하거나 환경변수로 주세요.');
   process.exit(2);
 }
 
@@ -75,8 +78,9 @@ async function api(path, params = {}, { fresh = false } = {}) {
   let cached = null;
   if (existsSync(file)) {
     cached = JSON.parse(readFileSync(file, 'utf8'));
-    if (!fresh && Date.now() - cached.savedAt < CACHE_HOURS * 3600e3) { stats.cached++; return cached.body; }
+    if (OFFLINE || (!fresh && Date.now() - cached.savedAt < CACHE_HOURS * 3600e3)) { stats.cached++; return cached.body; }
   }
+  if (OFFLINE) throw new Error(`저장해 둔 응답이 없어요(--offline): ${path}?${q}\ndata/market.js는 그대로 둡니다.`);
   for (let attempt = 0; attempt < 6; attempt++) {
     // 분당 한도에 맞춰 간격을 둡니다
     const gap = Math.ceil(60000 / limitPerMin) + 150;
@@ -152,23 +156,7 @@ function isoWeek(weekStart) {
 
 const weeksSince = (weekStart) => Math.round((new Date(weekStart + 'T00:00:00Z') - new Date('2026-01-04T00:00:00Z')) / (7 * 86400000));
 
-// AI 답변 원문에서 브랜드가 나온 문장 하나를 그대로 잘라 옵니다(마크다운 기호만 지움).
-function excerpt(text, names) {
-  if (!text) return null;
-  const clean = (s) => s
-    .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1')   // [글](주소) → 글
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/\[\d+(?:,\s*\d+)*\]/g, '')                   // [1], [2, 3] 인용 표시
-    .replace(/[*_`#>|]+/g, '')
-    .replace(/^\s*(?:[-•·]|\d+[.)])\s*/, '')               // 목록 기호
-    .replace(/\s+/g, ' ')
-    .trim();
-  const pieces = text.split(/\n+|(?<=[.!?。])\s+/).map(clean).filter((s) => s.length >= 8);
-  const lower = (s) => s.toLowerCase();
-  const hit = pieces.find((s) => names.some((n) => n && lower(s).includes(lower(n))));
-  if (!hit) return null;
-  return hit.length > 150 ? hit.slice(0, 148).replace(/\s+\S*$/, '') + '…' : hit;
-}
+// AI 답변 원문에서 브랜드가 나온 문장 고르기: tools/quote.mjs
 
 /* ---------- 업종 고르기 ---------- */
 
@@ -223,7 +211,7 @@ function chooseCategories(cats, tree) {
 
 /* ---------- 실행 ---------- */
 
-const KEY = loadKey();
+const KEY = OFFLINE ? '' : loadKey();
 
 async function probe() {
   const runs = await api('/runs', { weeks: 4 });
@@ -415,20 +403,29 @@ async function main() {
   const resultBySlug = new Map(results.map((r) => [r.question.slug, r]));
   const weightOf = new Map(models.map((mo) => [mo.id, mo.weight]));
   const lastW = weeks.length - 1;
+  // 상장 종목(그 주 상위 10위)마다: 업종의 질문 답변 가운데 그 브랜드가 나온 답에서 가장 좋은 문장 하나.
+  // 좋은 문장 = 문장으로 읽히고(tools/quote.mjs), 브랜드가 앞에 나오고, 그 답에서 브랜드를 앞 순서로 꼽은 것. 같으면 비중 큰 AI.
+  const LIST_TOP = 10;
   for (const c of categories) {
-    const q = questionOf[c.key];
-    const res = q && resultBySlug.get(q.slug);
-    if (!res) continue;
-    const top = stocks.filter((s) => s.cat === c.key && s.ranks[lastW] != null)
-      .sort((a, b) => a.ranks[lastW] - b.ranks[lastW]).slice(0, 3);
+    const resList = [questionOf[c.key], ...(questionsOf[c.key] || [])].filter(Boolean)
+      .map((q) => resultBySlug.get(q.slug)).filter(Boolean)
+      .filter((r, i, a) => a.findIndex((x) => x.question.slug === r.question.slug) === i);
+    if (!resList.length) continue;
+    const top = stocks.filter((s) => s.cat === c.key && s.ranks[lastW] != null && s.ranks[lastW] <= LIST_TOP);
     for (const s of top) {
-      const cands = (res.responses || []).filter((r) => r.status === 'ok' && (r.entities || []).some((e) => e.id === s.eid))
-        .map((r) => ({ r, rank: r.entities.find((e) => e.id === s.eid).rank }))
-        .sort((a, b) => a.rank - b.rank || (weightOf.get(b.r.model_id) || 0) - (weightOf.get(a.r.model_id) || 0));
-      for (const { r } of cands) {
-        const text = excerpt(r.response_text, [s.name]);
-        if (text) { reports[s.id] = { q: res.question.text, slug: q.slug, model: r.model_id, text, week: r.week_start }; break; }
+      let best = null;
+      for (const res of resList) {
+        for (const r of res.responses || []) {
+          if (r.status !== 'ok') continue;
+          const ent = (r.entities || []).find((e) => e.id === s.eid);
+          if (!ent) continue;
+          const hit = excerpt(r.response_text, [s.name, ent.name]);
+          if (!hit) continue;
+          const sc = hit.score + 0.05 * Math.min(10, (ent.rank || 1) - 1) - 0.02 * (weightOf.get(r.model_id) || 0);
+          if (!best || sc < best.sc) best = { sc, q: res.question, model: r.model_id, text: hit.text, week: r.week_start };
+        }
       }
+      if (best) reports[s.id] = { q: best.q.text, slug: best.q.slug, model: best.model, text: best.text, week: best.week };
     }
   }
 

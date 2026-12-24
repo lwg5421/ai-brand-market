@@ -10,7 +10,8 @@
     "dev": "npm run build && npm run db:local && wrangler dev --port 8787",
     "test:server": "node --test server/test/core.test.mjs",
     "test:search": "node --test tests/search_unit.mjs",
-    "deploy": "npm run build && wrangler d1 migrations apply ai-brand-market --remote && wrangler deploy"
+    "deploy": "npm run build && wrangler d1 migrations apply ai-brand-market --remote && wrangler deploy",
+    "test:quote": "node --test tests/quote_unit.mjs"
   },
   "devDependencies": {
     "wrangler": "4.176.0"
