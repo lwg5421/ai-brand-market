@@ -1484,3 +1484,54 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
   .watch-btn:hover { border-color: #d3d6dd; color: var(--ink); }
   .watch-btn[aria-pressed="true"]:hover { color: var(--rise-ink); }
 }
+
+/* ======================================================================
+ * 걸어 두는 주문 (12/24): 주문 방식(시장가·지정가·예약), 1주 바로 사기, 걸어 둔 주문 목록
+ * ====================================================================== */
+.kind-row { display: flex; align-items: center; gap: 4px; margin: 4px 0 10px; }
+.kind-row .seg { margin: 0; }
+.kind-seg button { min-height: 34px; padding: 0 16px; font-size: var(--fs-sm); }
+.kind-seg button:disabled { color: #b4b8c1; cursor: not-allowed; }
+.field-label { display: flex; align-items: center; gap: 2px; margin: 12px 0 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
+form[data-form="order"] .amount input { font-size: var(--fs-2xl); }
+form[data-form="order"] .quick { margin: 10px 0 4px; }
+form[data-form="order"] .info-rows { margin-top: 12px; }
+.order-when { min-height: 20px; margin: 0 0 6px; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
+
+/* 1주 바로 사기: 처음 누르면 낼 금액을 보여 주고(빨간 테두리), 한 번 더 누르면 삼 */
+.quick-buy {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1.5px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.quick-buy .qb-amt { color: var(--ink-2); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
+.quick-buy.armed { border-color: var(--rise); background: var(--rise-bg); color: var(--rise-ink); }
+.quick-buy.armed .qb-amt { color: var(--rise-ink); }
+.quick-buy:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (hover: hover) and (pointer: fine) { .quick-buy:not(.armed):not(:disabled):hover { background: var(--press); } }
+@media (max-width: 1023.98px) {
+  .app[data-page="stock"].has-cta:has(.quick-buy) { padding-bottom: calc(162px + env(safe-area-inset-bottom)); }
+}
+
+/* 걸어 둔 주문 목록 (종목 화면, 내 자산) */
+.order-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.order-row:first-child { border-top: 0; padding-top: 4px; }
+.order-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.order-head { font-weight: 700; font-size: var(--fs-md); }
+.order-head .badge { margin: 0 2px 0 0; }
+.order-name { color: var(--ink); font-weight: 700; text-decoration: none; }
+.order-name:hover { text-decoration: underline; }
+.order-row .row-sub { white-space: normal; }
+.order-row .btn { flex: none; }

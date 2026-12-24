@@ -88,6 +88,12 @@ def tx_count(page):
     return len(((s or {}).get("live") or {}).get("tx", []))
 
 
+def reserve_btn(page):
+    """휴장(일요일, 결과 대기): 사기 버튼이 지금 값으로 사지 않고 '예약 사기'(다음 장에 사도록 예약)로 바뀌었는지"""
+    b = page.locator("button[data-side=buy]")
+    return b.count() == 1 and b.inner_text().strip() == "예약 사기" and b.get_attribute("data-kind") == "next"
+
+
 def open_buy(page):
     page.click("button[data-side=buy]")
     page.wait_for_selector("#amt")
@@ -181,12 +187,12 @@ with sync_playwright() as p:
     page.clock.fast_forward(25000)
     page.wait_for_timeout(300)
     check(page.locator("#amt").count() == 0 and "휴장" in (page.text_content("#toast") or ""), "열어 둔 사기 창은 저절로 닫히고 휴장이라고 알려 줌")
-    check(not page.is_enabled("button[data-side=buy]"), "새로 고치지 않아도 사기 버튼이 잠김")
+    check(reserve_btn(page), "새로 고치지 않아도 사기 버튼이 '예약 사기'로 바뀜 (지금 값으로는 못 삼)")
     page.clock.set_system_time(datetime.datetime(2026, 12, 28, 0, 0, 30, tzinfo=KST))
     page.clock.fast_forward(25000)
     page.wait_for_timeout(300)
     if is_server:
-        check(not page.is_enabled("button[data-side=buy]"), "서버판: 월요일이어도 새 결과가 들어오기 전이면 잠긴 채")
+        check(reserve_btn(page), "서버판: 월요일이어도 새 결과가 들어오기 전이면 '예약 사기' 그대로 (지금 값으로는 못 삼)")
         print("4) 서버판: 결과 대기 중 서버에 새 결과가 오면")
         newer = {"week": None}
 
@@ -220,7 +226,8 @@ with sync_playwright() as p:
         page.wait_for_timeout(800)
         check(page.evaluate("window.__alive") == 2, "같은 주로는 두 번 새로 열지 않음 (되풀이 방지)")
     else:
-        check(page.is_enabled("button[data-side=buy]"), "월요일이 되면 새로 고치지 않아도 사기 버튼이 다시 열림")
+        check(page.is_enabled("button[data-side=buy]") and not reserve_btn(page) and page.inner_text("button[data-side=buy]").strip() == "사기",
+              "월요일이 되면 새로 고치지 않아도 사기 버튼이 다시 열림")
     ctx.close()
     check(not errors, f"페이지 오류 없음 {errors[:3]}")
     browser.close()

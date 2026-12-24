@@ -378,9 +378,10 @@ with sync_playwright() as p:
     page.wait_for_selector("text=상장 종목")
     click_row(page, STOCK_RE)
     page.wait_for_selector("button[data-side=buy]")
-    check(page.is_disabled("button[data-side=buy]"), "일요일에는 사기 버튼이 잠김")
-    bg = page.eval_on_selector("button[data-side=buy]", "b => getComputedStyle(b).backgroundColor")
-    check(bg == "rgb(201, 204, 211)", f"잠긴 사기 버튼은 회색으로 보임 ({bg})")
+    buy_btn = page.locator("button[data-side=buy]")
+    check(buy_btn.inner_text().strip() == "예약 사기" and buy_btn.get_attribute("data-kind") == "next" and page.locator(".quick-buy").count() == 0,
+          "일요일에는 지금 값으로 살 수 없고, 사기 버튼이 '예약 사기'로 바뀜 (1주 바로 사기 없음)")
+    check("예약할 수 있어요" in page.inner_text(".cta-note"), "휴장 안내에 다음 장에 사도록 예약할 수 있다고 보임")
     note = page.eval_on_selector(".cta-note", "n => n.getBoundingClientRect().bottom")
     btn_top = page.eval_on_selector("button[data-side=buy]", "b => b.getBoundingClientRect().top")
     check(note <= btn_top, "휴장 안내가 버튼과 겹치지 않음")
@@ -388,6 +389,17 @@ with sync_playwright() as p:
     bar_top = page.eval_on_selector(".cta-bar", "b => b.getBoundingClientRect().top")
     check(t_box <= bar_top, "알림이 아래 버튼을 가리지 않음")
     page.screenshot(path=str(OUT / "10_일요일.png"))
+    buy_btn.click()
+    page.wait_for_selector("form[data-form=order] #oamt")
+    kinds = page.eval_on_selector_all("#sheet-root .kind-seg button", "bs => bs.map(b => [b.dataset.kind, b.disabled, b.getAttribute('aria-pressed')])")
+    check(kinds and all(k[1] for k in kinds if k[0] != "next") and ["next", False, "true"] in kinds and "예약해서 살까요" in page.inner_text("#sheet-title"),
+          f"예약 사기를 누르면 예약 창이 열리고 시장가·지정가는 꺼져 있음 ({kinds})")
+    page.click("#sheet-root [data-q='100000']")
+    page.click("#order-go")
+    page.wait_for_function("(document.querySelector('#toast') || {}).textContent.includes('예약을 걸었어요')", timeout=15000)
+    page.wait_for_selector("#my-orders .order-row")
+    check("예약" in page.inner_text("#my-orders") and "100,000원어치" in page.inner_text("#my-orders"), "일요일에 건 예약이 종목 화면에 보임")
+    page.screenshot(path=str(OUT / "10b_일요일_예약.png"))
     ctx.close()
 
     # ---------- 데이터가 늦게 들어온 경우 ----------

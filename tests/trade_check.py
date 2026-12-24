@@ -16,8 +16,15 @@
    받은 수량 = 보인 수량, 산 뒤 1주 값 = 보인 '주문 뒤 가격', 팔 때 늘어난 현금 = 보인 금액 - 수수료.
    서버판: 다른 기기(로그인하지 않은 브라우저)에서도 몇 초 안에 값이 같이 움직이고, 산 만큼 다 팔면 값이 제자리로 돌아옴.
    서버판: 누르는 사이 다른 참가자의 거래로 값이 1% 안에서 오르면, 금액으로 살 때 금액은 그대로이고 줄어든 수량을 알림으로 알려 줌.
+5) 걸어 두는 주문과 1주 바로 사기 (휴대폰 크기):
+   1주 바로 사기는 처음 누르면 낼 금액(1주 값 + 수수료)만 보이고, 한 번 더 누르면 그 금액으로 1주, 5초가 지나면 처음 상태로.
+   지정가 사기: 주문 금액·수수료·묶이는 현금이 맞고, 걸면 목록에 보이며, 값이 그 가격 아래로 내려오면 체결하고 알림.
+   지정가 팔기: 묶인 수량은 바로 팔 수 없고, 값이 오르면 체결(서버판은 다른 참가자가 사서 값을 올리면 서버가 체결하고 화면이 알림).
+   예약: 다음 결과가 나온 뒤 첫 장에 금액만큼. 내 자산에 걸어 둔 주문·묶인 현금·끝난 주문, 취소하면 풀림.
+   서버 없는 판: 일요일(휴장)에는 사기 버튼이 '예약 사기'가 되고 예약만 걸 수 있음.
 필요: pip install playwright
 """
+import datetime
 import functools
 import http.server
 import json
@@ -54,6 +61,7 @@ else:
     base = f'http://127.0.0.1:{server.server_address[1]}'
     SERVER = False
 ENGINE = os.environ.get('E2E_ENGINE', 'chromium')
+KST = datetime.timezone(datetime.timedelta(hours=9))
 PV = '' if SERVER else '?preview=1'
 STORE = 'ai-brand-market.v1'
 results = []
@@ -484,6 +492,215 @@ with sync_playwright() as p:
             pg.wait_for_timeout(150)
             ch = pg.evaluate(CHART)
             check(f'휴대폰: {k}분 봉 막대 {ch["bodies"]}개(40개 안쪽)', ch and 2 <= ch['bodies'] <= 40, str(ch and ch['bodies']))
+        c.close()
+
+    # ---------- 5. 걸어 두는 주문(지정가·예약)과 1주 바로 사기 ----------
+    c, pg = ctx(390, 844)
+    start(pg, '주문시험')
+    hrefs5 = buyable_stocks(pg)
+    h5 = None
+    for cand in (hrefs5[5:] + hrefs5[:5]):  # 미리보기의 가짜 거래가 몰리는 업종 1~3위는 뒤로
+        pg.goto(cand)
+        ready(pg)
+        settle(pg)
+        if pg.locator('.quick-buy').count() and not pg.locator('.quick-buy').is_disabled():
+            h5 = cand
+            break
+    check('1주 바로 사기 버튼이 있는 종목 찾음', h5 is not None)
+    sid5 = pg.evaluate('PAGE.id')
+    me5 = lambda: pg.evaluate(f"JSON.parse(localStorage.getItem('{STORE}')).live")
+    qty5 = lambda st: (st['pos'].get(sid5) or {'qty': 0})['qty']
+    toast_has = lambda t, ms=30000: pg.wait_for_function("(t) => (document.querySelector('#toast') || {}).textContent.includes(t)", arg=t, timeout=ms)
+    clear_toast = lambda: pg.evaluate("(() => { const t = document.querySelector('#toast'); if (t) t.textContent = ''; })()")
+    is_armed = lambda: 'armed' in (pg.get_attribute('.quick-buy', 'class') or '')
+
+    def sheet_closed():
+        pg.wait_for_function("!document.querySelector('#sheet-root .sheet')", timeout=30000)
+        pg.wait_for_timeout(250)
+
+    # 1주 바로 사기
+    qb = pg.locator('.quick-buy')
+    box = qb.bounding_box()
+    btn_top = pg.eval_on_selector('button[data-side=buy]', 'b => b.getBoundingClientRect().top')
+    check('1주 바로 사기 버튼: 사기 버튼 위, 화면 안에 1주 값과 함께', box and 0 <= box['y'] and box['y'] + box['height'] <= btn_top + 1 and money(qb.inner_text()), str(box))
+    s_a = me5()
+    qb.click()
+    pg.wait_for_timeout(150)
+    lab = qb.inner_text()
+    check(f'처음 누르면 낼 금액만 보이고 아직 사지 않음: {lab!r}', is_armed() and re.search(r'1주 [\d,]+원 \+ 수수료 [\d,]+원', lab) and me5()['cash'] == s_a['cash'], lab)
+    want = None
+    for _ in range(5):  # 누르는 사이 값이 바뀌면 바뀐 금액을 다시 보여 주므로, 그 금액으로 다시 누름
+        if not is_armed():
+            qb.click()
+            pg.wait_for_timeout(150)
+        m_ = re.search(r'1주 ([\d,]+)원 \+ 수수료 ([\d,]+)원', qb.inner_text())
+        if not m_:
+            continue
+        clear_toast()
+        qb.click()
+        try:
+            toast_has('1주 샀어요', 8000)
+            want = int(m_.group(1).replace(',', '')) + int(m_.group(2).replace(',', ''))
+            break
+        except Exception:
+            pass
+    s_b = me5()
+    check(f'한 번 더 누르면 1주를 사고, 줄어든 현금 = 보인 금액({want if want is None else format(want, ",")}원)',
+          want is not None and round(s_a['cash'] - s_b['cash']) == want and abs(qty5(s_b) - qty5(s_a) - 1) < 1e-9, f"{s_a['cash'] - s_b['cash']} {qty5(s_b) - qty5(s_a)}")
+    pg.wait_for_timeout(300)
+    qb.click()
+    armed0 = is_armed()
+    pg.wait_for_timeout(5600)
+    check('5초 안에 다시 누르지 않으면 처음 상태로 (사지 않음)', armed0 and not is_armed() and '1주 바로 사기' in qb.inner_text() and me5()['cash'] == s_b['cash'], qb.inner_text())
+
+    # 지정가 사기: 값을 올려 둔 뒤 지금 값보다 1% 낮게 걸고, 내가 다 팔아 값이 내려오면 체결
+    open_side(pg, 'buy')
+    unit(pg, 'won')
+    pg.fill('#amt', '2000000')
+    pg.dispatch_event('#amt', 'input')
+    go_exact(pg)
+    open_side(pg, 'buy')
+    kinds = pg.eval_on_selector_all('#sheet-root .kind-seg button', "bs => bs.map(b => [b.dataset.kind, b.disabled, b.getAttribute('aria-pressed')])")
+    check('사기 창에 주문 방식: 시장가(고른 상태)·지정가·예약', [k[0] for k in kinds] == ['market', 'limit', 'next'] and not any(k[1] for k in kinds) and kinds[0][2] == 'true', str(kinds))
+    pg.click('#sheet-root .kind-seg [data-kind=limit]')
+    pg.wait_for_selector('#opx')
+    pg.click('#sheet-root [data-pq="-0.01"]')
+    pg.wait_for_timeout(150)
+    px = int(pg.input_value('#opx').replace(',', ''))
+    q_in = pg.input_value('#oamt')
+    o_sum, o_fee, o_held = money(pg.inner_text('#o-sum'))[0], money(pg.inner_text('#o-fee'))[0], money(pg.inner_text('#o-held'))[0]
+    when = pg.inner_text('#o-when')
+    check(f'지정가 창: 1주 {px:,}원 × 1주 = 주문 금액 {o_sum:,}원, 수수료 {o_fee:,}원, 묶이는 현금 = 둘의 합',
+          q_in == '1' and o_sum == px and o_fee == int(px * 0.003 + 0.5) and o_held == o_sum + o_fee, f'{q_in} {o_sum} {o_fee} {o_held}')
+    check('지정가 창: 지금 값보다 낮으면 그 값이 될 때까지 기다린다고 알려 줌', f'{px:,}원 이하가 되면 1주를 한 번에 사요' in when and '까지 기다려요' in when, when)
+    clear_toast()
+    pg.click('#order-go')
+    toast_has('지정가 주문을 걸었어요')
+    msg = pg.inner_text('#toast')
+    sheet_closed()
+    s_c = me5()
+    od = s_c.get('orders') or []
+    check(f'지정가 주문이 걸림: {msg}', len(od) == 1 and od[0]['kind'] == 'limit' and od[0]['side'] == 'buy' and od[0]['px'] == px and od[0]['qty'] == 1 and f'{px:,}원 이하' in msg, str(od))
+    rows = pg.locator('#my-orders .order-row')
+    rtxt = rows.first.inner_text() if rows.count() else ''
+    check('종목 화면에 걸어 둔 주문: 지정가 · 사기 1주 · 조건 · 묶인 현금 · 취소 버튼',
+          rows.count() == 1 and all(x in rtxt for x in ('지정가', '사기', '1주', f'1주 {px:,}원 이하', f'묶인 현금 {o_held:,}원', '취소')), rtxt)
+    held_fact = pg.evaluate("[...document.querySelectorAll('.cta-facts div')].map(d => d.textContent.trim()).find(t => t.startsWith('주문에 묶인 현금')) || ''")
+    check(f'주문 칸에 주문에 묶인 현금: {held_fact}', money(held_fact) == [o_held], held_fact)
+    if SERVER:
+        tok5 = pg.evaluate(f"JSON.parse(localStorage.getItem('{STORE}')).server.token")
+        so = ((api('GET', '/api/me', token=tok5)[1].get('me') or {}).get('live') or {}).get('orders') or []
+        check('서버에도 같은 주문이 있음', len(so) == 1 and so[0]['oid'] == od[0]['oid'], str(so)[:200])
+    open_side(pg, 'sell')
+    pg.click("[data-q='all']")
+    clear_toast()
+    go_exact(pg)
+    toast_has('지정가 주문이 체결됐어요')
+    news = pg.inner_text('#toast')
+    pg.wait_for_timeout(400)
+    s_d = me5()
+    lg = [o for o in (s_d.get('orderLog') or []) if o['oid'] == od[0]['oid']]
+    check(f'다 팔아 값이 {px:,}원 아래로 내려오면 지정가 사기가 체결되고 알려 줌: {news}',
+          lg and lg[0]['end'] == 'filled' and lg[0]['price'] <= px and abs(qty5(s_d) - 1) < 1e-9 and not (s_d.get('orders') or []), f'{lg} {qty5(s_d)}')
+    check('체결되면 걸어 둔 주문 줄과 묶인 현금이 사라짐', pg.locator('#my-orders').count() == 0 and '주문에 묶인' not in pg.inner_text('.cta-bar'))
+
+    # 지정가 팔기: 묶인 수량은 바로 팔 수 없고, 값이 오르면 체결
+    open_side(pg, 'sell')
+    pg.click('#sheet-root .kind-seg [data-kind=limit]')
+    pg.wait_for_selector('#opx')
+    pg.click('#sheet-root [data-pq="0.01"]')
+    pg.wait_for_timeout(150)
+    spx = int(pg.input_value('#opx').replace(',', ''))
+    when = pg.inner_text('#o-when')
+    check('지정가 팔기 창: 지금 값보다 높으면 그 값 이상이 될 때까지 기다린다고 알려 줌', f'{spx:,}원 이상이 되면 1주를 한 번에 팔아요' in when, when)
+    clear_toast()
+    pg.click('#order-go')
+    toast_has('지정가 주문을 걸었어요')
+    sheet_closed()
+    sell_oid = [o for o in (me5().get('orders') or []) if o['side'] == 'sell'][0]['oid']
+    open_side(pg, 'sell')
+    err = pg.inner_text('#sheet-root #trade-err')
+    check(f'팔기 주문에 묶인 수량은 지금 값으로 팔 수 없음: {err}', '묶여 있어요' in err and pg.is_disabled('#trade-go'), err)
+    pg.keyboard.press('Escape')
+    sheet_closed()
+    clear_toast()
+    if SERVER:
+        _, ot = api('POST', '/api/players', {'nick': '값올리는사람'})
+        other = ot.get('token')
+        st_, r_ = api('POST', '/api/trade', {'id': sid5, 'side': 'buy', 'amount': 2000000}, other)
+        check('다른 참가자가 200만 원어치 삼 (값이 약 2% 오름)', st_ == 200, str(r_)[:200])
+    else:
+        open_side(pg, 'buy')
+        unit(pg, 'won')
+        pg.fill('#amt', '2000000')
+        pg.dispatch_event('#amt', 'input')
+        go_exact(pg)
+    toast_has('지정가 주문이 체결됐어요', 40000)
+    news = pg.inner_text('#toast')
+    pg.wait_for_timeout(400)
+    lg = [o for o in (me5().get('orderLog') or []) if o['oid'] == sell_oid]
+    check(f"값이 {spx:,}원 위로 오르면 {'서버가' if SERVER else '이 기기가'} 지정가 팔기를 체결하고 화면이 알려 줌: {news}",
+          lg and lg[0]['end'] == 'filled' and lg[0]['price'] >= spx and '팔았어요' in news, str(lg))
+
+    # 예약 사기: 다음 결과가 나온 뒤 첫 장에 금액만큼
+    open_side(pg, 'buy')
+    pg.click('#sheet-root .kind-seg [data-kind=next]')
+    pg.wait_for_selector('form[data-form=order] #oamt')
+    pg.click("#sheet-root [data-q='100000']")
+    pg.wait_for_timeout(150)
+    n_fee, n_held = money(pg.inner_text('#o-fee'))[0], money(pg.inner_text('#o-held'))[0]
+    when = pg.inner_text('#o-when')
+    check('예약 창: 10만 원 + 수수료 300원이 묶이고, 다음 결과가 나온 뒤 첫 장에 산다고 알려 줌',
+          n_fee == 300 and n_held == 100300 and '결과가 나온 뒤 첫 장에' in when and '100,000원어치 사요' in when, f'{n_fee} {n_held} {when}')
+    clear_toast()
+    pg.click('#order-go')
+    toast_has('예약을 걸었어요')
+    sheet_closed()
+    nx = [o for o in (me5().get('orders') or []) if o['kind'] == 'next']
+    check('예약이 걸림 (10만 원어치 사기)', len(nx) == 1 and nx[0]['amount'] == 100000 and nx[0]['side'] == 'buy', str(nx))
+
+    # 내 자산: 걸어 둔 주문, 묶인 현금, 끝난 주문, 거래 내역의 주문 방식
+    pg.goto(base + '/#/me')
+    ready(pg)
+    settle(pg)
+    pg.wait_for_selector('#me-orders .order-row')
+    mtxt = pg.inner_text('#me-orders')
+    check('내 자산에 걸어 둔 주문(종목 이름과 함께)', pg.locator('#me-orders .order-row').count() == 1 and '예약' in mtxt and '100,000원어치' in mtxt and pg.locator('#me-orders .order-name').count() == 1, mtxt)
+    body = pg.inner_text('#app')
+    check('현금 줄에 주문에 묶인 금액', '주문에 묶인 100,300원' in body)
+    done = pg.evaluate("[...document.querySelectorAll('#app li.row')].map(li => li.textContent.replace(/\\s+/g, ' ').trim()).filter(t => /지정가/.test(t))")
+    check('끝난 주문과 거래 내역에 지정가로 사고판 것이 보임', len([t for t in done if '체결' in t]) >= 2 and len([t for t in done if '샀어요' in t or '팔았어요' in t]) >= 2, str(done[:6]))
+    clear_toast()
+    pg.click('#me-orders [data-action=order-cancel]')
+    toast_has('주문을 취소했어요')
+    pg.wait_for_timeout(400)
+    check('취소하면 목록에서 빠지고 묶인 현금이 풀림', pg.locator('#me-orders').count() == 0 and not (me5().get('orders') or []) and '주문에 묶인' not in pg.inner_text('#app'))
+    if SERVER:
+        api('POST', '/api/trade', {'id': sid5, 'side': 'sell', 'all': True}, other)  # 치우기: 다른 참가자가 다 팔아 값을 제자리로
+    c.close()
+
+    # 일요일(휴장): 사기 버튼이 '예약 사기'가 되고 예약만 (서버 없는 판: 이 기기의 시계를 일요일로)
+    if not SERVER:
+        c = br.new_context(viewport={'width': 390, 'height': 844}, locale='ko-KR', timezone_id='Asia/Seoul')
+        pg = c.new_page()
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.clock.install(time=datetime.datetime(2026, 12, 27, 12, 0, 0, tzinfo=KST))
+        start(pg, '일요일예약')
+        hs = buyable_stocks(pg)
+        pg.goto(hs[min(5, len(hs) - 1)])
+        ready(pg)
+        settle(pg)
+        b_ = pg.locator('button[data-side=buy]')
+        check("일요일: 사기 버튼이 '예약 사기', 1주 바로 사기 없음", b_.inner_text().strip() == '예약 사기' and pg.locator('.quick-buy').count() == 0, b_.inner_text())
+        b_.click()
+        pg.wait_for_selector('form[data-form=order] #oamt')
+        kinds = pg.eval_on_selector_all('#sheet-root .kind-seg button', "bs => bs.map(b => [b.dataset.kind, b.disabled, b.getAttribute('aria-pressed')])")
+        check('일요일 예약 창: 시장가·지정가는 꺼지고 예약만', all(k[1] for k in kinds if k[0] != 'next') and ['next', False, 'true'] in kinds, str(kinds))
+        pg.click("#sheet-root [data-q='100000']")
+        pg.click('#order-go')
+        pg.wait_for_function("(document.querySelector('#toast') || {}).textContent.includes('예약을 걸었어요')", timeout=15000)
+        nx = [o for o in (pg.evaluate(f"JSON.parse(localStorage.getItem('{STORE}')).live").get('orders') or [])]
+        check('일요일에도 예약이 걸림', len(nx) == 1 and nx[0]['kind'] == 'next', str(nx))
         c.close()
 
     check('페이지 오류 없음', not errs, str(errs[:3]))

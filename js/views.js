@@ -86,6 +86,12 @@
         after: ['주문 뒤 가격', '내 주문이 끝난 뒤 이 종목의 값이에요. 다른 사람이 거래하지 않으면 몇 시간에 걸쳐 기준가 쪽으로 돌아가요.'],
         aiVotes: ['AI 큰손 의견', '최근 4주 동안 이 업종 질문에 AI마다 답한 횟수 가운데 이 브랜드를 언급한 횟수예요. 4번에 1번 이상 언급했으면 ‘추천’, 2번에 1번 이상이면 ‘자주 추천’이에요.'],
         sources: ['AI가 참고한 출처', '이 질문에 답하면서 AI가 링크로 단 사이트예요. 같은 답에서 여러 번 인용해도 한 번으로 셌어요.'],
+        orderKind: ['주문 방식', `시장가는 지금 값으로 바로 사고팔아요. 지정가는 1주 가격을 정해 두면 값이 그만큼 됐을 때 ${SERVER ? '서버가 대신' : '이 기기가'} 사고팔아요(이번 주 장이 끝날 때까지). 예약은 다음 결과가 나오면 첫 장에 그때 값으로 사고팔아요.`],
+        limit: ['지정가', `1주 가격을 정해 두면, 1주 평균 가격이 그 값 이하(살 때)·이상(팔 때)이 될 때 정한 수량을 한 번에 사고팔아요. ${SERVER ? '화면을 닫아 둬도 서버가 체결해요. ' : ''}이번 주 장이 끝나는 토요일 밤 12시까지 체결되지 않으면 저절로 취소돼요.`],
+        next: ['예약', '다음 측정 결과가 나오면 첫 장에 그때 값으로 사고팔아요. 일요일(휴장)에도 걸 수 있어요. 다음 주 값은 아직 모르니 살 때는 금액으로 정해요.'],
+        held: ['묶이는 현금', '주문을 걸어 둔 동안 이 금액은 다른 주문이나 사고팔기에 쓸 수 없어요. 체결되면 실제로 낸 금액만 빠지고 나머지는 풀려요. 취소하면 바로 풀려요.'],
+        heldQty: ['묶이는 수량', '팔기 주문을 걸어 둔 동안 이 수량은 따로 팔 수 없어요. 취소하면 바로 풀려요.'],
+        quickBuy: ['1주 바로 사기', '지금 값으로 1주를 바로 사요. 처음 누르면 낼 금액을 보여 주고, 한 번 더 누르면 사요.'],
       };
       return T[key] || null;
     }
@@ -94,6 +100,42 @@
       const t = termText(key);
       return t ? `<button type="button" class="info" data-term="${key}" aria-label="${esc(t[0])} 설명" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/></svg></button>` : '';
     };
+
+    /* ---------- 걸어 둔 주문 (지정가, 예약) ---------- */
+
+    // 지정가가 끝나는 때(일요일 0시) → '12월 26일(토) 밤 12시'
+    function endText(until) {
+      const d = new Date(until - 1 + 9 * 3600 * 1000);
+      return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${'일월화수목금토'[d.getUTCDay()]}) 밤 12시`;
+    }
+    const nextOpenText = () => (isStale() ? '새 결과가 들어오면 첫 장에' : `${md(addDays(M.weeks[LAST], 8))} 월요일 결과가 나온 뒤 첫 장에`);
+    // 주문 한 줄의 글: { kind: '지정가', side: '사기', what: '3주', cond: '1주 32,600원 이하, 12월 26일(토) 밤 12시까지' }
+    function orderText(o) {
+      const isBuy = o.side === 'buy';
+      return {
+        kind: o.kind === 'limit' ? '지정가' : '예약',
+        side: isBuy ? '사기' : '팔기',
+        what: o.amount != null ? `${won(o.amount)}어치` : `${qtyFmt(o.qty)}주`,
+        cond: o.kind === 'limit' ? `1주 ${won(o.px)} ${isBuy ? '이하' : '이상'}, ${endText(o.until)}까지` : nextOpenText(),
+      };
+    }
+    // opts: { names: 종목 이름도 보임 (내 자산) }
+    function orderList(ctx, list, opts = {}) {
+      return `<ul class="list order-list">${list.map((o) => {
+        const t = orderText(o);
+        const s = M.stockById.get(o.id);
+        const hold = o.side === 'buy' ? `묶인 현금 ${won(E.orders.cash(M, o))}` : `묶인 수량 ${qtyFmt(o.qty)}주`;
+        return `<li class="order-row" data-oid="${esc(o.oid)}">
+          <span class="order-main">
+            ${opts.names && s ? `<a class="order-name" href="${esc(link.stock(s))}">${esc(s.name)}</a>` : ''}
+            <span class="order-head"><span class="badge">${t.kind}</span> <span class="${o.side === 'buy' ? 'up' : 'down'}">${t.side}</span> ${esc(t.what)}</span>
+            <span class="row-sub">${esc(t.cond)}</span>
+            <span class="row-sub num">${esc(hold)}</span>
+          </span>
+          <button class="btn small soft" type="button" data-action="order-cancel" data-oid="${esc(o.oid)}" aria-label="${esc(`${s ? s.name + ' ' : ''}${t.kind} ${t.side} ${t.what} 주문 취소`)}">취소</button>
+        </li>`;
+      }).join('')}</ul>`;
+    }
 
     /* ---------- 주소 ---------- */
 
@@ -1220,6 +1262,7 @@
       const drift = M.expectedDrift(s, w);
       const listed = M.isListed(s, w);
       const pos = ctx.pf ? ctx.pf.pos[s.id] : null;
+      const myOrders = ctx.pf && ctx.pf.orders ? ctx.pf.orders.filter((o) => o.id === s.id) : [];
       const series = priceSeries(s, w);
 
       const rankText = rank == null ? '순위권 밖' : `${rank}위`;
@@ -1251,20 +1294,29 @@
         else if (!listed) note = M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
         const canBuy = ctx.canTrade && listed && p != null;
         const canSell = ctx.canTrade && !!pos && p != null;
+        // 휴장(일요일, 결과 대기): 다음 장에 사고팔도록 예약만
+        const reserve = !ctx.canTrade && !!ctx.canOrder && p != null;
+        if (reserve) note = `${ctx.closedReason} 다음 장에 사고팔도록 예약할 수 있어요.`;
         const room = p != null ? (ctx.room ? ctx.room(s) : E.maxBuy(M, ctx.pf, s.id, w)) : 0;
+        const held = E.orders.held(M, ctx.pf);
+        // 1주 바로 사기: 버튼에 보이는 금액 = 실제로 낼 금액 (사기 창과 같은 계산)
+        const qb = canBuy && ctx.quickBuy ? ctx.quickBuy(s) : null;
+        const kindAttr = reserve ? ' data-kind="next"' : '';
         cta = `<div class="cta-bar">
           <div class="cta-info"><p class="cta-head">주문</p>
             <dl class="cta-facts">
               <div><dt>1주</dt><dd class="num"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</dd></div>
               <div><dt>가진 현금</dt><dd class="num">${won(ctx.pf.cash)}</dd></div>
+              ${held.cash > 0 ? `<div><dt>주문에 묶인 현금${info('held')}</dt><dd class="num">${won(held.cash)}</dd></div>` : ''}
               <div><dt>더 살 수 있는 금액</dt><dd class="num">${won(room)}</dd></div>
               ${pos ? `<div><dt>가진 수량</dt><dd class="num">${esc(qtyFmt(pos.qty))}주</dd></div>` : ''}
             </dl>
             <p class="small muted" style="margin:0">한 종목은 총자산의 ${Math.round(CFG.maxWeight * 100)}%까지, 수수료 ${(CFG.feeRate * 100).toFixed(1)}%</p>
           </div>
           ${note ? `<p class="cta-note">${esc(note)}</p>` : ''}
-          ${pos ? `<button class="btn fall" data-action="trade" data-side="sell" data-id="${esc(s.id)}" ${canSell ? '' : 'disabled'}>팔기</button>` : ''}
-          <button class="btn rise" data-action="trade" data-side="buy" data-id="${esc(s.id)}" ${canBuy ? '' : 'disabled'}>사기</button>
+          ${qb && qb.ok ? `<button type="button" class="quick-buy" data-action="quick-buy" data-id="${esc(s.id)}"><span class="qb-label">1주 바로 사기</span><span class="qb-amt num">${won(qb.amount)}</span></button>` : ''}
+          ${pos ? `<button class="btn fall" data-action="trade" data-side="sell" data-id="${esc(s.id)}"${kindAttr} ${canSell || reserve ? '' : 'disabled'}>${reserve ? '예약 팔기' : '팔기'}</button>` : ''}
+          <button class="btn rise" data-action="trade" data-side="buy" data-id="${esc(s.id)}"${kindAttr} ${canBuy || reserve ? '' : 'disabled'}>${reserve ? '예약 사기' : '사기'}</button>
         </div>`;
       }
 
@@ -1303,6 +1355,7 @@
       </section>
       ${chart}
       ${posHtml}
+      ${myOrders.length ? `<section class="sec" id="my-orders"><h2 class="sec-title">걸어 둔 주문${info(myOrders.some((o) => o.kind === 'limit') ? 'limit' : 'next')}</h2>${orderList(ctx, myOrders)}</section>` : ''}
       <section class="sec">
         <h2 class="sec-title">이번 주 순위</h2>
         <dl class="facts">
@@ -1426,7 +1479,7 @@
       // 글자
       esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
-      SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn,
+      SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
