@@ -416,14 +416,17 @@
   const pfValue = V.pfValue;
   const indexReturn = V.indexReturn;
 
-  // 시작부터 w까지 주마다 자산 (거래 기록을 다시 적용)
+  // 시작부터 w까지 주마다 자산 (거래 기록과 받은 배당을 다시 적용)
   function valueHistory(pf, fromW, toW) {
     const out = [];
     const txs = pf.tx.slice();
+    const divs = pf.div || [];
     let cash = CFG.startCash;
     const pos = {};
     let k = 0;
+    let d = 0;
     for (let w = fromW; w <= toW; w++) {
+      while (d < divs.length && weekIndex(divs[d].week) <= w) cash += divs[d++].amount;
       while (k < txs.length && weekIndex(txs[k].week) <= w) {
         const t = txs[k++];
         if (t.side === 'buy') { cash -= t.amount + t.fee; pos[t.id] = (pos[t.id] || 0) + t.qty; }
@@ -739,6 +742,16 @@
     const say = () => toast(news.length === 1 ? newsText(news[0]) : `걸어 둔 주문 ${news.length}개가 끝났어요. 내 자산에서 확인해 보세요.`, 4500);
     if (later) setTimeout(say, later);
     else say();
+  }
+  // AI 첫 답 배당: 서버판은 서버가 주고, 그 밖에는 이 기기가 같은 규칙(engine.js payDividends)으로 받습니다.
+  // 새 결과를 처음 볼 때, 그 주에 사고팔거나 주문이 체결되기 전에 받아야 해서 화면을 열자마자 부릅니다. 결과: 이번에 받은 기록
+  function payLocalDividends() {
+    if (!S || !S.live || serverPlay()) return [];
+    const r = E.payDividends(M, S.live, LAST);
+    if (r.state === S.live) return [];
+    S.live = r.state;
+    save();
+    return r.paid;
   }
   // 서버가 없는 판: 이 기기가 같은 규칙으로 체결하고, 이번 주 장이 끝난 지정가를 끝냅니다. 결과: 일어난 일 목록
   function runLocalOrders(quiet, later) {
@@ -1640,7 +1653,11 @@
     const pf = S.live;
     const startW = weekIndex(pf.startWeek);
     const hist = valueHistory(pf, startW, LAST).map((p) => ({ label: weekDate(M.weeks[p.w]), v: p.v, w: p.w }));
-    const txs = pf.tx.slice().reverse().slice(0, 30);
+    // 거래 내역: 사고판 기록과 받은 배당을 시간 순서로 (배당은 그 주 결과가 나올 때라 그 주 거래보다 앞)
+    const txs = pf.tx.map((t, i) => ({ t, w: weekIndex(t.week), o: 1, i }))
+      .concat((pf.div || []).map((d, i) => ({ d, w: weekIndex(d.week), o: 0, i })))
+      .sort((a, b) => a.w - b.w || a.o - b.o || a.i - b.i).reverse().slice(0, 30);
+    const divTotal = E.dividendSum(M, pf);
     const orders = pf.orders || [];
     const heldCash = O.held(M, pf).cash;
     // 최근 끝난 주문 (체결은 거래 내역에도 있으니, 장이 끝나 취소되거나 체결하지 못한 것까지 한눈에)
@@ -1654,7 +1671,7 @@
     <section class="sec">
       <h2 class="sec-title">가진 종목</h2>
       ${holdingsList(ctx)}
-      <div class="row" style="min-height:52px"><span class="pic" data-fam="stone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 9.5v5M17.5 9.5v5"/></svg></span><span class="row-main"><span class="row-name">현금</span>${heldCash > 0 ? `<span class="row-sub">주문에 묶인 ${won(heldCash)}</span>` : ''}</span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
+      <div class="row" style="min-height:52px"><span class="pic" data-fam="stone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.4"/><path d="M6.5 9.5v5M17.5 9.5v5"/></svg></span><span class="row-main"><span class="row-name">현금</span>${heldCash > 0 || divTotal > 0 ? `<span class="row-sub">${[heldCash > 0 ? `주문에 묶인 ${won(heldCash)}` : '', divTotal > 0 ? `받은 배당 ${won(divTotal)} 포함` : ''].filter(Boolean).join(', ')}</span>` : ''}</span><span class="row-end"><span class="row-price num">${won(pf.cash)}</span></span></div>
     </section>
     ${PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
       <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
@@ -1682,7 +1699,13 @@
     </section>`}
     <section class="sec">
       <h2 class="sec-title">거래 내역</h2>
-      ${txs.length ? `<ul class="list">${txs.map((t) => {
+      ${txs.length ? `<ul class="list">${txs.map(({ t, d }) => {
+        if (d) {
+          const one = d.items.length === 1 ? d.items[0] : null;
+          const name = one ? stockName(one[0]) : `${stockName(d.items[0][0])} 외 ${d.items.length - 1}종목`;
+          const sub = one ? `${qtyFmt(one[1])}주 × 1주당 ${won(one[2])} (AI 첫 답 ${V.countText(one[3])})` : `AI 첫 답 ${d.items.map((it) => `${stockName(it[0])} ${V.countText(it[3])}`).join(', ')}`;
+          return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(name)} <span class="div-tag">배당 받았어요</span></span><span class="row-sub">${esc(sub)}</span><span class="row-when">${esc(weekDate(d.week))} 주 결과</span></span><span class="row-end"><span class="row-price num">+${won(d.amount)}</span></span></li>`;
+        }
         const s = M.stockById.get(t.id);
         return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(s ? s.name : t.id)} ${t.side === 'buy' ? '<span class="up">샀어요</span>' : '<span class="down">팔았어요</span>'}${t.kind ? ` <span class="badge">${KIND_NAME[t.kind] || ''}</span>` : ''}</span><span class="row-sub">${esc(qtyFmt(t.qty))}주 × ${won(t.price)}</span><span class="row-when">${esc(weekDate(t.week))} 주</span></span><span class="row-end"><span class="row-price num">${won(t.amount)}</span></span></li>`;
       }).join('')}</ul>` : '<p class="empty">아직 거래가 없어요.</p>'}
@@ -1700,7 +1723,9 @@
     if (!S || !S.live || !S.seenWeek) return;
     const prevW = M.weeks.indexOf(S.seenWeek);
     if (prevW < 0 || prevW >= LAST) { S.seenWeek = M.weeks[LAST]; save(); return; }
-    const before = pfValue(S.live, prevW);
+    // 그사이 받은 AI 첫 답 배당은 이미 현금에 들어 있어서, 지난번 자산에서는 빼고 셈합니다
+    const got = E.dividendSum(M, S.live, prevW, LAST);
+    const before = pfValue(S.live, prevW) - got;
     const after = pfValue(S.live, LAST);
     S.seenWeek = M.weeks[LAST];
     save();
@@ -1711,6 +1736,7 @@
         <p class="reveal-week" id="sheet-title">${esc(weekDate(M.weeks[LAST]))} 측정 결과가 나왔어요</p>
         <p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
         <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
+        ${got > 0 ? `<p class="reveal-div">AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}
       </div>
       <button class="btn block" data-action="close-sheet">확인</button>`, (sheet) => countUp(sheet.querySelector('[data-count]')));
   }
@@ -2361,9 +2387,11 @@
   function checkState(o) {
     const n = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
     const okTx = (t) => t && typeof t.id === 'string' && (t.side === 'buy' || t.side === 'sell') && n(t.amount) && n(t.price) && n(t.qty);
+    const okDiv = (d) => d && M.weeks.includes(d.week) && n(d.amount) && Array.isArray(d.items);
     const okPf = (pf) => pf && n(pf.cash) && pf.pos && typeof pf.pos === 'object' && Array.isArray(pf.tx) && M.weeks.includes(pf.startWeek)
       && Object.entries(pf.pos).every(([id, q]) => M.stockById.has(id) && q && n(q.qty) && n(q.cost))
-      && pf.tx.every(okTx);
+      && pf.tx.every(okTx)
+      && (pf.divWeek == null || M.weeks.includes(pf.divWeek)) && (pf.div == null || (Array.isArray(pf.div) && pf.div.every(okDiv)));
     if (!o || o.v !== 1 || typeof o.nick !== 'string' || !okPf(o.live)) throw new Error('모양');
     return {
       v: 1,
@@ -2485,6 +2513,7 @@
     S = pendingMove;
     pendingMove = null;
     save();
+    payLocalDividends();
     if (SERVER) syncFromServer(); // 서버가 있는 사이트면 가져온 기록을 서버에 새로 저장
     closeSheet();
     const nick = S.nick;
@@ -3025,6 +3054,7 @@
     pollLive();
   }
 
+  payLocalDividends(); // 새 결과의 배당을 먼저 (아래 결과 창과 주문 체결보다 앞)
   if (location.hash.startsWith('#move=')) handleMove();
   else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {

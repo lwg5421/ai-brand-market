@@ -90,7 +90,8 @@ test('옮겨 온 기록 검사: 진짜 거래는 받고, 고친 값은 받지 �
   assert.equal(r.err, undefined);
   assert.equal(r.live.tx[0].note, undefined);
   assert.equal(r.tradeWeek, g.weeks[g.LAST - 1]);
-  assert.ok(Math.abs(r.hold.c - pf.cash) < 1e-6);
+  // 마지막 거래가 지난주라, 이번 주 결과의 AI 첫 답 배당은 서버가 마저 줌
+  assert.ok(Math.abs(r.hold.c - (pf.cash + g.E.dividendOf(g.M, pf.pos, g.LAST).amount)) < 1e-6);
 });
 
 // 거래 기록을 사고팔기 규칙을 거치지 않고 직접 만들어 봄 (공격자가 올리는 기록)
@@ -165,10 +166,131 @@ test('주간 순위: 그 주 수익률로만, 결과가 나온 뒤 들어온 사
   const pr = g.M.price(s, w) / g.M.price(s, w - 1) - 1;
   const fee = Math.round(3_000_000 * g.CFG.feeRate);
   const a = R.list.find((e) => e.id === 'a');
-  const expect = (10_000_000 - fee + 3_000_000 * pr) / (10_000_000 - fee) - 1;
+  const da = Math.round(3_000_000 / g.M.price(s, w - 1) * g.M.dividend(s, w)); // 그 주 AI 첫 답 배당
+  const expect = (10_000_000 - fee + 3_000_000 * pr + da) / (10_000_000 - fee) - 1;
   assert.ok(Math.abs(a.r - expect) < 1e-9, `${a.r} vs ${expect}`);
   if (pr > 0) assert.ok(['a', 'e'].includes(R.list[0].id));
   assert.equal(R.index, g.M.indexReturn(w));
+});
+
+/* ---------- AI 첫 답 배당 ---------- */
+// 다음 주(w+1) 결과에서 AI가 첫 번째로 가장 많이 말한 w주 상장 종목 (배당이 생기는 종목)
+const divStock = (w) => g.M.listed(w).filter((s) => g.M.firstCount(s, w + 1) > 0)
+  .sort((a, b) => g.M.firstCount(b, w + 1) - g.M.firstCount(a, w + 1))[0];
+const buyAt = (pf, s, amount, w) => {
+  const r = g.E.buy(g.M, pf, s.id, amount, w, 1);
+  assert.equal(r.ok, true, r.reason);
+  r.fill.week = g.weeks[w];
+  delete r.fill.w;
+  return r.state;
+};
+
+test('AI 첫 답 배당: 그 주 AI가 첫 번째로 말한 횟수(함께 첫 번째는 나눠 셈) 1번마다 그 전 주 1주 값의 0.03%', () => {
+  const w = g.LAST;
+  const s = divStock(w - 1);
+  assert.ok(s, '배당이 생기는 종목이 있어야 함');
+  let cnt = 0;
+  for (const q of g.DATA.questions) {
+    for (const row of q.first ? q.first.m : []) {
+      const v = row ? row[w] : null;
+      if (v == null || v === -1) continue;
+      const arr = Array.isArray(v) ? v : [v];
+      for (const i of arr) if (q.first.e[i] && q.first.e[i].id === s.id) cnt += 1 / arr.length;
+    }
+  }
+  assert.ok(cnt > 0 && Math.abs(g.M.firstCount(s, w) - cnt) < 1e-9);
+  assert.equal(g.CFG.divRate, 0.0003);
+  assert.ok(Math.abs(g.M.dividend(s, w) - 0.0003 * cnt * g.M.price(s, w - 1)) < 1e-9);
+  assert.equal(g.M.dividend(s, 0), 0);
+  assert.equal(g.M.dividend(s, w + 1), 0); // 아직 재지 않은 주
+});
+
+test('AI 첫 답 배당 받기: 그 전 주가 끝날 때 가진 주식에, 한 번만, 예전 기록은 마지막 거래 주 다음부터', () => {
+  const w0 = g.LAST - 3;
+  const s = divStock(w0);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[w0]);
+  pf = buyAt(pf, s, 2_000_000, w0);
+  const qty = pf.pos[s.id].qty;
+  const want = [w0 + 1, w0 + 2, w0 + 3].map((k) => Math.round(qty * g.M.dividend(s, k)));
+  const r = g.E.payDividends(g.M, pf, g.LAST);
+  assert.deepEqual(r.paid.map((d) => d.amount), want.filter((x) => x > 0));
+  assert.equal(r.state.cash, pf.cash + want.reduce((a, b) => a + b, 0));
+  assert.equal(r.state.divWeek, g.weeks[g.LAST]);
+  assert.equal(g.E.dividendSum(g.M, r.state), want.reduce((a, b) => a + b, 0));
+  assert.equal(g.E.payDividends(g.M, r.state, g.LAST).state, r.state); // 다시 불러도 그대로
+  assert.equal(C.settle(g, r.state), r.state);
+  const old = structuredClone(pf);
+  delete old.divWeek; // 배당이 생기기 전 기록: 마지막 거래 주(w0) 다음부터
+  assert.equal(g.E.payDividends(g.M, old, g.LAST).state.cash, r.state.cash);
+  // 배당을 받지 않고 나중 주에 거래한 기록: 거래한 주까지는 받은 것으로 봄 (지난 주 배당을 지금 가진 주식으로 셈하지 않게)
+  const late = buyAt(pf, firstListed(g.LAST - 1), 100_000, g.LAST - 1);
+  const lr = g.E.payDividends(g.M, late, g.LAST);
+  assert.deepEqual(lr.paid.map((d) => d.week), g.E.dividendOf(g.M, late.pos, g.LAST).amount > 0 ? [g.weeks[g.LAST]] : []);
+});
+
+test('옮겨 온 기록의 배당: 서버가 다시 계산해 맞을 때만 받고, 덜 받은 주는 서버가 마저 줌', () => {
+  const w0 = g.LAST - 3;
+  const s = divStock(w0);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[w0]);
+  pf = buyAt(pf, s, 2_000_000, w0);
+  pf = g.E.payDividends(g.M, pf, g.LAST - 1).state; // 화면: 그 전 주 결과까지 배당을 받고
+  pf = buyAt(pf, firstListed(g.LAST - 1), 500_000, g.LAST - 1); // 그 주에 또 삼
+  const honest = g.E.payDividends(g.M, pf, g.LAST).state;
+  assert.ok(honest.div.length >= 2);
+  const r = C.replay(g, honest);
+  assert.equal(r.err, undefined);
+  assert.ok(Math.abs(r.live.cash - honest.cash) < 1e-6);
+  assert.deepEqual(r.live.div.map((d) => [d.week, d.amount]), honest.div.map((d) => [d.week, d.amount]));
+  assert.equal(r.live.divWeek, g.weeks[g.LAST]);
+  // 지난주 결과까지만 받은 기록: 이번 주 배당은 서버가 마저 줌
+  const r2 = C.replay(g, pf);
+  assert.equal(r2.err, undefined);
+  assert.ok(Math.abs(r2.live.cash - honest.cash) < 1e-6);
+  // 배당 금액을 고치면 거절
+  const forged = structuredClone(honest);
+  forged.div[0].amount += 10_000;
+  forged.cash += 10_000;
+  assert.equal(C.checkPortfolio(g, forged), 'divMath');
+  // 받지 않은 배당을 현금에만 더하면 거절
+  const richer = structuredClone(honest);
+  richer.cash += 5_000;
+  assert.equal(C.checkPortfolio(g, richer), 'cash');
+  // 받았다고 확정하지 않은 주(divWeek 뒤)의 배당을 적으면 거절 (서버가 마저 줄 때 두 번 주게 되므로)
+  const ahead = structuredClone(pf);
+  ahead.div = structuredClone(honest.div);
+  ahead.cash = honest.cash;
+  assert.equal(C.checkPortfolio(g, ahead), 'divWeek');
+  // 예전 기록(배당 칸 없음)도 받고, 마지막 거래 주 다음부터 서버가 줌
+  const old = structuredClone(pf);
+  old.cash -= g.E.dividendSum(g.M, pf);
+  delete old.divWeek;
+  delete old.div;
+  const r3 = C.replay(g, old);
+  assert.equal(r3.err, undefined);
+  assert.equal(r3.live.cash, old.cash + g.E.dividendOf(g.M, old.pos, g.LAST).amount);
+});
+
+test('주간 순위 수익률에 그 주 AI 첫 답 배당이 들어감 (배당을 받기 전 내역이든 받은 뒤 내역이든 같게)', () => {
+  const w = g.LAST;
+  const s = divStock(w - 1);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[w - 1]);
+  pf = buyAt(pf, s, 3_000_000, w - 1);
+  const qty = pf.pos[s.id].qty;
+  const D = Math.round(qty * g.M.dividend(s, w));
+  assert.ok(D > 0);
+  const v0 = pf.cash + qty * g.M.price(s, w - 1);
+  const v1 = pf.cash + qty * g.M.price(s, w) + D;
+  const before = C.holdReturn(g, C.holdOf(pf), w);
+  const after = C.holdReturn(g, C.holdOf(C.settle(g, pf)), w);
+  assert.ok(Math.abs(before - (v1 / v0 - 1)) < 1e-12, `${before} vs ${v1 / v0 - 1}`);
+  assert.ok(Math.abs(after - before) < 1e-12, `${after} vs ${before}`);
+  // AI 지수도 배당을 넣은 수익률
+  const L0 = g.M.listed(w - 1);
+  const idx = L0.reduce((a, x) => {
+    const p0 = g.M.price(x, w - 1), p1 = g.M.price(x, w);
+    return a + (p0 && p1 ? (p1 + g.M.dividend(x, w)) / p0 - 1 : 0);
+  }, 0) / L0.length;
+  assert.ok(Math.abs(g.M.indexReturn(w) - idx) < 1e-12);
 });
 
 /* ---------- 평일 실시간 값으로 체결 (사는 만큼 오르고 파는 만큼 내림) ---------- */

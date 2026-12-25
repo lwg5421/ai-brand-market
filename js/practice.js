@@ -32,7 +32,9 @@
       const pf = p.pf;
       if (!Number.isFinite(pf.cash) || !pf.pos || typeof pf.pos !== 'object' || !Array.isArray(pf.tx)) return false;
       return Object.entries(pf.pos).every(([id, x]) => M.stockById.has(id) && x && Number.isFinite(x.qty) && Number.isFinite(x.cost))
-        && pf.tx.every((t) => t && M.stockById.has(t.id) && wi(t.week) >= 0 && Number.isFinite(t.amount) && Number.isFinite(t.qty));
+        && pf.tx.every((t) => t && M.stockById.has(t.id) && wi(t.week) >= 0 && Number.isFinite(t.amount) && Number.isFinite(t.qty))
+        && (pf.divWeek == null || wi(pf.divWeek) >= 0)
+        && (pf.div == null || (Array.isArray(pf.div) && pf.div.every((d) => d && wi(d.week) >= 0 && Number.isFinite(d.amount) && Array.isArray(d.items))));
     }
     function load() {
       try { const p = JSON.parse(localStorage.getItem(KEY)); return valid(p) ? p : null; } catch (e) { return null; }
@@ -48,14 +50,17 @@
 
     const valueAt = (pf, w) => E.totalValue(M, pf, w);
     const idxReturn = (a, b) => M.indexLevel(b) / M.indexLevel(a) - 1;
-    // 지난 거래를 주마다 다시 계산한 자산 흐름 [{ w, v }]
+    // 지난 거래와 받은 배당을 주마다 다시 계산한 자산 흐름 [{ w, v }]
     function assetHistory(pf, fromW, toW) {
       const out = [];
       let cash = CFG.startCash;
       const pos = {};
       const txs = pf.tx.slice().sort((a, b) => wi(a.week) - wi(b.week));
+      const divs = pf.div || [];
       let k = 0;
+      let d = 0;
       for (let w = fromW; w <= toW; w++) {
+        while (d < divs.length && wi(divs[d].week) <= w) cash += divs[d++].amount;
         while (k < txs.length && wi(txs[k].week) <= w) {
           const t = txs[k++];
           if (t.side === 'buy') { cash -= t.amount + t.fee; pos[t.id] = (pos[t.id] || 0) + t.qty; } else { cash += t.amount - t.fee; pos[t.id] = (pos[t.id] || 0) - t.qty; }
@@ -69,19 +74,27 @@
       }
       return out;
     }
-    // 업종 1위만 산 사람: 시작 주에 열린 업종의 1위를 같은 금액씩 사서 끝까지 (살 때·팔 때 수수료 포함)
+    // 업종 1위만 산 사람: 시작 주에 열린 업종의 1위를 같은 금액씩 사서 끝까지 (살 때·팔 때 수수료, 그동안 받은 배당 포함)
     function top1Return(s0, e) {
       const tops = M.listed(s0).filter((s) => s.ranks[s0] === 1 && M.price(s, s0) && M.price(s, e));
       if (!tops.length) return 0;
-      return tops.reduce((a, s) => a + M.price(s, e) / M.price(s, s0), 0) / tops.length * (1 - CFG.feeRate) * (1 - CFG.feeRate) - 1;
+      const grow = (s) => {
+        let got = 0;
+        for (let k = s0 + 1; k <= e; k++) got += M.dividend(s, k);
+        return (M.price(s, e) * (1 - CFG.feeRate) + got) / M.price(s, s0);
+      };
+      return tops.reduce((a, s) => a + grow(s), 0) / tops.length * (1 - CFG.feeRate) - 1;
     }
-    // 종목마다 번 돈: 판 금액 + 지금 가진 만큼의 값 − 산 금액 (수수료 포함)
+    // 종목마다 번 돈: 판 금액 + 받은 배당 + 지금 가진 만큼의 값 − 산 금액 (수수료 포함)
     function byStock(pf, e) {
       const m = new Map();
       for (const t of pf.tx) {
         const r = m.get(t.id) || { paid: 0, got: 0 };
         if (t.side === 'buy') r.paid += t.amount + t.fee; else r.got += t.amount - t.fee;
         m.set(t.id, r);
+      }
+      for (const d of pf.div || []) {
+        for (const [id, qty, per] of d.items) { const r = m.get(id); if (r) r.got += qty * per; }
       }
       return [...m].map(([id, r]) => {
         const s = M.stockById.get(id);
@@ -175,7 +188,7 @@
           <span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">${esc(V.qtyFmt(pos.qty))}주 · ${s.ranks[c.w] != null ? `GenRank ${s.ranks[c.w]}위` : '순위권 밖'}</span></span>
           <span class="row-end"><span class="row-price num">${won(val)}</span><span class="row-chg">${V.changeText(r, 2)}</span></span>
         </a></li>`).join('')}</ul>
-        <p class="small muted" style="margin:8px 0 0">현금 ${won(c.pf.cash)}</p>
+        <p class="small muted" style="margin:8px 0 0">현금 ${won(c.pf.cash)}${(c.pf.div || []).length ? ` (받은 배당 ${won(E.dividendSum(M, c.pf))} 포함)` : ''}</p>
       </section>`;
     }
 
@@ -230,7 +243,7 @@
         <div class="bars">${rows.map(([l, x]) => `<div class="bar-row${l === '나' ? ' me' : ''}"><span class="bar-label">${esc(l)}</span>
           <span class="bar-track" role="img" aria-label="${esc(l)} ${esc(pct(x, 2))}"><i class="bar-fill ${x >= 0 ? 'up' : 'down'}" style="width:${(Math.abs(x) / maxAbs * 50).toFixed(1)}%"></i></span>
           <span class="bar-val ${sign(x)} num">${esc(pct(x, 2))}</span></div>`).join('')}</div>
-        <p class="small muted" style="margin:10px 0 0">AI 지수는 상장 종목을 모두 같은 금액씩 들고 있었을 때예요. 업종 1위만 산 사람은 ${esc(weekDate(M.weeks[s0]))} 주 업종 1위를 같은 금액씩 사서 끝까지 들고 있었을 때예요(수수료 포함). 값은 GenRank.com 순위로 이 게임이 계산한 시세예요.</p>
+        <p class="small muted" style="margin:10px 0 0">AI 지수는 상장 종목을 모두 같은 금액씩 들고 있었을 때예요. 업종 1위만 산 사람은 ${esc(weekDate(M.weeks[s0]))} 주 업종 1위를 같은 금액씩 사서 끝까지 들고 있었을 때예요(수수료 포함). 셋 다 그동안 받은 AI 첫 답 배당을 넣었어요. 값은 GenRank.com 순위로 이 게임이 계산한 시세예요.</p>
         ${traded && hist.length >= 2 ? `<div class="chart-wrap practice-chart">${V.chartSvg(hist, { id: 'practice', label: '연습 자산 주간 흐름', fmt: won })}</div>` : ''}
         <button type="button" class="btn block soft" data-action="practice-share">${ICON.share}<span>결과 공유하기</span></button>
       </section>
@@ -270,6 +283,10 @@
       const e = wi(P.endWeek);
       const nw = all ? e : w + 1;
       const before = valueAt(P.pf, w);
+      // 넘어가는 주들의 AI 첫 답 배당 (그사이 가진 주식은 그대로)
+      const paid = E.payDividends(M, P.pf, nw);
+      P.pf = paid.state;
+      const got = paid.paid.reduce((a, x) => a + x.amount, 0);
       const after = valueAt(P.pf, nw);
       const r = after / before - 1;
       const idx = idxReturn(w, nw);
@@ -294,6 +311,7 @@
           <p class="reveal-week" id="sheet-title">${esc(span)} 측정 결과</p>
           <p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
           <p class="reveal-sub">연습 자산 ${won(after)}. 같은 기간 AI 지수는 ${esc(pct(idx, 2))}.</p>
+          ${got > 0 ? `<p class="reveal-div">AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}
         </div>
         ${mine.length ? list(mine) : `<p class="small muted" style="text-align:center;margin:0 0 8px">가진 종목이 없어서 자산이 그대로예요. 이 결과에서는 이 종목들이 많이 올랐어요.</p>${list(market)}`}
         <p class="small muted reveal-src">${V.IS_SAMPLE ? '예시 데이터예요.' : '순위 출처: GenRank.com'}. 값은 이 게임의 시세예요.</p>

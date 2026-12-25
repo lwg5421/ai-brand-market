@@ -378,6 +378,43 @@ if DATA.get("source") == "genrank":
     _gl = re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', home_html)
     check(any("/c/" in u for u in _gl) and any("/e/" in u for u in _gl) and any("/q/" in u for u in _gl),
           f"첫 화면 데이터 옆에 GenRank.com 업종·브랜드·질문 페이지 링크 ({len(_gl)}개)")
+# AI 첫 답 배당: 이번 결과에서 AI가 첫 번째로 가장 많이 말한 종목의 페이지에, 그 횟수(함께 첫 번째는 나눠 셈)가 데이터와 같게
+_DW = len(DATA["weeks"]) - 1
+
+
+def _first_counts(w):
+    cnt, pairs = {}, {}
+    for q in DATA.get("questions") or []:
+        f = q.get("first")
+        if not f:
+            continue
+        for row in f["m"]:
+            v = row[w] if row and w < len(row) else None
+            if v is None:
+                continue
+            pairs[q["cat"]] = pairs.get(q["cat"], 0) + 1
+            if v == -1:
+                continue
+            arr = v if isinstance(v, list) else [v]
+            for i in arr:
+                e = f["e"][i] if i < len(f["e"]) else None
+                if e and e.get("id"):
+                    cnt[e["id"]] = cnt.get(e["id"], 0) + 1 / len(arr)
+    return cnt, pairs
+
+
+_fc, _fp = _first_counts(_DW)
+if _fc:
+    _sid = max(_fc, key=_fc.get)
+    _ds = next(s for s in DATA["stocks"] if s["id"] == _sid)
+    _dh = raw(f"c/{urllib.parse.quote(_ds['cat'])}/{urllib.parse.quote(str(_ds.get('slug') or _sid.split(':', 1)[1]))}/")
+    _n = _fc[_sid]
+    _nt = f"{int(_n)}번" if abs(_n - round(_n)) < 1e-9 else f"{round(_n, 1)}번"
+    check('id="div-title"' in _dh and f">{_nt}<small>({_fp[_ds['cat']]}번 중)</small>" in _dh,
+          f"종목 페이지 'AI 첫 답 배당': {_ds['name']}의 이번 결과 첫 답 {_nt}({_fp[_ds['cat']]}번 중)이 데이터와 같음")
+    check("1주당 배당" in _dh and "1번마다 그 전 주 1주 값의 0.03%" in _dh, "배당 규칙(첫 답 1번마다 그 전 주 1주 값의 0.03%)을 그 자리에서 알려 줌")
+    check("다음 배당은 다음 주 AI의 첫 답으로 정해져요" in _dh, "배당 칸이 다음 주 AI의 답 맞히기(다음 배당을 정하는 첫 답의 시장)로 이어짐")
+
 robots, sitemap = raw("robots.txt"), raw("sitemap.xml")
 n_pages = len(list(SITE.rglob("index.html")))
 check(sitemap.count("<loc>") == n_pages, f"sitemap.xml에 페이지 {n_pages}개가 모두 있음")
@@ -762,6 +799,49 @@ with sync_playwright() as p:
     page.wait_for_selector("form[data-form=trade]")
     check(page.locator(".tour-sheet").count() == 0 and act_name in page.inner_text("#sheet-title"),
           f"시작한 사람이 시황의 '{act_name} 사러 가기'를 누르면 시작 창 없이 바로 사기 창")
+    check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
+    ctx.close()
+
+    # ---------- AI 첫 답 배당: 새 결과를 처음 볼 때 받고, 두 번 받지 않음 ----------
+    print("AI 첫 답 배당")
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+    ctx.add_init_script(TUESDAY)
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    # 두 주 전에 시작해 첫 답이 많은 종목 두 개를 산 기록 (배당은 아직): 같은 엔진으로 만들고, 받을 배당도 같은 엔진으로 계산
+    _dv = page.evaluate("""() => {
+      const CFG = Object.assign({}, window.BALANCE, { gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {} });
+      const M = Engine.createMarket(window.MARKET_DATA, CFG);
+      const w0 = M.last - 2;
+      const picks = M.listed(w0).filter((s) => M.firstCount(s, w0 + 1) > 0).sort((a, b) => M.firstCount(b, w0 + 1) - M.firstCount(a, w0 + 1)).slice(0, 2);
+      let st = Engine.newPortfolio(CFG, M.weeks[w0]);
+      for (const s of picks) { const r = Engine.buy(M, st, s.id, 2000000, w0, 1); r.fill.week = M.weeks[w0]; delete r.fill.w; st = r.state; }
+      const want = Engine.payDividends(M, st, M.last);
+      localStorage.setItem('ai-brand-market.v1', JSON.stringify({ v: 1, nick: '배당', createdAt: new Date().toISOString(), live: st, seenWeek: M.weeks[w0] }));
+      return { n: picks.length, paid: want.paid.map((d) => [d.week, d.amount]), sum: want.paid.reduce((a, d) => a + d.amount, 0), cash: want.state.cash, last: M.weeks[M.last] };
+    }""")
+    check(_dv["n"] == 2 and _dv["sum"] > 0, f"배당을 받을 기록을 만듦 (첫 답이 많은 종목 {_dv['n']}개, 받을 배당 {_dv['sum']:,}원)")
+    page.goto(URL)
+    page.wait_for_selector(".reveal-div")
+    _won = lambda v: f"{round(v):,}원"
+    check(_won(_dv["sum"]) in page.inner_text(".reveal-div"), f"월요일 결과 창에 'AI 첫 답 배당 {_won(_dv['sum'])}을 현금으로 받았어요'")
+    page.screenshot(path=str(OUT / "15_배당_결과창.png"))
+    _sv = page.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).live")
+    check([[d["week"], d["amount"]] for d in _sv.get("div", [])] == _dv["paid"] and _sv.get("divWeek") == _dv["last"] and abs(_sv["cash"] - _dv["cash"]) < 1e-6,
+          f"받은 배당이 기록에 남고 현금에 들어감 ({', '.join(f'{w} {a:,}원' for w, a in _dv['paid'])})")
+    page.click("[data-action=close-sheet]")
+    page.goto(URL + "#/me")
+    page.wait_for_selector("text=거래 내역")
+    check(page.locator(".div-tag").count() == len(_dv["paid"]) and f"받은 배당 {_won(_dv['sum'])} 포함" in page.inner_text("#app"),
+          "내 자산: 거래 내역에 배당 줄, 현금 줄에 '받은 배당 … 포함'")
+    page.reload()
+    page.wait_for_selector("text=거래 내역")
+    _sv2 = page.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).live")
+    check(abs(_sv2["cash"] - _dv["cash"]) < 1e-6 and len(_sv2.get("div", [])) == len(_dv["paid"]) and page.query_selector(".reveal") is None,
+          "다시 열어도 배당을 두 번 받지 않고 결과 창도 다시 뜨지 않음")
     check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 

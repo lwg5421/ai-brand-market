@@ -562,6 +562,10 @@ function strategies(m) {
   // GenRank는 4주를 합쳐 점수를 내므로, w+1주에는 w−3주에 들어온 숫자가 빠집니다. 그 주(w−4 → w−3)의 움직임으로 고릅니다.
   const dropWeek = (s, w) => (w >= 4 ? chg(s, w - 3) : null);
   const highs = (w, L) => L.filter((s) => atHigh(s, w));
+  // AI 첫 답 배당: w주 측정에서 AI가 첫 번째로 말한 횟수. 첫 답은 주마다 꽤 이어져서(같은 답 유지) 다음 배당을 어느 정도 내다볼 수 있습니다.
+  // 질문별 첫 답이 없는 데이터(개발용 세계 등)에서는 고를 근거가 없어 이 공략법을 쉽니다.
+  const hasFirst = (m.data.questions || []).some((q) => q.first);
+  const firstN = (s, w) => (hasFirst ? m.firstCount(s, w) : null);
   const aboveAvg = (w, L) => L.filter((s) => aboveMA(s, w));
   return {
     market: [
@@ -585,6 +589,7 @@ function strategies(m) {
       ['가장 내린 업종 (4주)', '업종 모멘텀의 반대', from(4, catPick(4, -1))],
       ['곧 빠질 주에 오른 종목 5개', 'GenRank 4주 합산 (이 게임 고유)', by(5, dropWeek)],
       ['곧 빠질 주에 내린 종목 5개', 'GenRank 4주 합산 (이 게임 고유)', byNeg(5, dropWeek)],
+      ['AI 첫 답이 많은 종목 5개', '배당 수익률 (Litzenberger & Ramaswamy 1979), AI 첫 답 배당 (이 게임 고유)', by(5, firstN)],
     ],
     inCat: [
       ['1위만', '규모 효과 (Banz 1981)', (w, L) => L.filter((s) => s.ranks[w] === 1)],
@@ -604,6 +609,7 @@ function strategies(m) {
       ['한 주 급등이 컸던 3개 (4주)', '복권형 종목 (Bali, Cakici & Whitelaw 2011)', from(4, by(3, max4))],
       ['곧 빠질 주에 오른 3개', 'GenRank 4주 합산 (이 게임 고유)', by(3, dropWeek)],
       ['곧 빠질 주에 내린 3개', 'GenRank 4주 합산 (이 게임 고유)', byNeg(3, dropWeek)],
+      ['AI 첫 답이 많은 3개', '배당 수익률 (Litzenberger & Ramaswamy 1979), AI 첫 답 배당 (이 게임 고유)', by(3, firstN)],
     ],
   };
 }
@@ -640,10 +646,11 @@ const SPA_BLOCK = 4;      // B10 평균 블록 길이(주)
 // [from, to) 주 구간에서 판정합니다. 주 w에 고르고 w+1에 결과를 봅니다(w+1 < to).
 function evaluate(c0, from, to) {
   const m = Engine.createMarket(data, c0);
+  // w → w+1 수익률: 시세 변화 + w+1주 결과의 AI 첫 답 배당 (게임 안에서 받는 그대로)
   const ret = (s, w) => {
     const a = m.price(s, w);
     const b = m.price(s, w + 1);
-    return a && b ? b / a - 1 : 0;
+    return a && b ? (b + m.dividend(s, w + 1)) / a - 1 : 0;
   };
   // AI 지수와 같은 방식: w주 상장 종목을 같은 금액씩 들고 있을 때 w → w+1 수익률
   const idxCache = new Map();

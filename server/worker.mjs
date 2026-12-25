@@ -135,7 +135,7 @@ function meOf(p) {
     nick: p.nick,
     public: !!p.public,
     joinedWeek: p.joined_week,
-    live: JSON.parse(p.live),
+    live: C.settle(game, JSON.parse(p.live)), // AI 첫 답 배당까지 받은 상태로 보여 줌 (저장은 다음에 바꿀 때)
     rev: p.rev,
     practice: p.practice ? JSON.parse(p.practice) : null,
     practiceAt: p.practice_at,
@@ -383,7 +383,7 @@ const routes = {
   // 코드로 누구의 기록인지 미리 보기 (연결 전에 확인용)
   'POST /api/pair/peek': async (req, env, now, t) => {
     const p = await pairPlayer(req, env, t, false);
-    const live = JSON.parse(p.live);
+    const live = C.settle(game, JSON.parse(p.live));
     return json({ nick: p.nick, value: E.totalValue(M, live, LAST), trades: live.tx.length, startWeek: live.startWeek });
   },
 
@@ -474,7 +474,7 @@ async function execTrade(env, p, id, t, calc, extra) {
     const tt = same && row.t > t ? row.t : t;
     const x0 = same ? E.curve.decay(row.x, tt - row.t, LR) : 0;
     const rev0 = row ? row.rev : 0;
-    const cur = JSON.parse(p.live);
+    const cur = C.settle(game, JSON.parse(p.live)); // 새 결과의 배당을 받고 나서 사고팜
     const r = calc(cur, { x0, R: LR });
     if (!r.ok) return { ok: false, r, row, p };
     const live = JSON.stringify(r.state);
@@ -521,7 +521,7 @@ async function updatePlayer(env, p, t, change) {
       p = await getPlayer(env, p.id);
       if (!p) return { busy: true };
     }
-    const c = change(JSON.parse(p.live));
+    const c = change(C.settle(game, JSON.parse(p.live)));
     if (!c) return { p };
     if (c.err) return { err: c.err, p };
     const live = JSON.stringify(c.state);

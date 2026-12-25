@@ -72,7 +72,8 @@
       const T = {
         candle: ['봉 차트', '막대 하나가 한 주예요. 빨간 막대는 지난주보다 오른 주, 파란 막대는 내린 주이고, 막대 길이가 오르내린 폭이에요. 회색 납작한 막대는 그대로였거나 첫 주예요. 오른쪽 색 상자와 점선은 지금 값이고, 가진 종목이면 검은 점선이 내 평단가예요.'],
         candleLive: ['봉 차트', '막대 하나가 위에서 고른 시간(1분, 5분, 30분, 1시간) 동안의 움직임이에요. 빨간 막대는 그사이 오른 것, 파란 막대는 내린 것이에요. 위아래 가는 선은 그사이 가장 높고 낮았던 값이고, 아래 막대는 거래 수예요. 회색 점선은 이번 주 기준가, 색 점선과 오른쪽 색 상자는 지금 값, 검은 점선은 내 평단가예요(가진 종목만).'],
-        index: ['AI 지수', `상장 종목을 모두 같은 금액씩 사 두었다면 얼마가 됐을지 보여 주는 숫자예요. ${weekDate(M.weeks[0])} 주를 1,000으로 잡았어요. 내 수익률이 AI 지수보다 높으면 이겨요.`],
+        dividend: ['AI 첫 답 배당', `GenRank.com이 매주 AI ${N_AI}곳에 같은 질문을 다시 물을 때, AI가 이 브랜드를 첫 번째로 말한 횟수만큼 배당을 줘요. 1번마다 그 전 주 1주 값의 ${(CFG.divRate * 100).toFixed(2)}%이고, 결과가 나오기 전 주에 가진 주식에 현금으로 들어와요. 함께 첫 번째로 말했으면 나눠 세요.`],
+        index: ['AI 지수', `상장 종목을 모두 같은 금액씩 사 두었다면 얼마가 됐을지 보여 주는 숫자예요(받은 배당 포함). ${weekDate(M.weeks[0])} 주를 1,000으로 잡았어요. 내 수익률이 AI 지수보다 높으면 이겨요.`],
         vs: ['AI 지수보다 %p', '내 수익률에서 같은 기간 AI 지수 수익률을 뺀 차이예요. +면 AI 지수보다 잘하고 있는 거예요. %p(퍼센트포인트)는 두 수익률의 차이를 나타내는 단위예요.'],
         week: ['이번 주 장', `월요일부터 토요일까지 사고팔 수 있어요. 일요일은 AI ${N_AI}곳의 답을 모아 순위를 다시 매기는 날(측정)이라 휴장이고, 월요일에 새 결과로 값이 바뀌어요.`],
         base: ['기준가', `월요일마다 새 AI 측정 결과로 정해지는 이번 주 값이에요.${opts.live
@@ -171,6 +172,8 @@
     };
     // 연습 중에는 업종·종목도 연습 화면 안에서 엽니다(그 주의 시세로).
     const isPractice = (ctx) => !!ctx && ctx.mode === 'practice';
+    // 첫 답 횟수: 17번, 함께 첫 번째를 나눠 센 것은 16.5번
+    const countText = (n) => `${Number.isInteger(n) ? n : (Math.round(n * 10) / 10).toLocaleString('ko-KR')}번`;
     const catHref = (ctx, key) => (isPractice(ctx) ? link.practice('/cat/' + encodeURIComponent(key)) : link.cat(key));
     const stockHref = (ctx, s) => (isPractice(ctx) ? link.practice('/stock/' + encodeURIComponent(s.id)) : link.stock(s));
     // 바로 사기: 종목 화면을 열면서 사기 창을 엽니다(처음 온 사람은 닉네임 한 칸 뒤). 연습 중에는 쓰지 않습니다.
@@ -860,7 +863,7 @@
         <p class="idx-value num" id="idx-value">${idxFmt(series[w].v)}</p>
         <p class="idx-chg" id="idx-chg">${r == null ? '<span>첫 주</span>' : changeText(r, 2) + '<span class="stock-when">지난주보다</span>'}</p>
         ${series.length >= 2 ? `<div class="idx-chart">${chartSvg(series, { id: 'index', label: 'AI 지수 주간 흐름', fmt: idxFmt, dark: true })}</div>` : ''}
-        <p class="idx-note">업종 ${new Set(M.listed(w).map((s) => s.cat)).size}곳에서 GenRank.com 순위 ${CFG.listTop}위 안 종목을 같은 금액씩 산 셈으로 이 게임이 계산한 값이에요.</p>
+        <p class="idx-note">업종 ${new Set(M.listed(w).map((s) => s.cat)).size}곳에서 GenRank.com 순위 ${CFG.listTop}위 안 종목을 같은 금액씩 산 셈으로 이 게임이 계산한 값이에요(AI 첫 답 배당 포함).</p>
       </section>`;
     }
 
@@ -1430,7 +1433,7 @@
     function stockPart() {
       return `<section class="part" aria-labelledby="part-stock">
         <h2 class="part-title" id="part-stock">브랜드 주식</h2>
-        <p class="part-sub">AI가 더 많이 꼽은 브랜드는 월요일에 오르고 덜 꼽은 브랜드는 내려요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
+        <p class="part-sub">AI가 더 많이 꼽은 브랜드는 월요일에 오르고 덜 꼽은 브랜드는 내려요. AI가 첫 번째로 말한 횟수만큼 배당도 줘요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
       </section>`;
     }
 
@@ -1441,7 +1444,7 @@
         <ol class="steps">
           <li><strong>월~토: 다음 주 AI의 첫 번째 답을 골라요</strong><span>보기를 누르면 가입 없이 가상 돈으로 사요. 브랜드 주식도 닉네임만 정하면 사고팔 수 있어요.</span></li>
           <li class="measure"><strong>일요일: GenRank.com이 AI ${N_AI}곳에 같은 질문을 다시 물어요</strong><span>측정하는 날이라 휴장이에요.</span></li>
-          <li><strong>월요일 아침: 맞히면 1만 원</strong><span>AI가 실제로 첫 번째로 말한 답으로 정산해요. AI가 더 많이 꼽은 브랜드 주식은 오르고, 내 수익률을 AI 지수와 겨뤄요.</span></li>
+          <li><strong>월요일 아침: 맞히면 1만 원</strong><span>AI가 실제로 첫 번째로 말한 답으로 정산해요. AI가 더 많이 꼽은 브랜드 주식은 오르고, 첫 번째로 꼽힌 브랜드 주식은 배당을 받아요.</span></li>
         </ol>
         <p class="intro-when">주식 앱을 매일 여는 직장인이 토요일 밤 장이 닫히기 전에 다음 주 AI의 답을 고르고, 월요일 아침 출근길에 AI가 실제로 뭐라고 답했는지 확인하도록 만들었어요. 순위표는 한 번 보면 끝이지만, 여기서는 내 판단을 걸어 두니 월요일마다 AI의 답이 어떻게 바뀌었는지 확인하게 돼요.</p>
         <button class="btn small soft how-tour" type="button" data-action="tour">시세가 어떻게 움직이는지 그림으로 보기</button>
@@ -1611,11 +1614,11 @@
         <h2 class="sec-title">만든 사람이 정한 규칙</h2>
         <p>순위표를 다시 그리는 대신, 순위가 움직이는 방향에 내 판단을 걸어 보는 시장을 만들었어요. 그래서 공정함을 가장 먼저 따졌어요.</p>
         <ul class="plain">
-          <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 쉽게 이기지 못하게 시세를 맞췄어요. 증시 연구에서 시험된 공식 40가지로 검사하고, 실제 데이터는 공식마다 결과가 8주 쌓이면 판정해요.</li>
+          <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 쉽게 이기지 못하게 시세를 맞췄어요. 증시 연구에서 시험된 공식 42가지로 검사하고, 실제 데이터는 공식마다 결과가 8주 쌓이면 판정해요.</li>
           <li>업종마다 한 주 움직임이 비슷하도록 맞춰서, 어느 업종을 골라도 공평해요.</li>
           <li>돈을 걸지 않아요. ${SERVER ? '순위는 그 주 수익률로만 매기고' : '성적은 AI 지수와 비교한 수익률로만 보고'} 거래 횟수는 보지 않아서, 거래를 많이 하라고 부추기지 않아요.</li>
         </ul>
-        ${CFG.repoUrl ? `<p class="small" style="margin:12px 0 0"><a href="${esc(CFG.repoUrl)}/blob/main/docs/%EB%B0%B8%EB%9F%B0%EC%8A%A4_%EA%B2%B0%EA%B3%BC.md" target="_blank" rel="noopener">공식 40가지 검사 결과 보기</a></p>` : ''}
+        ${CFG.repoUrl ? `<p class="small" style="margin:12px 0 0"><a href="${esc(CFG.repoUrl)}/blob/main/docs/%EB%B0%B8%EB%9F%B0%EC%8A%A4_%EA%B2%B0%EA%B3%BC.md" target="_blank" rel="noopener">공식 42가지 검사 결과 보기</a></p>` : ''}
       </section>`;
     }
 
@@ -1889,6 +1892,7 @@
       </section>
       ${chart}
       ${isPractice(ctx) ? '' : whatIf(s)}
+      ${stockDividend(ctx, s)}
       ${stockPredict(ctx, s)}
       ${posHtml}
       ${myOrders.length ? `<section class="sec" id="my-orders"><h2 class="sec-title">걸어 둔 주문${info(myOrders.some((o) => o.kind === 'limit') ? 'limit' : 'next')}</h2>${orderList(ctx, myOrders)}</section>` : ''}
@@ -1924,6 +1928,51 @@
       ${tabbar('market')}`;
     }
 
+    // 종목 화면: AI 첫 답 배당. 이번 결과에서 AI가 이 브랜드를 첫 번째로 말한 횟수와 1주당 배당, 최근 8주 횟수,
+    // 그리고 다음 주 AI의 답 맞히기 값으로 본 다음 배당(이 브랜드가 보기에 있는 시장의 값을 더함).
+    // 연습에서는 그 주까지만 보입니다(지난 기간을 다시 하는 중이라 앞일을 보이지 않음).
+    function stockDividend(ctx, s) {
+      if (!(CFG.divRate > 0)) return '';
+      const qs = QUESTIONS.filter((q) => q.cat === s.cat && q.first && Array.isArray(q.first.m));
+      if (!qs.length) return '';
+      const w = ctx.w;
+      const n = M.firstCount(s, w);
+      const per = M.dividend(s, w);
+      const p0 = w > 0 ? M.price(s, w - 1) : null;
+      const pairs = qs.reduce((a, q) => a + q.first.m.filter((row) => row && row[w] != null).length, 0);
+      const hist = [];
+      for (let k = Math.max(1, w - 7); k <= w; k++) hist.push({ k, n: M.firstCount(s, k) });
+      const top = Math.max(1, ...hist.map((h) => h.n));
+      let next = null;
+      if (!isPractice(ctx) && PD && w === LAST && pdTarget() != null) {
+        let sum = 0;
+        let mk = 0;
+        for (const q of PD.questions) {
+          if (q.cat !== s.cat) continue;
+          for (let mi = 0; mi < DATA.models.length; mi++) {
+            const m = PD.market(q, mi, PD.NEXT);
+            const o = m && m.opts.find((x) => x.k !== PD.OTHER && (x.k === s.id || x.name === s.name));
+            if (o) { sum += o.px / 10000; mk++; }
+          }
+        }
+        const px = M.price(s, w);
+        if (mk && px) next = { n: sum, per: CFG.divRate * sum * px, mk };
+      }
+      const mine = ctx.pf ? (ctx.pf.div || []).reduce((a, d) => a + d.items.reduce((b, it) => b + (it[0] === s.id ? it[1] * it[2] : 0), 0), 0) : 0;
+      const bars = hist.length >= 2 ? `<ol class="div-hist" aria-label="최근 ${hist.length}주 AI가 첫 번째로 말한 횟수">${hist.map((h) => `<li${h.k === w ? ' class="now"' : ''}><span class="div-n num${h.k === w || h.n === top ? '' : ' visually-hidden'}">${esc(countText(h.n))}</span><span class="div-bar" style="height:${Math.round(3 + 41 * h.n / top)}px" aria-hidden="true"></span><span class="div-wk">${esc(M.weeks[h.k].slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/'))}</span></li>`).join('')}</ol>` : '';
+      return `<section class="sec" aria-labelledby="div-title">
+        <div class="week-head"><h2 class="sec-title" id="div-title">AI 첫 답 배당${info('dividend')}</h2><span class="week-date">${esc(weekDate(M.weeks[w]))} 주 결과</span></div>
+        <dl class="facts">
+          <div class="fact"><dt>AI가 첫 번째로 말한 횟수</dt><dd class="num">${esc(countText(n))}<small>(${pairs}번 중)</small></dd></div>
+          <div class="fact"><dt>1주당 배당</dt><dd class="num">${per > 0 ? won(per) : '없음'}${per > 0 && p0 ? `<small>(값의 ${esc(pct(per / p0, 2).replace('+', ''))})</small>` : ''}</dd></div>
+          ${mine > 0 ? `<div class="fact"><dt>내가 받은 배당</dt><dd class="num">${won(mine)}</dd></div>` : ''}
+        </dl>
+        ${bars}
+        <p class="small muted" style="margin:10px 0 0">AI ${N_AI}곳에 이 업종 질문 ${qs.length}개를 다시 물어 나온 첫 번째 답 가운데 이 브랜드가 나온 횟수예요. 1번마다 그 전 주 1주 값의 ${(CFG.divRate * 100).toFixed(2)}%를, 결과가 나오기 전 주에 가진 주식에 현금으로 줘요.</p>
+        ${next ? `<p class="div-next">다음 배당은 다음 주 AI의 첫 답으로 정해져요. 그 첫 답을 미리 사고파는 곳이 아래 ‘다음 주 AI의 답 맞히기’예요. 지금 값으로 보면 약 <strong class="num">${esc(countText(next.n))}</strong>, 1주당 약 <strong class="num">${won(next.per)}</strong>이에요.</p>` : ''}
+      </section>`;
+    }
+
     // 종목 화면: 이 브랜드가 보기에 있는 다음 주 시장 (살 수 없는 종목도 예측은 할 수 있게).
     // 질문마다 한 줄, 그 브랜드 값이 높은 AI부터. 질문은 가장 높은 값 순서로 3개까지.
     function stockPredict(ctx, s) {
@@ -1945,7 +1994,7 @@
       const shown = groups.slice(0, 3);
       return `<section class="sec" aria-labelledby="sp-title">
         <div class="week-head"><h2 class="sec-title" id="sp-title">다음 주 AI의 답 맞히기${info('predict')}</h2>${pdWeekTag()}</div>
-        <p class="sec-sub">이 브랜드가 보기에 있는 시장 ${n}개예요. 그 AI가 다음 주 이 브랜드를 첫 번째로 말하면 1만 원(가상 돈)을 받아요.</p>
+        <p class="sec-sub">이 브랜드가 보기에 있는 시장 ${n}개예요. 그 AI가 다음 주 이 브랜드를 첫 번째로 말하면 1만 원(가상 돈)을 받고, 이 브랜드 주식은 그만큼 배당을 받아요.</p>
         <ul class="list">${shown.map(({ q, xs }) => `<li><a class="row pd-more-row" href="${esc(link.question(q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(q.text)}’</span><span class="row-sub">${esc(xs.slice(0, 3).map((x) => `${aiName(x.mi)} ${won(x.px)}`).join(', '))}${xs.length > 3 ? ` 외 ${xs.length - 3}곳` : ''}</span></span><span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
         ${groups.length > shown.length ? `<p class="small muted" style="margin:10px 0 0">이 업종의 다른 질문 ${groups.length - shown.length}개에도 보기로 있어요.</p>` : ''}
       </section>`;
@@ -1958,13 +2007,16 @@
       const p0 = M.price(s, w0);
       const p1 = M.price(s, LAST);
       if (!p0 || !p1 || w0 >= LAST) return '';
-      const v = 1000000 * p1 / p0;
-      const r = p1 / p0 - 1;
+      // 그동안 받은 AI 첫 답 배당까지 (현금으로 모아 둔 셈)
+      let got = 0;
+      for (let k = w0 + 1; k <= LAST; k++) got += M.dividend(s, k);
+      const v = 1000000 * (p1 + got) / p0;
+      const r = v / 1000000 - 1;
       const idx = indexReturn(w0, LAST);
       return `<section class="sec what-if">
         <h2 class="sec-title">${esc(weekDate(M.weeks[w0]))} 주에 샀다면</h2>
         <p class="what-if-line">100만 원어치 샀다면 지금 <strong class="num">${won(v)}</strong> <span class="${sign(r)} num">(${esc(pct(r, 1))})</span>이에요. 같은 기간 AI 지수는 ${changeText(idx, 1)}.</p>
-        <p class="small muted" style="margin:6px 0 0">게임 시세로 계산했어요(수수료는 셈하지 않았어요). 지난 결과는 미리 알 수 없었다는 게 함정이에요.</p>
+        <p class="small muted" style="margin:6px 0 0">게임 시세${got > 0 ? `와 그동안 받은 배당(${won(1000000 * got / p0)})` : ''}으로 계산했어요(수수료는 셈하지 않았어요). 지난 결과는 미리 알 수 없었다는 게 함정이에요.</p>
         <a class="btn block soft what-if-btn" href="${esc(link.practice())}">이 기간으로 연습해 보기</a>
       </section>`;
     }
@@ -2100,7 +2152,7 @@
       // 글자
       esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
-      SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
+      countText, SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
       practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport,
       // 다음 주 AI의 답 맞히기
       PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, predictHero, questionPredict, predictMine,

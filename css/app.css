@@ -1228,6 +1228,19 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .what-if-line { margin: 0; font-size: var(--fs-md); line-height: 1.65; }
 .what-if-line strong { font-weight: 800; }
 .what-if-btn { margin-top: 14px; }
+/* AI 첫 답 배당 (종목 화면): 최근 8주 첫 답 횟수 막대(이번 주와 가장 많은 주만 숫자), 다음 배당 예상 */
+.div-hist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; align-items: end; }
+.div-hist li { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.div-bar { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: #b9e3d9; }
+.div-hist li.now .div-bar { background: var(--ai); }
+.div-n { font-size: var(--fs-xs); font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.div-hist li.now .div-n { color: var(--ink); }
+.div-wk { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.div-next { margin: 12px 0 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--ai-bg); font-size: var(--fs-sm); line-height: 1.6; }
+.div-next strong { font-weight: 800; }
+.div-tag { color: var(--ai); }
+.reveal-div { margin: -12px 0 20px; color: var(--ink-2); }
+.reveal-div strong { color: var(--ink); font-weight: 800; }
 .sheet.tour-sheet { display: flex; flex-direction: column; height: min(660px, 92dvh); overflow: hidden; padding-top: 8px; }
 .sheet.tour-sheet > .sheet-grip { flex: none; }
 .tour { display: flex; flex: 1; flex-direction: column; min-height: 0; }
