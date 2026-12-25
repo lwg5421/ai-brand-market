@@ -414,6 +414,17 @@ if _fc:
           f"종목 페이지 'AI 첫 답 배당': {_ds['name']}의 이번 결과 첫 답 {_nt}({_fp[_ds['cat']]}번 중)이 데이터와 같음")
     check("1주당 배당" in _dh and "1번마다 그 전 주 1주 값의 0.03%" in _dh, "배당 규칙(첫 답 1번마다 그 전 주 1주 값의 0.03%)을 그 자리에서 알려 줌")
     check("다음 배당은 다음 주 AI의 첫 답으로 정해져요" in _dh, "배당 칸이 다음 주 AI의 답 맞히기(다음 배당을 정하는 첫 답의 시장)로 이어짐")
+    # 시황 '1위가 첫 번째 답은 아니다'에 붙은 배당 한 줄: 이름과 첫 답 횟수가 데이터와 같고, 첫 답이 0번인 1위는 0원
+    _dm = re.search(r"AI 첫 답 배당도 (.+?) 1주 ([\d,]+)원\(([\d.]+)번\), (.+?) ([\d,]+)원이었어요", home_html)
+    if _dm:
+        _byname = {s["name"]: s for s in DATA["stocks"]}
+        _t, _l = _byname.get(html_lib.unescape(_dm.group(1))), _byname.get(html_lib.unescape(_dm.group(4)))
+        _tn = _fc.get(_t["id"], 0) if _t else -1
+        check(_t is not None and abs(float(_dm.group(3)) - round(_tn, 1)) < 1e-9 and _l is not None
+              and (_fc.get(_l["id"], 0) > 0 or _dm.group(5) == "0"),
+              f"시황 사실의 배당 한 줄이 데이터와 같음: {html_lib.unescape(_dm.group(1))} 첫 답 {_dm.group(3)}번, {html_lib.unescape(_dm.group(4))} {_dm.group(5)}원")
+    else:
+        check("1위 " not in home_html or "AI 첫 번째 답은" not in home_html, "시황 사실(1위가 첫 번째 답은 아니다)에 배당 한 줄이 있음")
 
 robots, sitemap = raw("robots.txt"), raw("sitemap.xml")
 n_pages = len(list(SITE.rglob("index.html")))

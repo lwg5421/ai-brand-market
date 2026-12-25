@@ -1211,13 +1211,16 @@
           const note = `업종 ${f.cats}곳 질문 ${f.nq}개에 AI ${N_AI}곳이 한 답 ${num(f.na)}개 가운데, 그 업종 1위를 첫 번째로 꼽은 답은 ${num(f.hit)}개(${share}%)예요. ${f.cats}곳 중 ${f.miss}곳은 AI가 첫 번째로 가장 많이 꼽은 브랜드가 1위가 아니에요.`;
           if (!p) return `<li class="rep"><h3 class="rep-head">업종 1위가 AI의 첫 번째 답인 경우 ${share}%${info('firstAns')}</h3><p class="rep-note">${note}</p></li>`;
           const un = p.unan.slice(0, 3);
+          // 이 사실이 게임에서 바로 무엇이 되는지: 같은 주 결과의 AI 첫 답 배당 (1위는 0원일 수 있음)
+          const dTop = M.dividend(p.top.s, LAST), dLd = M.dividend(p.ld, LAST);
+          const divNote = dTop > 0 ? ` 그래서 ${esc(weekDate(M.weeks[LAST]))} 주 결과 AI 첫 답 배당도 ${esc(p.top.s.name)} 1주 ${won(dTop)}(${countText(M.firstCount(p.top.s, LAST))}), ${esc(p.ld.name)} ${won(dLd)}이었어요.` : '';
           return `<li class="rep">
             <h3 class="rep-head">${esc(p.c.name)} 1위 ${esc(p.ld.name)}, AI 첫 번째 답은 ${p.n}번 중 ${p.lf}번${info('firstAns')}</h3>
             <ul class="rep-rows">
               <li><small>AI가 첫 번째로 꼽은 횟수</small><span>${pageA(stockHref(ctx, p.top.s), p.top.s.name)} ${p.top.k}번, ${pageA(stockHref(ctx, p.ld), p.ld.name)} ${p.lf}번</span></li>
               ${un.map((u) => `<li>${pageA(link.question(u.q.slug), qText(u.q))}<span>AI ${u.n}곳 모두 ${pageA(stockHref(ctx, u.s), u.s.name)}</span></li>`).join('')}
             </ul>
-            <p class="rep-note">${note}</p>
+            <p class="rep-note">${note}${divNote}</p>
             ${acts([buyBtn(p.top.s), (un[0] && predictBtn(un[0].q, p.c.key)) || seeBtn(stockHref(ctx, p.ld), `${p.ld.name} 보기`)])}
             ${srcLine(ctx, 'GenRank.com 근거', [[genrank.cat(p.c.key), `${p.c.name} 순위`]].concat(un.map((u) => [genrank.question(u.q.slug), qText(u.q)])))}
           </li>`;
