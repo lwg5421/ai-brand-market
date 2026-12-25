@@ -232,17 +232,30 @@ export function replay(game, pf, opts = {}) {
   if (pf.tx.length > MAX_TX) return { err: 'tooMany' };
   // AI 첫 답 배당: 기기가 받았다고 적은 주(div)만, 그 주 첫 거래 전에 서버가 같은 규칙으로 다시 계산해 맞을 때 넣습니다.
   // 적지 않은 주는 넣지 않습니다(배당이 생기기 전의 예전 기록). 기기는 새 결과를 처음 볼 때 사고팔기 전에 받으므로 순서가 같습니다.
+  // 서버 데이터보다 새 주(기기가 새 데이터를 먼저 받은 경우)의 배당은 여기서 넣지 않고 현금 비교에서도 뺍니다.
+  // 서버가 그 주 데이터를 받으면 settle(engine.js payDividends)이 같은 규칙으로 줍니다. 주는 날짜 글자로 견줍니다.
+  const topWeek = weeks[lastW];
   if (pf.div != null && (!Array.isArray(pf.div) || pf.div.length > MAX_TX)) return { err: 'divShape' };
   const claimed = new Map();
+  const seenDiv = new Set();
+  let aheadCash = 0;
   for (const d of pf.div || []) {
-    if (!d || typeof d !== 'object' || !weekIdx.has(d.week) || !num(d.amount) || claimed.has(d.week)) return { err: 'divShape' };
+    if (!d || typeof d !== 'object' || typeof d.week !== 'string' || !num(d.amount) || seenDiv.has(d.week)) return { err: 'divShape' };
+    seenDiv.add(d.week);
+    if (d.week > topWeek) { aheadCash += d.amount; continue; }
+    if (!weekIdx.has(d.week)) return { err: 'divShape' };
     claimed.set(d.week, d.amount);
   }
-  if (pf.divWeek != null && (!weekIdx.has(pf.divWeek) || weekIdx.get(pf.divWeek) > lastW)) return { err: 'divWeek' };
-  // 배당을 받은 것으로 확정된 주: divWeek와 마지막 거래 주 가운데 늦은 쪽 (engine.js divFrom과 같은 규칙).
+  let divW = null; // 기기가 받은 것으로 적은 주 (서버 데이터보다 새 주면 서버의 마지막 주까지로)
+  if (pf.divWeek != null) {
+    if (typeof pf.divWeek === 'string' && pf.divWeek > topWeek) divW = lastW;
+    else if (weekIdx.has(pf.divWeek)) divW = weekIdx.get(pf.divWeek);
+    else return { err: 'divWeek' };
+  }
+  // 배당을 받은 것으로 확정된 주: divWeek와 마지막 거래 주 가운데 늦은 쪽 (engine.js settledWeek와 같은 규칙).
   // 적은 배당이 그보다 뒤 주면 아래에서 서버가 마저 줄 때 두 번 주게 되므로 받지 않습니다.
   const lastTxW = pf.tx.reduce((a, t) => Math.max(a, t && weekIdx.has(t.week) ? weekIdx.get(t.week) : -1), -1);
-  const settledW = Math.max(pf.divWeek != null ? weekIdx.get(pf.divWeek) : -1, lastTxW, weekIdx.get(pf.startWeek));
+  const settledW = Math.max(divW != null ? divW : -1, lastTxW, weekIdx.get(pf.startWeek));
   if ([...claimed.keys()].some((wk) => weekIdx.get(wk) > settledW)) return { err: 'divWeek' };
   let st = En.newPortfolio(CFG, pf.startWeek);
   delete st.divWeek; // 아래에서 맞춤
@@ -288,7 +301,7 @@ export function replay(game, pf, opts = {}) {
   if (claimed.size) return { err: 'divWeek' }; // 시작 주나 그 전 주의 배당을 적음
   // 예전 엔진은 판 금액의 원 아래 끝수를 현금에 남겼으므로 팔기마다 0.5원씩 더 봐줌 (저장은 위에서 다시 계산한 값)
   const sells = pf.tx.filter((t) => t.side === 'sell').length;
-  if (!near(st.cash, pf.cash, 2 + 0.5 * sells)) return { err: 'cash' };
+  if (!near(st.cash, pf.cash - aheadCash, 2 + 0.5 * sells)) return { err: 'cash' };
   const ids = new Set([...Object.keys(st.pos), ...Object.keys(pf.pos)]);
   for (const id of ids) {
     const want = st.pos[id] ? st.pos[id].qty : 0;
@@ -298,7 +311,7 @@ export function replay(game, pf, opts = {}) {
   }
   // 기기가 아직 받지 않은 주의 배당은 서버가 마저 줍니다 (divWeek가 없는 예전 기록은 마지막 거래 주 다음부터)
   let live = { cash: st.cash, pos: st.pos, tx, startWeek: pf.startWeek };
-  if (pf.divWeek != null) live.divWeek = pf.divWeek;
+  if (divW != null) live.divWeek = weeks[divW];
   if (divs.length) live.div = divs;
   live = En.payDividends(M, live, lastW).state;
   return { live, hold: holdOf(live), holdPrev, tradeWeek };

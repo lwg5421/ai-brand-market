@@ -195,10 +195,11 @@ test('AI 첫 답 배당: 그 주 AI가 첫 번째로 말한 횟수(함께 첫 �
       const v = row ? row[w] : null;
       if (v == null || v === -1) continue;
       const arr = Array.isArray(v) ? v : [v];
-      for (const i of arr) if (q.first.e[i] && q.first.e[i].id === s.id) cnt += 1 / arr.length;
+      for (const i of arr) if (q.first.e[i] && q.first.e[i].id === s.id && q.cat === s.cat) cnt += 1 / arr.length;
     }
   }
   assert.ok(cnt > 0 && Math.abs(g.M.firstCount(s, w) - cnt) < 1e-9);
+  assert.ok(Math.abs(g.DATA.divCounts[g.weeks[w]][s.id] - cnt) < 1e-6, '배당 장부에 같은 횟수');
   assert.equal(g.CFG.divRate, 0.0003);
   assert.ok(Math.abs(g.M.dividend(s, w) - 0.0003 * cnt * g.M.price(s, w - 1)) < 1e-9);
   assert.equal(g.M.dividend(s, 0), 0);
@@ -268,6 +269,63 @@ test('옮겨 온 기록의 배당: 서버가 다시 계산해 맞을 때만 받�
   const r3 = C.replay(g, old);
   assert.equal(r3.err, undefined);
   assert.equal(r3.live.cash, old.cash + g.E.dividendOf(g.M, old.pos, g.LAST).amount);
+});
+
+test('배당 장부: 장부에 있는 주는 장부대로(다시 받아도 그대로), 첫 답은 질문과 같은 업종 종목만 셈', () => {
+  const w = g.LAST;
+  const s = divStock(w - 1);
+  const D2 = structuredClone(g.DATA);
+  D2.divCounts = { [g.weeks[w]]: { [s.id]: 5 } };
+  const M2 = g.E.createMarket(D2, g.CFG);
+  assert.equal(M2.firstCount(s, w), 5);
+  assert.ok(Math.abs(M2.dividend(s, w) - 0.0003 * 5 * M2.price(s, w - 1)) < 1e-9);
+  assert.equal(M2.firstCount(s, w - 1), g.M.firstCount(s, w - 1)); // 장부에 없는 주는 질문 기록에서
+  const other = g.DATA.stocks.find((x) => x.cat !== s.cat);
+  const q = { cat: s.cat, first: { e: [{ id: s.id }, { id: other.id }], m: [[0], [1], [[0, 1]], [null], [-1]] } };
+  const cnt = g.E.countFirsts([q], 0, g.M.stockById);
+  assert.equal(cnt.get(s.id), 1.5); // 혼자 1번 + 함께 첫 번째 0.5번
+  assert.equal(cnt.has(other.id), false); // 다른 업종 종목은 세지 않음
+});
+
+test('데이터에 없는 주가 적힌 기록: 두 번 주지 않고, divWeek를 뒤로 돌리지 않고, 멈추지 않음', () => {
+  const w0 = g.LAST - 3;
+  const s = divStock(w0);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[w0]);
+  pf = buyAt(pf, s, 2_000_000, w0);
+  const paid = g.E.payDividends(g.M, pf, g.LAST).state;
+  const newer = structuredClone(paid);
+  newer.divWeek = '2027-01-03'; // 더 새 데이터로 받은 기록
+  assert.equal(g.E.payDividends(g.M, newer, g.LAST).state, newer);
+  const older = g.E.payDividends(g.M, paid, g.LAST - 1); // 예전 데이터로 연 화면
+  assert.equal(older.paid.length, 0);
+  assert.equal(older.state.divWeek, g.weeks[g.LAST]);
+  const gone = { cash: 1_000_000, pos: { [s.id]: { qty: 10, cost: 100_000 } }, tx: [], startWeek: '2020-01-05', divWeek: '2020-01-05' };
+  const want = [];
+  for (let k = 1; k <= g.LAST; k++) { const a = g.E.dividendOf(g.M, gone.pos, k).amount; if (a > 0) want.push(a); }
+  const rg = g.E.payDividends(g.M, gone, g.LAST); // 시작 주가 데이터 목록에서 빠질 만큼 오래된 기록
+  assert.ok(want.length > 0);
+  assert.deepEqual(rg.paid.map((d) => d.amount), want);
+  assert.equal(rg.state.divWeek, g.weeks[g.LAST]);
+});
+
+test('기기가 서버보다 새 데이터로 받은 배당: 거절하지 않고, 서버가 그 주 데이터를 받으면 같은 금액을 줌', () => {
+  const w0 = g.LAST - 3;
+  const s = divStock(w0);
+  let pf = g.E.newPortfolio(g.CFG, g.weeks[w0]);
+  pf = buyAt(pf, s, 2_000_000, w0);
+  const dev = g.E.payDividends(g.M, pf, g.LAST).state;
+  const lastAmt = g.E.dividendOf(g.M, pf.pos, g.LAST).amount;
+  assert.ok(lastAmt > 0);
+  const r = C.replay(g, dev, { lastWeek: g.LAST - 1 }); // 서버 데이터가 한 주 늦음
+  assert.equal(r.err, undefined);
+  assert.equal(r.live.divWeek, g.weeks[g.LAST - 1]);
+  assert.ok(Math.abs(r.live.cash - (dev.cash - lastAmt)) < 1e-6);
+  const later = g.E.payDividends(g.M, r.live, g.LAST).state; // 서버가 새 주 데이터를 받은 뒤
+  assert.ok(Math.abs(later.cash - dev.cash) < 1e-6);
+  assert.deepEqual(later.div.map((d) => [d.week, d.amount]), dev.div.map((d) => [d.week, d.amount]));
+  const twice = structuredClone(dev);
+  twice.div.push(structuredClone(twice.div[twice.div.length - 1])); // 같은 주를 두 번 적으면 거절
+  assert.equal(C.checkPortfolio(g, twice, { lastWeek: g.LAST - 1 }), 'divShape');
 });
 
 test('주간 순위 수익률에 그 주 AI 첫 답 배당이 들어감 (배당을 받기 전 내역이든 받은 뒤 내역이든 같게)', () => {

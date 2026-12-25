@@ -1702,7 +1702,7 @@
       ${txs.length ? `<ul class="list">${txs.map(({ t, d }) => {
         if (d) {
           const one = d.items.length === 1 ? d.items[0] : null;
-          const name = one ? stockName(one[0]) : `${stockName(d.items[0][0])} 외 ${d.items.length - 1}종목`;
+          const name = one ? stockName(one[0]) : d.items.length ? `${stockName(d.items[0][0])} 외 ${d.items.length - 1}종목` : 'AI 첫 답';
           const sub = one ? `${qtyFmt(one[1])}주 × 1주당 ${won(one[2])} (AI 첫 답 ${V.countText(one[3])})` : `AI 첫 답 ${d.items.map((it) => `${stockName(it[0])} ${V.countText(it[3])}`).join(', ')}`;
           return `<li class="row" style="grid-template-columns:1fr auto;min-height:52px"><span class="row-main"><span class="row-name">${esc(name)} <span class="div-tag">배당 받았어요</span></span><span class="row-sub">${esc(sub)}</span><span class="row-when">${esc(weekDate(d.week))} 주 결과</span></span><span class="row-end"><span class="row-price num">+${won(d.amount)}</span></span></li>`;
         }
@@ -1723,13 +1723,15 @@
     if (!S || !S.live || !S.seenWeek) return;
     const prevW = M.weeks.indexOf(S.seenWeek);
     if (prevW < 0 || prevW >= LAST) { S.seenWeek = M.weeks[LAST]; save(); return; }
-    // 그사이 받은 AI 첫 답 배당은 이미 현금에 들어 있어서, 지난번 자산에서는 빼고 셈합니다
-    const got = E.dividendSum(M, S.live, prevW, LAST);
-    const before = pfValue(S.live, prevW) - got;
-    const after = pfValue(S.live, LAST);
+    // 그사이 받은 AI 첫 답 배당은 이미 현금에 들어 있어서, 지난번 자산에서는 빼고 셈합니다.
+    // 서버판은 서버가 기록을 읽을 때 배당을 주므로(아직 받기 전일 수 있음), 같은 규칙으로 받은 뒤의 모습을 보여 줍니다.
+    const pf = serverPlay() ? E.payDividends(M, S.live, LAST).state : S.live;
+    const got = E.dividendSum(M, pf, prevW, LAST);
+    const before = pfValue(pf, prevW) - got;
+    const after = pfValue(pf, LAST);
     S.seenWeek = M.weeks[LAST];
     save();
-    if (!Object.keys(S.live.pos).length) return;
+    if (!Object.keys(pf.pos).length) return;
     const r = after / before - 1;
     const idx = indexReturn(prevW, LAST);
     openSheet(`<div class="reveal">
@@ -2387,7 +2389,8 @@
   function checkState(o) {
     const n = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
     const okTx = (t) => t && typeof t.id === 'string' && (t.side === 'buy' || t.side === 'sell') && n(t.amount) && n(t.price) && n(t.qty);
-    const okDiv = (d) => d && M.weeks.includes(d.week) && n(d.amount) && Array.isArray(d.items);
+    const okItem = (it) => Array.isArray(it) && it.length >= 4 && M.stockById.has(it[0]) && n(it[1]) && n(it[2]) && n(it[3]);
+    const okDiv = (d) => d && M.weeks.includes(d.week) && n(d.amount) && Array.isArray(d.items) && d.items.length > 0 && d.items.every(okItem);
     const okPf = (pf) => pf && n(pf.cash) && pf.pos && typeof pf.pos === 'object' && Array.isArray(pf.tx) && M.weeks.includes(pf.startWeek)
       && Object.entries(pf.pos).every(([id, q]) => M.stockById.has(id) && q && n(q.qty) && n(q.cost))
       && pf.tx.every(okTx)

@@ -34,7 +34,9 @@
       return Object.entries(pf.pos).every(([id, x]) => M.stockById.has(id) && x && Number.isFinite(x.qty) && Number.isFinite(x.cost))
         && pf.tx.every((t) => t && M.stockById.has(t.id) && wi(t.week) >= 0 && Number.isFinite(t.amount) && Number.isFinite(t.qty))
         && (pf.divWeek == null || wi(pf.divWeek) >= 0)
-        && (pf.div == null || (Array.isArray(pf.div) && pf.div.every((d) => d && wi(d.week) >= 0 && Number.isFinite(d.amount) && Array.isArray(d.items))));
+        && (pf.div == null || (Array.isArray(pf.div) && pf.div.every((d) => d && wi(d.week) >= 0 && Number.isFinite(d.amount)
+          && Array.isArray(d.items) && d.items.length > 0
+          && d.items.every((it) => Array.isArray(it) && it.length >= 4 && M.stockById.has(it[0]) && it.slice(1, 4).every(Number.isFinite)))));
     }
     function load() {
       try { const p = JSON.parse(localStorage.getItem(KEY)); return valid(p) ? p : null; } catch (e) { return null; }

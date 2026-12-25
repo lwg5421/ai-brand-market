@@ -383,7 +383,9 @@ _DW = len(DATA["weeks"]) - 1
 
 
 def _first_counts(w):
+    # 그 주 AI가 종목을 첫 번째로 말한 횟수: 질문과 같은 업종 종목만, 함께 첫 번째면 나눠 셈 (js/engine.js countFirsts와 같은 셈)
     cnt, pairs = {}, {}
+    cat_of = {s["id"]: s["cat"] for s in DATA["stocks"]}
     for q in DATA.get("questions") or []:
         f = q.get("first")
         if not f:
@@ -398,12 +400,16 @@ def _first_counts(w):
             arr = v if isinstance(v, list) else [v]
             for i in arr:
                 e = f["e"][i] if i < len(f["e"]) else None
-                if e and e.get("id"):
+                if e and e.get("id") and cat_of.get(e["id"]) == q["cat"]:
                     cnt[e["id"]] = cnt.get(e["id"], 0) + 1 / len(arr)
     return cnt, pairs
 
 
 _fc, _fp = _first_counts(_DW)
+_ledger = (DATA.get("divCounts") or {}).get(DATA["weeks"][_DW])
+if DATA.get("source") == "genrank":
+    check(_ledger is not None and all(abs(_ledger.get(k, 0) - v) < 1e-6 for k, v in _fc.items()) and all(k in _fc for k in _ledger),
+          f"배당 장부(data.divCounts)의 {DATA['weeks'][_DW]} 주 첫 답 횟수가 질문 기록과 같음 (종목 {len(_fc)}개)")
 if _fc:
     _sid = max(_fc, key=_fc.get)
     _ds = next(s for s in DATA["stocks"] if s["id"] == _sid)
@@ -1037,6 +1043,21 @@ with sync_playwright() as p:
     page.wait_for_selector(".toast.show")
     check("잘못됐거나" in page.inner_text(".toast"), "망가진 기록 링크는 가져오지 않고 이유를 알려 줌")
     check(page.inner_text(".asset-value") == asset_pc, "망가진 링크를 열어도 이 기기의 기록은 그대로")
+    # 배당 기록의 모양이 틀린 링크(종목 줄이 비어 있음)도 받지 않음. 같은 기록에 바른 줄을 넣으면 받음 (틀린 곳이 그 줄뿐임을 확인)
+    def _move_link(items):
+        _wk = DATA["weeks"][-1]
+        _st = {"v": 1, "nick": "링크", "live": {"cash": 100, "pos": {}, "tx": [], "startWeek": _wk, "divWeek": _wk,
+                                               "div": [{"week": _wk, "amount": 100, "items": items}]}}
+        return URL + "#move=0" + base64.urlsafe_b64encode(json.dumps(_st, ensure_ascii=False).encode()).decode().rstrip("=")
+    page.wait_for_function("() => !document.querySelector('.toast.show')", timeout=10000)
+    page.goto(_move_link([]))
+    page.wait_for_selector(".toast.show")
+    check("잘못됐거나" in page.inner_text(".toast") and page.inner_text(".asset-value") == asset_pc,
+          "배당 기록 모양이 틀린 링크도 가져오지 않음 (내 자산 화면이 멈추지 않게)")
+    page.goto(_move_link([[DATA["stocks"][0]["id"], 1, 100, 1]]))
+    page.wait_for_selector("[data-action=move-in]")
+    check(True, "같은 기록에 바른 배당 줄을 넣은 링크는 가져오기 창을 엶")
+    page.click("text=가져오지 않기")
     ctx.close()
     browser.close()
 server.shutdown()

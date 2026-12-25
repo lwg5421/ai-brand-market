@@ -280,7 +280,7 @@ function currentData() {
   const m = readFileSync(f, 'utf8').match(/window\.MARKET_DATA = (\{.*\});\s*$/s);
   if (!m) return null;
   const d = JSON.parse(m[1]);
-  return { asOf: d.asOf, ids: new Set(d.stocks.map((s) => s.id)) };
+  return { asOf: d.asOf, ids: new Set(d.stocks.map((s) => s.id)), divCounts: d.source === 'genrank' && d.divCounts && typeof d.divCounts === 'object' ? d.divCounts : null };
 }
 
 async function main() {
@@ -554,6 +554,23 @@ async function main() {
     const Predict = createRequire(import.meta.url)('../js/predict.js');
     const PD = Predict.create({ DATA: data, M: { weeks, last: weeks.length - 1, catByKey: new Map(categories.map((c) => [c.key, c])) } });
     data.predictStats = { key: Predict.STATS_KEY, calibration: PD.calibration(), streaks: PD.streaks() };
+  }
+  // AI 첫 답 배당 장부: 주마다 AI가 종목을 첫 번째로 말한 횟수 (js/engine.js countFirsts와 같은 셈).
+  // 한 번 낸 주는 다시 받아도 바꾸지 않습니다. 참가자가 이미 받은 배당과 서버의 기록 검사가 어긋나지 않게
+  // (질문 기록은 HIST_WEEKS주만 받고, 질문 목록도 한도나 검색량에 따라 달라질 수 있어서). 새 주만 지금 질문 기록으로 셉니다.
+  {
+    const Engine = createRequire(import.meta.url)('../js/engine.js');
+    const byId = new Map(stocks.map((s) => [s.id, s]));
+    const old = (before && before.divCounts) || {};
+    const divCounts = {};
+    let kept = 0;
+    weeks.forEach((wk, w) => {
+      if (old[wk]) { divCounts[wk] = old[wk]; kept++; return; }
+      const cnt = Engine.countFirsts(questions, w, byId);
+      if (cnt.size) divCounts[wk] = Object.fromEntries([...cnt].sort((a, b) => a[0].localeCompare(b[0])).map(([id, n]) => [id, Math.round(n * 1e6) / 1e6]));
+    });
+    if (Object.keys(divCounts).length) data.divCounts = divCounts;
+    console.log(`AI 첫 답 배당 장부: ${Object.keys(divCounts).length}주 (예전 그대로 ${kept}주)`);
   }
 
   if (!categories.length || !stocks.length) throw new Error(`받은 데이터가 비었습니다(업종 ${categories.length}개, 종목 ${stocks.length}개). data/market.js는 그대로 둡니다.`);

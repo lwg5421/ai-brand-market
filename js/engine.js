@@ -23,6 +23,26 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // 질문 기록에서 w주(주 번호) AI 첫 답 횟수를 셉니다: 질문과 같은 업종의 종목만, 함께 첫 번째면 나눠 셈.
+  // 결과: Map(종목 id → 횟수). 시장(createMarket)과 배당 장부를 만드는 도구(tools/fetch_genrank.mjs)가 같이 씁니다.
+  function countFirsts(questions, w, stockById) {
+    const cnt = new Map();
+    for (const q of questions || []) {
+      if (!q || !q.first || !Array.isArray(q.first.m) || !Array.isArray(q.first.e)) continue;
+      for (const row of q.first.m) {
+        const v = row ? row[w] : null;
+        if (v == null || v === -1) continue;
+        const arr = Array.isArray(v) ? v : [v];
+        for (const i of arr) {
+          const e = q.first.e[i];
+          const s = e && e.id ? stockById.get(e.id) : null;
+          if (s && s.cat === q.cat) cnt.set(e.id, (cnt.get(e.id) || 0) + 1 / arr.length);
+        }
+      }
+    }
+    return cnt;
+  }
+
   function createMarket(data, cfg) {
     const weeks = data.weeks;
     const last = weeks.length - 1;
@@ -311,23 +331,20 @@
      * (null = 재지 않음, -1 = 보기 밖 브랜드, 배열 = 함께 첫 번째). w주 측정에서 AI가 이 종목을 첫 번째로 말한 횟수(질문 × AI,
      * 함께 첫 번째면 나눠 셈)만큼, w-1주가 끝날 때 가진 1주마다 w-1주 값의 cfg.divRate씩 배당을 줍니다.
      * 다음 주 AI의 답 맞히기(predict.js)는 바로 이 첫 답을 미리 사는 시장이라, 그 값으로 다음 배당을 내다볼 수 있습니다.
+     * 횟수는 데이터의 배당 장부(data.divCounts[주])를 먼저 씁니다. 한 번 낸 주는 데이터를 다시 받아도 바뀌지 않아서
+     * (tools/fetch_genrank.mjs), 이미 받은 배당과 서버의 기록 검사가 어긋나지 않습니다. 장부에 없는 주만 질문 기록에서 셉니다.
      */
     const firstQs = (data.questions || []).filter((q) => q.first && Array.isArray(q.first.m) && Array.isArray(q.first.e));
+    const ledger = data.divCounts && typeof data.divCounts === 'object' ? data.divCounts : null;
     const firstCache = new Map();
     function firstCounts(w) {
       if (firstCache.has(w)) return firstCache.get(w);
-      const cnt = new Map();
-      for (const q of firstQs) {
-        for (const row of q.first.m) {
-          const v = row ? row[w] : null;
-          if (v == null || v === -1) continue;
-          const arr = Array.isArray(v) ? v : [v];
-          for (const i of arr) {
-            const e = q.first.e[i];
-            if (e && e.id && stockById.has(e.id)) cnt.set(e.id, (cnt.get(e.id) || 0) + 1 / arr.length);
-          }
-        }
-      }
+      const row = ledger && ledger[weeks[w]];
+      let cnt;
+      if (row && typeof row === 'object') {
+        cnt = new Map();
+        for (const [id, n] of Object.entries(row)) if (stockById.has(id) && Number.isFinite(n) && n > 0) cnt.set(id, n);
+      } else cnt = countFirsts(firstQs, w, stockById);
       firstCache.set(w, cnt);
       return cnt;
     }
@@ -383,11 +400,14 @@
    * (화면, 연습, 서버가 모두 이 순서를 지킵니다). 결과를 여러 주 건너뛰어도 그사이 가진 주식은 그대로라 같은 계산입니다.
    * 거래한 주까지는 이미 받은 것으로 봅니다(받은 뒤에 사고팔았으니). 그래서 divWeek가 없는 예전 기록은 마지막 거래 주
    * (없으면 시작 주)까지 받은 것이 되고, 지난 주의 배당을 지금 가진 주식으로 잘못 셈하는 일이 없습니다.
+   * 주는 날짜 글자(YYYY-MM-DD, 글자 순서가 곧 날짜 순서)로 견줍니다. 지금 데이터에 없는 주(더 새 데이터를 받은 다른 탭·기기의
+   * 기록, 오래되어 목록에서 빠진 주)가 있어도 두 번 주거나, divWeek를 뒤로 돌리거나, 배당이 멈추지 않습니다.
    */
-  function divFrom(m, state) {
-    let w = Math.max(m.weeks.indexOf(state.startWeek), state.divWeek != null ? m.weeks.indexOf(state.divWeek) : -1);
-    for (const t of state.tx || []) w = Math.max(w, m.weeks.indexOf(t.week));
-    return w;
+  function settledWeek(state) {
+    let s = typeof state.startWeek === 'string' ? state.startWeek : '';
+    if (typeof state.divWeek === 'string' && state.divWeek > s) s = state.divWeek;
+    for (const t of state.tx || []) if (t && typeof t.week === 'string' && t.week > s) s = t.week;
+    return s;
   }
   // pos를 w-1주가 끝날 때 가진 주식으로 보고, w주 결과의 배당: { amount(원), items }
   function dividendOf(m, pos, w) {
@@ -406,11 +426,16 @@
   }
   // toW주 결과까지 배당을 받은 상태. 결과: { state, paid: [이번에 받은 기록] } (받을 것도 맞출 것도 없으면 state는 그대로)
   function payDividends(m, state, toW) {
-    const from = divFrom(m, state);
-    if (from < 0 || (toW <= from && state.divWeek === m.weeks[from])) return { state, paid: [] };
+    const done = settledWeek(state);
+    const top = m.weeks[toW];
+    if (!done || !top) return { state, paid: [] };
+    const divWeek = top > done ? top : done; // 뒤로 돌아가지 않음
+    let from = m.weeks.findIndex((wk) => wk > done); // 아직 받지 않은 첫 주
+    if (from < 0) from = m.weeks.length;
+    if (from > toW && state.divWeek === divWeek) return { state, paid: [] };
     const next = clone(state);
     const paid = [];
-    for (let w = from + 1; w <= toW; w++) {
+    for (let w = Math.max(from, 1); w <= toW; w++) {
       const r = dividendOf(m, next.pos, w);
       if (r.amount <= 0) continue;
       const rec = { week: m.weeks[w], amount: r.amount, items: r.items };
@@ -418,15 +443,15 @@
       next.div = (next.div || []).concat([rec]);
       paid.push(rec);
     }
-    next.divWeek = m.weeks[Math.max(from, toW)];
+    next.divWeek = divWeek;
     return { state: next, paid };
   }
-  // 받은 배당 합계 (fromW < 주 ≤ toW, 둘 다 없으면 전부)
+  // 받은 배당 합계 (fromW주 < 주 ≤ toW주, 없는 쪽은 끝까지). 주는 날짜 글자로 견줍니다
   function dividendSum(m, state, fromW, toW) {
+    const lo = fromW == null ? null : m.weeks[fromW], hi = toW == null ? null : m.weeks[toW];
     let sum = 0;
     for (const d of state.div || []) {
-      const w = m.weeks.indexOf(d.week);
-      if ((fromW == null || w > fromW) && (toW == null || w <= toW)) sum += d.amount;
+      if ((lo == null || d.week > lo) && (hi == null || d.week <= hi)) sum += d.amount;
     }
     return sum;
   }
@@ -887,5 +912,5 @@
   };
 
   const curve = { rules: liveRules, decay, buyMove, buyCost, sellMove, sellQty };
-  return { createMarket, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
+  return { createMarket, countFirsts, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
 });
