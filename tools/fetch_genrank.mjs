@@ -485,7 +485,7 @@ async function main() {
           const name = (st && st.name) || e.name_ko || e.name;
           return name ? { id: st ? st.id : undefined, name, rank: e.rank } : null;
         }).filter(Boolean);
-        // 첫 번째로 꼽은 브랜드가 나온 문장(다음 주 AI 답 예측의 '지난주 답으로 해 보기'에서 실제 답으로 보여 줌)
+        // 첫 번째로 꼽은 브랜드가 나온 문장(다음 주 AI 답 예측의 '지난주 시장으로 해 보기'에서 실제 답으로 보여 줌)
         const b0 = brands[0];
         const hit = b0 && b0.rank === 1 ? excerpt(r.response_text, [b0.name, ...((r.entities || []).filter((e) => e.rank === 1).map((e) => e.name))], { first: true }) : null;
         answers.push({ model: r.model_id, brands, week: r.week_start, say: hit ? hit.text : undefined });

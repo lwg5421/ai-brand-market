@@ -9,6 +9,7 @@
   4. ```text 칸의 '/주소/  제목': node tools/build_site.mjs 로 만든 _site 의 그 페이지 <title>과 같음
   5. ```html 칸: 만든 페이지 어딘가에 글자 그대로 있음
   6. ```text 칸의 '통과  이름': tests/ 의 점검 이름과 같음
+  7. '첫 화면 HTML에 N개(넘게)': 만든 첫 화면(_site/index.html)의 GenRank.com 링크 수와 같음(넘음)
 """
 import html
 import pathlib
@@ -126,6 +127,12 @@ for b in (b for b in blocks if b['lang'] == 'html'):
     snip = '\n'.join(b['lines']).strip()
     hit = next((p for p in pages if snip in p.read_text(encoding='utf-8')), None)
     check(hit, f'HTML 예 {snip[:50]}… 가 만든 페이지에 그대로', '어느 페이지에도 없음')
+
+# 7. '첫 화면 HTML에 N개': 만든 첫 화면의 GenRank.com 링크 수
+home = (SITE / 'index.html').read_text(encoding='utf-8')
+for m in re.finditer(r'첫 화면 HTML에 ([\d,]+)개( 넘게)?', '\n'.join(text_lines)):
+    want, got = int(m.group(1).replace(',', '')), len(re.findall(r'href="https://www\.genrank\.com/', home))
+    check(got > want if m.group(2) else got == want, f'첫 화면 HTML의 GenRank.com 링크 {want}개{m.group(2) or ""}', f'실제 {got}개')
 
 check(refs > 0, f'README가 가리키는 코드 줄 {refs}곳을 찾음', '하나도 못 찾음')
 fails = results.count(False)

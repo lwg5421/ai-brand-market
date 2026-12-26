@@ -1253,6 +1253,10 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .rv-pd-head strong { color: var(--ink); }
 .rv-pd-head .up { color: var(--rise-ink); }
 .rv-pd-head .down { color: var(--fall); }
+.rv-pd-sum { margin: 12px 0 0; text-align: center; font-size: var(--fs-md); font-weight: 600; }
+.rv-pd-sum strong { font-weight: 800; }
+.rv-pd-sum .up { color: var(--rise-ink); }
+.rv-pd-sum .down { color: var(--fall); }
 .rv-pd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .rv-pd-list li { display: grid; gap: 3px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 .rv-q { color: var(--ink-2); }

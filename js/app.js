@@ -1722,6 +1722,8 @@
   // 바로 할 일(같은 질문의 다음 주 답 고르기, 결과 공유)로 잇습니다.
 
   // 브랜드 주식 결과: 보여 줄 것이 없으면 ''
+  // 이름 뒤 '을/를' (마지막 글자에 받침이 있으면 을. 한글이 아니면 를: UNICEF를)
+  const withEul = (w) => { const c = w.charCodeAt(w.length - 1); return w + (c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를'); };
   function revealStock() {
     if (!S || !S.live || !S.seenWeek) return '';
     const prevW = M.weeks.indexOf(S.seenWeek);
@@ -1737,9 +1739,22 @@
     if (!Object.keys(pf.pos).length) return '';
     const r = after / before - 1;
     const idx = indexReturn(prevW, LAST);
+    // 배당의 근거를 앞에: 가장 많이 받은 종목을 그 주 AI가 몇 번 중 몇 번 첫 번째로 말했는지
+    // (배당 기록 items: [종목 id, 주 수, 1주 배당, 첫 답 횟수], 몇 번 중은 그 업종 질문을 잰 (질문, AI) 수)
+    let top = null, items = 0;
+    for (const d of pf.div || []) {
+      if (!(d.week > M.weeks[prevW] && d.week <= M.weeks[LAST])) continue;
+      for (const it of d.items || []) {
+        items++;
+        if (!top || it[1] * it[2] > top.amt) top = { id: it[0], amt: it[1] * it[2], fc: it[3], w: M.weeks.indexOf(d.week) };
+      }
+    }
+    const ts = top && top.fc > 0 ? M.stockById.get(top.id) : null;
+    const pairs = ts && top.w >= 0 ? V.firstPairs(ts.cat, top.w) : 0;
+    const why = ts ? `AI가 ${pairs ? `${pairs}번 중 ` : ''}${V.countText(top.fc)} ${withEul(ts.name)} 첫 번째로 말${items > 1 ? '하는 등' : '해'}, ` : '';
     return `<p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
         <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
-        ${got > 0 ? `<p class="reveal-div">AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}`;
+        ${got > 0 ? `<p class="reveal-div">${esc(why)}AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}`;
   }
 
   // 새 결과로 정산된 예측: 없으면 null. 한 번 보여 준 예측은 다시 보여 주지 않습니다(ann).
@@ -1766,12 +1781,17 @@
     // 실제 첫 번째 답의 이름 (기록에 이름이 없는 '다른 답'은 답변 원문의 첫 브랜드로)
     const realNames = (r) => { const on = r.q && r.mi >= 0 && r.state === 'done' ? PD.outName(r.q, r.mi, r.T) : null; return (r.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)); };
     // 결과 창은 발견을 먼저: 그 AI가 실제로 한 첫 번째 답과, 지난주 첫 번째 답에서 바뀌었는지 (돈은 그 아래 줄)
-    const flipNote = (q, mi, T, names) => {
-      if (!q || mi < 0 || !names.length) return '';
+    // 바뀜: { changed, prev } (지난주 기록이 없거나 '다른 답'이면 null)
+    const flipOf = (q, mi, T, names) => {
+      if (!q || mi < 0 || !names.length) return null;
       const prev = PD.strip(q, mi, T, 1)[0];
       const pn = prev && prev.names ? prev.names : null;
-      if (!pn || pn.includes('다른 답')) return '';
-      return names.some((n) => pn.includes(n)) ? ', 지난주와 같은 답' : `, 지난주 ${pn.join('·')}에서 바뀜`;
+      if (!pn || pn.includes('다른 답')) return null;
+      return { changed: !names.some((n) => pn.includes(n)), prev: pn };
+    };
+    const flipNote = (q, mi, T, names) => {
+      const f = flipOf(q, mi, T, names);
+      return !f ? '' : f.changed ? `, 지난주 ${f.prev.join('·')}에서 바뀜` : ', 지난주와 같은 답';
     };
     const realLine = (q, mi, T, names) => (names.length ? `실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>${esc(flipNote(q, mi, T, names))}` : '');
     const soloRow = (r) => {
@@ -1783,11 +1803,17 @@
           <span class="rv-res">${r.mine ? `내 답 ${esc(r.mine.n)}, ` : ''}친구가 고른 답 ${esc(r.d.n)} → <strong>${esc(V.duelText(r))}</strong></span>
         </li>`;
     };
+    // 실제 첫 번째 답의 이름. 상위 10개 밖이라 기록에 이름이 없으면 답변 원문의 첫 브랜드로 (해 보기와 같은 규칙)
+    const pickNames = (x) => { const on = x.q && x.mi >= 0 ? PD.outName(x.q, x.mi, x.T) : null; return (x.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)); };
+    // 머리줄은 발견: 정산한 예측에서 AI가 지난주 첫 번째 답을 바꿨는지. 돈(맞힌 수와 손익)은 목록 아래 줄
+    const flips = list.filter((x) => x.state !== 'void').map((x) => flipOf(x.q, x.mi, x.T, pickNames(x))).filter(Boolean);
+    const kc = flips.filter((f) => f.changed).length;
+    const flipHead = !flips.length ? `지난 예측 ${list.length}개의 결과예요`
+      : flips.length === 1 ? `AI가 지난주와 ${kc ? '다른' : '같은'} 첫 번째 답을 했어요`
+        : kc ? `예측 ${flips.length}개 가운데 ${kc}개는 AI가 지난주와 다른 첫 번째 답을 했어요` : `예측 ${flips.length}개 모두 AI가 지난주와 같은 첫 번째 답을 했어요`;
     const row = (x) => {
       const who = x.mi >= 0 ? V.aiName(x.mi) : x.pick.m;
-      // 실제 첫 번째 답의 이름. 상위 10개 밖이라 기록에 이름이 없으면 답변 원문의 첫 브랜드로 (해 보기와 같은 규칙)
-      const on = x.q && x.mi >= 0 ? PD.outName(x.q, x.mi, x.T) : null;
-      const names = (x.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n));
+      const names = pickNames(x);
       const said = x.q && x.mi >= 0 && x.state !== 'void' ? PD.said(x.q, x.mi, x.T) : null;
       const res = x.state === 'void' ? '이 주에는 측정이 없어 산 값을 돌려받았어요'
         : `${x.state === 'win' ? '맞혔어요' : '틀렸어요'} <strong class="num">${x.pnl > 0 ? '+' : ''}${won(x.pnl)}</strong>`;
@@ -1805,9 +1831,9 @@
     const vs1 = dl.find((r) => r.state === 'done') || null;
     return {
       html: `<section class="rv-pd" aria-label="지난 예측 결과">
-          ${list.length ? `<p class="rv-pd-head">지난 예측 ${list.length}개 중 <strong>${win}개</strong> 맞혔어요 <strong class="num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>`
-            : `<p class="rv-pd-head">친구와 내기 ${dl.length}판의 결과가 나왔어요</p>`}
+          <p class="rv-pd-head">${esc(list.length ? flipHead : `친구와 내기 ${dl.length}판의 결과가 나왔어요`)}</p>
           <ul class="rv-pd-list">${list.slice(0, 3).map(row).join('')}${solo.slice(0, Math.max(0, 3 - Math.min(3, list.length))).map(soloRow).join('')}</ul>
+          ${list.length ? `<p class="rv-pd-sum">지난 예측 ${list.length}개 중 <strong>${win}개</strong> 맞혔어요 <strong class="num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>` : ''}
           ${list.length > 3 ? `<p class="rv-note">나머지 ${list.length - 3}개는 첫 화면 '내 예측'에 있어요.</p>` : ''}
           <p class="rv-note">GenRank.com이 다시 물은 AI의 실제 첫 번째 답으로 정산했어요.</p>
           ${V.srcLine({}, 'GenRank.com 근거', qs.slice(0, 3).map((q) => [V.genrank.question(q.slug), `‘${q.text}’`]))}
@@ -2014,7 +2040,7 @@
     toast(`${Number(mon.slice(5, 7))}월 ${Number(mon.slice(8, 10))}일 월요일 오전 8시 알림 파일을 받았어요. 열면 캘린더에 들어가요`);
   }
 
-  // 지난주 답으로 해 보기: 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
+  // 지난주 시장으로 해 보기: 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
     if (!PD) return;
@@ -2044,7 +2070,7 @@
     const rest = PD.featured(PD.LAST, 12).filter((mk) => !shown(mk)).map((mk, i) => ({ mk, i }))
       .sort((a, b) => noSay(a.mk) - noSay(b.mk) || a.i - b.i).map((x) => x.mk);
     const list = (first ? [first] : []).concat(rest).slice(0, 5);
-    if (!list.length) { toast('지난주 답으로 해 볼 질문이 없어요'); return; }
+    if (!list.length) { toast('지난주 시장으로 해 볼 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
     const OTHER = PD.OTHER;
@@ -2092,7 +2118,7 @@
         <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
     };
     openSheet(`<div class="pdt">
-        <div class="pdt-head"><h2 id="sheet-title">지난주 답으로 해 보기</h2><span class="pdt-step" data-slot="pdt-step"></span></div>
+        <div class="pdt-head"><h2 id="sheet-title">지난주 시장으로 해 보기</h2><span class="pdt-step" data-slot="pdt-step"></span></div>
         <div class="pdt-body" data-slot="pdt-body"></div>
         <button type="button" class="link-btn small pdt-close" data-action="close-sheet">닫기</button>
       </div>`, (sheet) => {

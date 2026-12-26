@@ -377,6 +377,18 @@ if _QF:
     _tc = f"원래 답으로 {_pc(_back, _chg)}%, 바뀐 답 그대로 {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%"
     check(_t3 in home_html and f"3주 연속 같은 답 {_s3:,}번" in home_html, f"시황 숫자가 데이터와 같음: {_t3} ({_s3s:,}/{_s3:,})")
     check(_tc in home_html and f"지난주에 바뀐 답 {_chg:,}번" in home_html, f"시황 숫자가 데이터와 같음: 바뀐 답 {_chg:,}번 → {_tc}")
+    # 첫 화면 예측 카드: 보기 바로 아래에 그 AI의 흐름(막 바뀐 답 / 3주째 같은 답)에 맞춘 발견 한 줄. 숫자는 위에서 따로 센 값
+    _tr_pm = re.search(r'<section class="sec predict".*?</section>', home_html, re.S)
+    _tr_ph = _tr_pm.group(0) if _tr_pm else ''
+    _tr_hm = re.search(r'<ol class="pd-hist".*?</ol>', _tr_ph, re.S)
+    _tr_h = [html_lib.unescape(x) for x in re.findall(r'<small>[^<]*</small><span>([^<]*)</span>', _tr_hm.group(0) if _tr_hm else '')]
+    _tr_tm = re.search(r'class="pd-note pd-trend">([^<]*)</p>', _tr_ph)
+    _tr_tt = html_lib.unescape(_tr_tm.group(1)) if _tr_tm else ''
+    _tr_w1 = (f"막 바뀐 첫 번째 답({_tr_h[-2]} → {_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 바뀐 답 {_chg:,}번은 다음 주에 원래 답({_tr_h[-2]}) {_pc(_back, _chg)}%, "
+           f"그대로({_tr_h[-1]}) {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%였어요.") if len(_tr_h) >= 2 else None
+    _tr_w3 = f"3주째 같은 첫 번째 답({_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 3주째 같은 답 {_s3:,}번 가운데 {_pc(_s3s, _s3)}%가 다음 주에도 그대로였어요." if _tr_h else None
+    check(bool(_tr_tt) and _tr_tt in (_tr_w1, _tr_w3) and _tr_ph.find('pd-trend') > _tr_ph.find('class="pd-opts'),
+          f"첫 화면 예측 카드 보기 아래에 그 AI의 흐름에 맞춘 발견 한 줄(숫자는 데이터에서 센 값): {_tr_tt}")
     _cal = (DATA.get("predictStats") or {}).get("calibration")
     if _cal:
         _b7, _b3 = _cal["bins"][7], _cal["bins"][3]
@@ -668,7 +680,7 @@ with sync_playwright() as p:
     check(not errors, "콘솔 오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
-    # ---------- 다음 주 AI의 답 맞히기: 고르기·취소·저장, 지난주 답으로 해 보기, 정산, 일요일 ----------
+    # ---------- 다음 주 AI의 답 맞히기: 고르기·취소·저장, 지난주 시장으로 해 보기, 정산, 일요일 ----------
     if _QF:
         print("다음 주 AI의 답 맞히기")
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
@@ -739,7 +751,7 @@ with sync_playwright() as p:
         page.locator('.predict .pd-opt[aria-pressed="true"]').click()
         page.wait_for_timeout(150)
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 0 and "취소" in page.inner_text("#toast"), "같은 보기를 다시 누르면 취소")
-        # 지난주 답으로 해 보기: 화면의 실제 답이 데이터(그 주 그 AI의 첫 번째 답)와 같은지
+        # 지난주 시장으로 해 보기: 화면의 실제 답이 데이터(그 주 그 AI의 첫 번째 답)와 같은지
         page.click('.predict [data-action="pd-try"]')
         page.wait_for_selector(".pdt-sheet")
         _ok = True
@@ -775,8 +787,8 @@ with sync_playwright() as p:
             if _i == 0:
                 page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
             page.click('.pdt-sheet [data-pdt="next"]')
-        check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
-        check(_said_ok, "지난주 답으로 해 보기: 실제 답 칸에 '다른 답' 대신 실제 이름(보기 밖이면 그 이름이나 '보기에 없는 브랜드')")
+        check(_ok, "지난주 시장으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
+        check(_said_ok, "지난주 시장으로 해 보기: 실제 답 칸에 '다른 답' 대신 실제 이름(보기 밖이면 그 이름이나 '보기에 없는 브랜드')")
         check(_first_say, "카드에서 연 해 보기의 첫 문제는 실제 답이 이름으로 보이고 그 AI가 한 문장이 있는 것")
         check(_said_link, "해 보기의 실제 답 칸 'GenRank.com 측정'이 그 질문의 GenRank.com 페이지 링크")
         if _hq is not None and _hm is not None:
@@ -821,6 +833,14 @@ with sync_playwright() as p:
                 check(_ok_flip, f"결과 창 실제 첫 번째 답 줄에 지난주 답({'·'.join(_pn)})에서 바뀌었는지가 보임: {_ra}")
             _rs = " ".join(page.inner_text(".sheet .rv-res").split())
             check(_rs.startswith("내 답") and "맞혔어요" in _rs and f"+{_gain:,}원" in _rs, f"돈은 그 아래 줄에 '내 답 … → 맞혔어요 +…원': {_rs}")
+            # 예측 칸 머리줄은 발견(AI가 지난주와 다른/같은 첫 번째 답), 맞힌 수와 손익은 목록 아래 줄
+            _hd = " ".join(page.inner_text(".sheet .rv-pd-head").split())
+            _kids = page.evaluate("() => [...document.querySelector('.sheet .rv-pd').children].map((e) => e.className)")
+            _want_hd = (f"AI가 지난주와 {'같은' if (_prev & _act) else '다른'} 첫 번째 답을 했어요") if (_prev and "x" not in _prev and "x" not in _act) else None
+            check((_hd == _want_hd if _want_hd else "첫 번째 답" in _hd or "결과예요" in _hd)
+                  and _kids.index("rv-pd-head") < _kids.index("rv-pd-list") < _kids.index("rv-pd-sum")
+                  and "1개 중 1개 맞혔어요" in page.inner_text(".sheet .rv-pd-sum"),
+                  f"결과 창 예측 칸 머리줄은 발견('{_hd}'), 맞힌 수와 손익은 목록 아래 줄")
             check(page.locator('.sheet [data-rv="next"]').count() == 1 and page.locator('.sheet [data-rv="share"]').count() == 1,
                   "결과 창에 바로 할 일: '다음 주 AI의 답 고르기'와 '결과 공유하기'")
             check(page.locator(f'.sheet .src-line a[href$="/ko-kr/q/{_q["slug"]}"]').count() == 1, "결과 창에 정산한 질문의 GenRank.com 페이지 링크")
@@ -921,14 +941,20 @@ with sync_playwright() as p:
       let st = Engine.newPortfolio(CFG, M.weeks[w0]);
       for (const s of picks) { const r = Engine.buy(M, st, s.id, 2000000, w0, 1); r.fill.week = M.weeks[w0]; delete r.fill.w; st = r.state; }
       const want = Engine.payDividends(M, st, M.last);
+      let best = null;
+      for (const d of want.paid) for (const it of d.items || []) if (!best || it[1] * it[2] > best[1]) best = [it[0], it[1] * it[2]];
       localStorage.setItem('ai-brand-market.v1', JSON.stringify({ v: 1, nick: '배당', createdAt: new Date().toISOString(), live: st, seenWeek: M.weeks[w0] }));
-      return { n: picks.length, paid: want.paid.map((d) => [d.week, d.amount]), sum: want.paid.reduce((a, d) => a + d.amount, 0), cash: want.state.cash, last: M.weeks[M.last] };
+      return { n: picks.length, paid: want.paid.map((d) => [d.week, d.amount]), sum: want.paid.reduce((a, d) => a + d.amount, 0), cash: want.state.cash, last: M.weeks[M.last],
+               top: best ? M.stockById.get(best[0]).name : '' };
     }""")
     check(_dv["n"] == 2 and _dv["sum"] > 0, f"배당을 받을 기록을 만듦 (첫 답이 많은 종목 {_dv['n']}개, 받을 배당 {_dv['sum']:,}원)")
     page.goto(URL)
     page.wait_for_selector(".reveal-div")
     _won = lambda v: f"{round(v):,}원"
     check(_won(_dv["sum"]) in page.inner_text(".reveal-div"), f"월요일 결과 창에 'AI 첫 답 배당 {_won(_dv['sum'])}을 현금으로 받았어요'")
+    _dt = " ".join(page.inner_text(".reveal-div").split())
+    check(re.match(r"AI가 (\d+번 중 )?[\d.,]+번 .+[을를] 첫 번째로 말(하는 등|해), AI 첫 답 배당", _dt) is not None and _dv["top"] and _dv["top"] in _dt,
+          f"배당 줄은 근거를 먼저: 가장 많이 준 종목({_dv['top']})을 AI가 몇 번 중 몇 번 첫 번째로 말했는지 ({_dt})")
     page.screenshot(path=str(OUT / "15_배당_결과창.png"))
     check(page.locator('.sheet [data-rv="next"]').count() == 1, "월요일 결과 창에 바로 할 일 '다음 주 AI의 답 고르기'")
     _sv = page.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).live")
