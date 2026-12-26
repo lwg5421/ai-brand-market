@@ -125,7 +125,7 @@ with sync_playwright() as p:
     browser.close()
 server.shutdown()
 
-print(f"\n요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
+print(f"\n요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개의 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
       f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)

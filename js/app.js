@@ -1774,6 +1774,7 @@
           <ul class="rv-pd-list">${list.slice(0, 3).map(row).join('')}</ul>
           ${list.length > 3 ? `<p class="rv-note">나머지 ${list.length - 3}개는 첫 화면 '내 예측'에 있어요.</p>` : ''}
           <p class="rv-note">GenRank.com이 다시 물은 AI의 실제 첫 번째 답으로 정산했어요.</p>
+          ${V.srcLine({}, 'GenRank.com 근거', [...new Map(list.filter((x) => x.q).map((x) => [x.q.slug, x.q])).values()].slice(0, 3).map((q) => [V.genrank.question(q.slug), `‘${q.text}’`]))}
         </section>`,
       // 바로 할 일: 같은 질문의 다음 주 시장 (그 질문 페이지의 보기)
       next: first ? link.question(first.q.slug) + '#predict' : null,
@@ -1997,7 +1998,7 @@
       return `${ask(mk)}
         <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}" style="--p:${Math.round(x.px / 100)}%"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (GenRank.com 측정)</small>${actual}${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}</blockquote>
+        <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (${V.genrank.question(mk.q.slug) ? `<a href="${esc(V.genrank.question(mk.q.slug))}" target="_blank" rel="noopener">GenRank.com 측정</a>` : 'GenRank.com 측정'})</small>${actual}${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}</blockquote>
         <p class="pdt-calc">‘${esc(o.name)}’ ${won(o.px)}에 샀다면 ${won(pay)}을 받아요.</p>
         <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
     };

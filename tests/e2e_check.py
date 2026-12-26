@@ -158,6 +158,18 @@ check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HT
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
 check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
+def _sec_links(h, sec_id):
+    i = h.find(f'id="{sec_id}"')
+    if i < 0:
+        return None
+    return re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', h[i:h.find("</section>", i)])
+_ix = home_html.find('class="index-panel"')
+check(_ix >= 0 and "/ko-kr/c/" in home_html[_ix:home_html.find("</section>", _ix)], "첫 화면 AI 지수 칸에 GenRank.com 업종 페이지 링크")
+_jd_html = raw("c/people-sports/" + urllib.parse.quote("마이클-조던") + "/") if any(s["id"] == "people-sports:마이클-조던" for s in DATA["stocks"]) else stock_html
+_dl, _pl = _sec_links(_jd_html, "div-title"), _sec_links(_jd_html, "sp-title")
+check(_dl is not None and any("/e/" in u for u in _dl) and any("/q/" in u for u in _dl),
+      f"종목 화면 'AI 첫 답 배당' 칸에 GenRank.com 브랜드 페이지와 첫 번째로 말한 질문 링크 ({len(_dl or [])}개)")
+check(_pl is not None and len(_pl) >= 1 and all("/q/" in u for u in _pl), f"종목 화면 '다음 주 AI의 답 맞히기' 칸에 그 질문들의 GenRank.com 링크 ({len(_pl or [])}개)")
 _pos = [home_html.find(k) for k in ('id="predict-title"', 'id="report-title"', 'id="part-stock"', 'id="buy-now-title"', 'id="how-title"')]
 check(-1 not in _pos and _pos == sorted(_pos), "첫 화면 순서: 다음 주 AI의 답 맞히기 → 시황(순위표에는 안 보이는 사실) → '브랜드 주식' 묶음 → 대장주와 [사기] → 이렇게 해요")
 check(re.search(r'id="report-title">순위표에는 안 보이는 사실 \d가지</h2>', home_html) is not None, "시황 제목: '순위표에는 안 보이는 사실 N가지'")
@@ -698,6 +710,7 @@ with sync_playwright() as p:
         _ok = True
         _said_ok = True
         _first_say = False
+        _said_link = False
         _pairs = []
         for _i in range(5):
             _qt = page.inner_text(".pdt-sheet .pd-ask").split("\n")[-1].strip().strip("‘’")
@@ -723,12 +736,14 @@ with sync_playwright() as p:
                 print("    실제 답 이름:", _qt, _who, _st, _real)
             if _i == 0:
                 _first_say = page.locator(".pdt-sheet .pdt-say").count() == 1 and bool(_real)
+                _said_link = page.locator('.pdt-sheet .pdt-said a[href*="genrank.com/ko-kr/q/"]').count() == 1
             if _i == 0:
                 page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
             page.click('.pdt-sheet [data-pdt="next"]')
         check(_ok, "지난주 답으로 해 보기: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
         check(_said_ok, "지난주 답으로 해 보기: 실제 답 칸에 '다른 답' 대신 실제 이름(보기 밖이면 그 이름이나 '보기에 없는 브랜드')")
         check(_first_say, "카드에서 연 해 보기의 첫 문제는 실제 답이 이름으로 보이고 그 AI가 한 문장이 있는 것")
+        check(_said_link, "해 보기의 실제 답 칸 'GenRank.com 측정'이 그 질문의 GenRank.com 페이지 링크")
         if _hq is not None and _hm is not None:
             _card = (_hq["text"], _names[_models[_hm]])
             check(_pairs[0][0] == _hq["text"] and _pairs[0][1] != _card[1] and _card not in _pairs,
@@ -759,6 +774,7 @@ with sync_playwright() as p:
                   f"결과 창에 그 AI가 실제로 첫 번째로 한 답: {_ra}")
             check(page.locator('.sheet [data-rv="next"]').count() == 1 and page.locator('.sheet [data-rv="share"]').count() == 1,
                   "결과 창에 바로 할 일: '다음 주 AI의 답 고르기'와 '결과 공유하기'")
+            check(page.locator(f'.sheet .src-line a[href$="/ko-kr/q/{_q["slug"]}"]').count() == 1, "결과 창에 정산한 질문의 GenRank.com 페이지 링크")
             check("맞힘" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 정산 결과(맞힘)가 보임")
             page.screenshot(path=str(OUT / "16_월요일_예측결과창.png"))
             page.click('.sheet [data-rv="next"]')

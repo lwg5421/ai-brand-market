@@ -1,17 +1,17 @@
 # AI 브랜드 증시
 
-**다음 주 AI의 답을 미리 사는 증시입니다.** GenRank.com은 매주 AI 6곳(GPT, Claude, Gemini, 구글, 네이버 등)에 같은 질문을 다시 묻습니다. "다음 주 Naver AI Tab은 ‘역대 레전드 트로트 가수 누구야?’에 누구를 첫 번째로 말할까?"에서 나훈아를 가상 돈 3,700원(12월 20일 주까지의 답으로 매긴 값)에 사 두면, 다음 측정에서 정말 나훈아를 먼저 말했을 때 1만 원을 받습니다.
+**다음 주 AI의 답을 미리 사는 증시입니다.** GenRank.com은 매주 AI 6곳(GPT, Claude, Gemini, 구글, 네이버 등)에 같은 질문을 다시 묻고, 그 첫 번째 답은 매주 41% 바뀝니다. "다음 주 Naver AI Tab은 ‘역대 레전드 트로트 가수 누구야?’에 누구를 첫 번째로 말할까?"에서 나훈아를 가상 돈 3,700원에 사 두면, 다음 측정에서 정말 나훈아를 먼저 말했을 때 1만 원을 받습니다.
 
-**브랜드 주식은 AI의 첫 번째 답으로 배당을 받습니다.** 가상 돈 1,000만 원으로 사는 브랜드 주식은 새 측정에서 AI가 그 브랜드를 **첫 번째로 말한 횟수만큼 배당**을 받고(1번마다 1주 값의 0.03%, 치지직은 12월 20일 주 24번 중 17번이라 1주당 491원), 값은 AI 답에 나온 비율로 움직입니다. 주식이 현물이라면 다음 주 AI의 답 맞히기는 그 배당을 정할 첫 번째 답을 미리 사고파는 선물 시장이라, 종목 화면은 다음 주 시장 값을 더해 다음 배당을 내다봅니다(치지직 약 15.1번, 1주당 약 442원).
+**브랜드 주식은 AI의 첫 번째 답으로 배당을 받습니다.** 가상 돈 1,000만 원으로 사는 브랜드 주식은 값이 AI 답에 나온 비율로 움직이고, AI가 그 브랜드를 첫 번째로 말한 횟수만큼 배당이 나옵니다(1번마다 1주 값의 0.03%, 치지직은 24번 중 17번이라 1주당 491원). 다음 주 답 맞히기는 그 배당을 정할 첫 답의 선물 시장입니다.
 
-**바로 해 보기: https://lwg5421.github.io/ai-brand-market/** (가입·설치 없음. 첫 화면 보기를 누르면 바로 예측되고, '지난주 답으로 먼저 해 보기'는 실제 답과 바로 맞춰 봅니다)
+**바로 해 보기: https://lwg5421.github.io/ai-brand-market/** (가입·설치 없음. 보기를 누르면 바로 예측되고, '지난주 답으로 먼저 해 보기'는 실제 답과 바로 맞춰 봅니다)
 
 <p>
-<img src="docs/img/home.png" width="200" alt="휴대폰 첫 화면: 다음 주 AI의 첫 번째 답 보기 4개와 값">
-<img src="docs/img/predict.gif" width="200" alt="보기를 누르면 사고, 지난주 답으로 해 보면 실제 답과 맞춤">
-<img src="docs/img/report.png" width="200" alt="순위표에는 안 보이는 사실과 GenRank.com 근거 링크">
-<img src="docs/img/question.png" width="200" alt="질문 페이지: AI 6곳의 주별 첫 번째 답">
-<img src="docs/img/stock.png" width="200" alt="종목 화면: AI 첫 답 배당과 다음 주 시장">
+<img src="docs/img/home.png" width="200" alt="첫 화면: 다음 주 답 보기 4개">
+<img src="docs/img/predict.gif" width="200" alt="보기를 눌러 사고 실제 답과 맞춤">
+<img src="docs/img/report.png" width="200" alt="순위표에 없는 사실과 근거 링크">
+<img src="docs/img/question.png" width="200" alt="질문: AI 6곳의 주별 첫 답">
+<img src="docs/img/stock.png" width="200" alt="종목: 배당과 다음 주 시장">
 </p>
 
 **AI 추천 순위를 주가로 바꾼 게임과 다른 점**
@@ -23,56 +23,36 @@
 | 결과 | 점수 변화로 정한 수익률 | 그 AI가 실제로 한 답 (맞으면 1만 원) |
 | 브랜드 주식 | 점수로 움직이는 값 | 값 + AI가 첫 번째로 말한 횟수만큼 배당 |
 
-같은 질문을 같은 AI에게 다시 물으면 첫 번째 답이 매주 41% 바뀌어 맞히는 일이 됩니다. 값은 지난 6주로 검사해 보니 7,000원대 보기는 78%, 3,000원대 보기는 35%가 실제로 맞았고, 배당률(0.03%)은 "첫 답 많은 종목만 사기"가 이기지 못하게 실제 데이터로 정했습니다(+0.82%p로 문턱 1%p 아래, `docs/기준.md`).
-
-**근거 요약** (자세히는 아래 '만듦새와 안정성 근거')
-- 휴대폰: `tests/mobile_check.py`가 360·390·430px에서 가로 넘침 0, 누르는 곳 44px 이상, 글자 11px 이상, 명암비 4.56:1 이상, 화면 밀림 0을 확인
-- 색과 모양: 회색 바탕에 흰 칸, 상승 빨강·하락 파랑, AI 데이터는 초록 하나. 그라데이션·이모지 아이콘·색 띠 카드·유리 효과 없이 SVG 아이콘 (`css/app.css` 맨 위 변수)
-- 빈 결과·느린 응답·API 오류: 화면마다 이유와 할 일을 알림 (`js/app.js` 27행, `tools/build_site.mjs` 83행, `js/views.js` 454·1027·218행)
-- 업종·종목·질문 페이지 1,010개: 따로 열리는 주소와 페이지마다 다른 제목·설명·공유 그림 (`js/views.js` 2103행 `meta`)
-- 데이터 옆 GenRank.com 업종·브랜드·질문 페이지 링크 (`js/views.js` 193·202행)
-
-**누가, 언제 여나:** 주식 앱을 매일 여는 직장인이 토요일 밤에 다음 주 AI의 답과 종목을 고르고, 월요일 아침 출근길에 AI가 실제로 뭐라고 답했는지 확인합니다. 고른 뒤 '월요일 아침 알림 넣기'로 캘린더에 정산일을 넣고, '내 예측 공유하기'로 같은 질문을 친구에게 보냅니다. 월요일에 열면 결과 창이 예측마다 AI가 실제로 첫 번째로 한 답과 그 문장, 맞힘·틀림, 브랜드 주식 수익률·배당을 보여 주고, [다음 주 AI의 답 고르기]로 같은 질문의 다음 주 보기에 바로 갑니다(`js/app.js` `mondayResults`).
-
-## 순위표에는 안 보이는 사실 3가지 (이번 주 시황, 12월 20일 주)
-
-질문 181개에 AI 6곳이 한 답과 주별 첫 번째 답을 세어야 나오는 사실입니다(`js/views.js`의 `reportFacts`). 첫 화면에 GenRank.com 근거 링크, 할 일 버튼과 함께 있습니다.
-
-- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번이었습니다. 답 1,063개 중 업종 1위가 첫 번째인 답은 188개(18%)이고, 30곳 중 13곳은 다른 브랜드가 첫 번째로 더 많이 꼽혔습니다. 그래서 이번 결과 AI 첫 답 배당도 마이클 조던은 1주 58원, Messi는 0원입니다.
-- **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍, 11월 1일 주부터 8주 동안 주마다 38~41%, AI 6곳을 따로 세어도 36~41%(첫 화면에 주별 막대). 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 번째 답은 6주 동안 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
-- **3주째 같은 답은 다음 주에도 85% 그대로, 막 바뀐 답은 셋으로 갈린다:** 3주 연속 같은 답 2,216번 중 1,886번이 다음 주에도 같았습니다. 지난주에 바뀐 답 2,740번은 다음 주에 원래 답 31%, 바뀐 답 그대로 37%, 또 다른 답 32%였습니다.
-
-**쓰는 GenRank.com API와 실행:** `tools/fetch_genrank.mjs`가 `/questions/{slug}/history`, `/questions/results`, `/categories/{key}/history`·`matrix`·`questions`, `/categories`, `/models`, `/runs`를 불러 `data/market.js`를 만들고, `node tools/build_site.mjs`가 정적 사이트 `_site/`를 만듭니다(아래 '쓰는 GenRank.com API 경로', '실행'). 키는 저장소와 브라우저에 두지 않습니다.
+**누가, 언제 여나:** 주식 앱을 매일 여는 직장인이 토요일 밤에 다음 주 AI의 답과 종목을 고르고, '월요일 아침 알림 넣기'로 캘린더에 넣거나 '내 예측 공유하기'로 친구에게 보냅니다. 월요일 아침에 열면 결과 창이 AI가 실제로 첫 번째로 한 답과 그 문장, 맞힘·틀림, 배당을 보여 주고, [다음 주 AI의 답 고르기]로 같은 질문의 다음 주 보기에 갑니다(`js/app.js` `mondayResults`).
 
 ## 만듦새와 안정성 근거
 
-- **휴대폰(390px, 위 그림):** 첫 화면은 다음 주 답 보기 4개 → 순위표에 없는 사실 → 브랜드 주식 → 이렇게 해요 순서이고, 390×844에서 4번째 보기가 766px에서 끝나 아래 탭(780px) 위에 들어갑니다. 칸 안쪽 여백 22·20px, 칸 사이 10px, 모서리 22·14·10px, 목록 한 줄 64px, 글자 Pretendard 11~56px. `tests/mobile_check.py`가 360·390·430px에서 첫 화면·업종·종목·질문을 재어 가로 넘침 0, 누르는 곳 모두 44×44px 이상, 가장 작은 글자 11px, 명암비 최저 4.56:1, 화면 밀림(CLS) 0을 확인합니다.
-- **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 "데이터를 불러오지 못했어요…"(`js/app.js` 27행, `role="alert"`), 8초 넘게 느리면 "데이터를 받는 중이에요…"(`tools/build_site.mjs` 83행), 검색 결과가 없으면 "‘…’에 맞는 브랜드나 업종이 없어요…"(`js/views.js` 454행). GenRank API 오류로 새 주를 못 받으면 "이번 주 결과가 아직 들어오지 않아 12월 20일 주 측정 시세로 거래해요"(1027행), 한 주 넘게 늦으면 "…거래를 잠시 멈췄어요"(218행). `tests/e2e_check.py`가 데이터 파일을 막고, 늦추고, 날짜를 넘겨 네 경우를 확인합니다.
-- **GenRank.com 링크:** 데이터 옆 근거 줄이 그 데이터가 나온 원래 페이지로 갑니다(`js/views.js` 193행 `genrank`, 202행 `srcLine`). 예: 마이클 조던 화면은 <https://www.genrank.com/ko-kr/c/people-sports>, <https://www.genrank.com/ko-kr/e/마이클-조던>, <https://www.genrank.com/ko-kr/q/influential-figures-global-sports-ko>. `tests/e2e_check.py`가 첫 화면의 업종·브랜드·질문 링크 41개를 셉니다.
-- **페이지마다 다른 주소·제목·설명·공유 그림:** 업종·종목·질문 1,010개(`sitemap.xml`)가 첫 HTML에 내용을 담고 따로 열리며, 제목·설명·그림이 그 페이지 내용입니다(`js/views.js` 2103행 `meta`, `tools/build_site.mjs` 99~112행). 예: <https://lwg5421.github.io/ai-brand-market/c/people-sports/마이클-조던/> 「마이클 조던 시세 27,800원 | 운동선수 및 스포츠 인물」, `/q/music-trot-best-general-2/` 「"역대 레전드 트로트 가수 누구야?" AI 6곳의 답」 `og/q/music-trot-best-general-2.png`. `tests/e2e_check.py`가 첫 화면·업종·종목·질문 페이지의 제목·설명·그림·대표 주소가 서로 다른지 확인합니다.
+- **휴대폰:** `tests/mobile_check.py`가 360·390·430px에서 첫 화면·업종·종목·질문을 재어 "누르는 곳 375개의 가장 작은 변 44px, 가장 작은 글자 11px(12px 미만 51곳), 가장 낮은 명암비 4.56:1, CLS 최대 0.000"과 가로 넘침 0을 확인합니다. 390×844 첫 화면은 보기 4개가 아래 탭 위에 다 들어가고(766px < 780px), 칸 안쪽 22·20px, 칸 사이 10px, 목록 한 줄 64px, Pretendard 11~56px. 색은 회색 바탕에 흰 칸, 상승 빨강·하락 파랑, AI 초록 하나뿐입니다(`css/app.css` 맨 위 변수).
+- **빈 결과·느린 응답·API 오류:** 못 받으면 "데이터를 불러오지 못했어요…"(`js/app.js` 27행, `role="alert"`), 8초 넘게 느리면 "데이터를 받는 중이에요…"(`tools/build_site.mjs` 83행), 검색 결과가 없으면 "‘…’에 맞는 브랜드나 업종이 없어요…"(`js/views.js` 454행), 새 주를 못 받으면 "이번 주 결과가 아직 들어오지 않아 … 측정 시세로 거래해요"(1028행), 한 주 넘게 늦으면 맞히기에 "이번 주 결과를 받는 중이라 잠시 멈췄어요"(1297행). `tests/e2e_check.py`가 데이터 파일을 막고, 늦추고, 날짜를 넘겨 확인합니다.
+- **따로 열리는 주소와 페이지마다 제목·설명·그림:** `/c/{업종}/`, `/c/{업종}/{브랜드}/`, `/q/{질문}/` 1,010개(`sitemap.xml`)가 첫 HTML에 내용을 담고, `<title>`·description·`og:image`가 그 페이지 내용입니다(`js/views.js` 2109행 `meta`). 예: [마이클 조던](https://lwg5421.github.io/ai-brand-market/c/people-sports/마이클-조던/) 「마이클 조던 시세 27,800원, AI 첫 답 7번」.
+- **GenRank.com 링크:** 데이터 옆 근거 줄이 그 데이터가 나온 업종·브랜드·질문 페이지로 갑니다(`js/views.js` 193행 `genrank`, 202행 `srcLine`). 예: <https://www.genrank.com/ko-kr/e/마이클-조던>. 첫 화면, 종목의 배당·다음 주 칸, 해 보기, 월요일 결과 창에 있고 `tests/e2e_check.py`가 확인합니다.
 
-## 쓰는 GenRank.com API 경로
+## 실행과 GenRank.com API
 
-`tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2` 아래 8개를 부르고(모두 GET, `language=ko`) 응답을 `tools/cache/`에 저장해(ETag) `data/market.js`를 만듭니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 넣지 않습니다.
-
-- `/questions/{slug}/history?weeks=12`: 질문마다 AI별·주별 첫 번째 답 → 다음 주 AI의 답 맞히기(보기, 값, 정산), 사실 '첫 번째 답 41% 바뀜'
-- `/questions/results?slugs=…`: 답변의 브랜드 순서와 문장 → 질문 페이지, AI가 한 말, 지난주 실제 답
-- `/categories/{key}/history?weeks=26&top=50`: 주간 점수·순위 → 시세, 봉 차트, 대장주
-- `/categories/{key}/matrix?limit=15`: AI별 언급 수 → 종목 화면 AI 큰손 의견
-- `/categories/{key}/questions?limit=50`: 질문 페이지 181개
-- `/categories?limit=1000`, `/models`, `/runs?weeks=4`: 업종 30개와 테마 시장, AI 6곳, 이번 주 측정이 끝났는지(끝나야 새 시세)
-
-출처: [GenRank.com](https://www.genrank.com). 시세, 수익률, 예측 값은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이며, GenRank.com의 발표나 제휴·보증이 아닙니다. 가상 돈으로만 하는 무료 게임입니다.
-
-## 실행
-
-데이터(`data/market.js`)가 저장소에 있어 키 없이 됩니다. Node.js 18 이상, Python 3.
+데이터(`data/market.js`)가 저장소에 있어 키 없이 됩니다(Node.js 18 이상, Python 3).
 
 ```bash
-node tools/build_site.mjs              # _site/에 사이트 만들기 (업종·종목·질문 페이지 1,010개)
-python -m http.server 8000 -d _site    # http://localhost:8000 에서 보기
-node tools/fetch_genrank.mjs --if-new  # (키 필요) 새 주 측정이 나왔을 때만 GenRank.com API로 다시 받기
+node tools/build_site.mjs              # _site/에 사이트 만들기
+python -m http.server 8000 -d _site    # http://localhost:8000
+node tools/fetch_genrank.mjs --if-new  # (키 필요) 새 주 측정이 나왔을 때만 다시 받기
 ```
+
+`tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(AI별·주별 첫 번째 답 → 보기·값·정산), `/questions/results`(답의 문장), `/categories/{key}/history`(주간 순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부릅니다. 응답은 `tools/cache/`에 ETag와 함께 두고 304면 다시 쓰며, `--if-new`는 새 주 측정이 끝났을 때만 받습니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다.
+
+## 순위표에는 안 보이는 사실 3가지 (12월 20일 주)
+
+질문 181개의 AI 6곳 답을 주마다 세어야 나옵니다(`js/views.js` `reportFacts`, 첫 화면에 근거 링크).
+
+- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번. 답 1,063개 중 업종 1위가 첫 번째인 답은 188개(18%)이고, 30곳 중 13곳은 다른 브랜드가 첫 번째로 더 많이 꼽혔습니다. 그래서 배당도 마이클 조던 1주 58원, Messi 0원.
+- **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍, 8주 동안 주마다 38~41%, AI마다 36~41%. 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 번째 답은 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
+- **3주째 같은 답은 다음 주에도 85% 그대로:** 3주 연속 같은 답 2,216번 중 1,886번이 그대로였고, 지난주에 바뀐 답 2,740번은 원래 답 31%, 바뀐 답 37%, 또 다른 답 32%로 갈렸습니다.
+
+출처: [GenRank.com](https://www.genrank.com). 시세, 수익률, 예측 값은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이며, GenRank.com의 발표나 제휴·보증이 아닙니다. 가상 돈으로만 하는 무료 게임입니다.
 
 ## 빈 결과, 느린 응답, 오류
 

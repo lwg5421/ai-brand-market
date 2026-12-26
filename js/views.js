@@ -864,6 +864,7 @@
         <p class="idx-chg" id="idx-chg">${r == null ? '<span>첫 주</span>' : changeText(r, 2) + '<span class="stock-when">지난주보다</span>'}</p>
         ${series.length >= 2 ? `<div class="idx-chart">${chartSvg(series, { id: 'index', label: 'AI 지수 주간 흐름', fmt: idxFmt, dark: true })}</div>` : ''}
         <p class="idx-note">업종 ${new Set(M.listed(w).map((s) => s.cat)).size}곳에서 GenRank.com 순위 ${CFG.listTop}위 안 종목을 같은 금액씩 산 셈으로 이 게임이 계산한 값이에요(AI 첫 답 배당 포함).</p>
+        ${srcLine(ctx, 'GenRank.com 근거', [...new Set(M.listed(w).map((s) => s.cat))].slice(0, 3).map((k) => [genrank.cat(k), `${(M.catByKey.get(k) || {}).name || k} 순위`]).concat([[genrank.home, '모든 업종']]))}
       </section>`;
     }
 
@@ -1615,7 +1616,7 @@
     function maker() {
       return `<section class="sec maker">
         <h2 class="sec-title">만든 사람이 정한 규칙</h2>
-        <p>순위표를 다시 그리는 대신, 순위가 움직이는 방향에 내 판단을 걸어 보는 시장을 만들었어요. 그래서 공정함을 가장 먼저 따졌어요.</p>
+        <p>순위표를 다시 그리는 대신, AI가 다음 주에 할 첫 번째 답에 내 판단을 걸어 보는 시장을 만들었어요. 그래서 공정함을 가장 먼저 따졌어요.</p>
         <ul class="plain">
           <li>지난주 오른 종목 사기, 1위만 사기처럼 누구나 아는 공식으로는 쉽게 이기지 못하게 시세를 맞췄어요. 증시 연구에서 시험된 공식 42가지로 검사하고, 실제 데이터는 공식마다 결과가 8주 쌓이면 판정해요.</li>
           <li>업종마다 한 주 움직임이 비슷하도록 맞춰서, 어느 업종을 골라도 공평해요.</li>
@@ -1943,6 +1944,9 @@
       const per = M.dividend(s, w);
       const p0 = w > 0 ? M.price(s, w - 1) : null;
       const pairs = qs.reduce((a, q) => a + q.first.m.filter((row) => row && row[w] != null).length, 0);
+      // 그 주 이 브랜드를 첫 번째로 말한 질문 (근거 링크용, 많이 말한 질문부터)
+      const firstQs = qs.map((q) => ({ q, c: q.first.m.reduce((a, row) => { const v = row ? row[w] : null; const arr = v == null || v === -1 ? [] : Array.isArray(v) ? v : [v]; return a + (arr.some((i) => q.first.e[i] && q.first.e[i].id === s.id) ? 1 : 0); }, 0) }))
+        .filter((x) => x.c > 0).sort((a, b) => b.c - a.c).map((x) => x.q);
       const hist = [];
       for (let k = Math.max(1, w - 7); k <= w; k++) hist.push({ k, n: M.firstCount(s, k) });
       const top = Math.max(1, ...hist.map((h) => h.n));
@@ -1973,6 +1977,7 @@
         ${bars}
         <p class="small muted" style="margin:10px 0 0">AI ${N_AI}곳에 이 업종 질문 ${qs.length}개를 다시 물어 나온 첫 번째 답 가운데 이 브랜드가 나온 횟수예요. 1번마다 그 전 주 1주 값의 ${(CFG.divRate * 100).toFixed(2)}%를, 결과가 나오기 전 주에 가진 주식에 현금으로 줘요.</p>
         ${next ? `<p class="div-next">다음 배당은 다음 주 AI의 첫 답으로 정해져요. 그 첫 답을 미리 사고파는 곳이 아래 ‘다음 주 AI의 답 맞히기’예요. 지금 값으로 보면 약 <strong class="num">${esc(countText(next.n))}</strong>, 1주당 약 <strong class="num">${won(next.per)}</strong>이에요.</p>` : ''}
+        ${srcLine(ctx, 'GenRank.com 근거', [[genrank.brand(s), s.name]].concat(firstQs.length ? firstQs.slice(0, 3).map((q) => [genrank.question(q.slug), `‘${q.text}’`]) : [[genrank.cat(s.cat), `${(M.catByKey.get(s.cat) || {}).name || ''} 순위`]]))}
       </section>`;
     }
 
@@ -2000,6 +2005,7 @@
         <p class="sec-sub">이 브랜드가 보기에 있는 시장 ${n}개예요. 그 AI가 다음 주 이 브랜드를 첫 번째로 말하면 1만 원(가상 돈)을 받고, 이 브랜드 주식은 그만큼 배당을 받아요.</p>
         <ul class="list">${shown.map(({ q, xs }) => `<li><a class="row pd-more-row" href="${esc(link.question(q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(q.text)}’</span><span class="row-sub">${esc(xs.slice(0, 3).map((x) => `${aiName(x.mi)} ${won(x.px)}`).join(', '))}${xs.length > 3 ? ` 외 ${xs.length - 3}곳` : ''}</span></span><span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
         ${groups.length > shown.length ? `<p class="small muted" style="margin:10px 0 0">이 업종의 다른 질문 ${groups.length - shown.length}개에도 보기로 있어요.</p>` : ''}
+        ${srcLine(ctx, 'GenRank.com 근거', shown.map(({ q }) => [genrank.question(q.slug), `‘${q.text}’`]))}
       </section>`;
     }
 
@@ -2126,9 +2132,12 @@
         const p = M.price(s, LAST);
         const ch = M.change(s, LAST);
         const rank = s.ranks[LAST];
+        // 이번 결과에서 AI가 이 브랜드를 첫 번째로 말한 횟수와 1주당 배당 (있을 때만)
+        const fc = CFG.divRate > 0 ? M.firstCount(s, LAST) : 0;
+        const dv = fc > 0 ? M.dividend(s, LAST) : 0;
         return {
-          title: `${s.name} 시세 ${p != null ? won(p) : ''} | ${c.name} | ${site}`,
-          description: `${s.name}, ${c.name} 업종 ${IS_SAMPLE ? '예시 순위' : 'GenRank'} ${rank != null ? rank + '위' : '순위권 밖'}. 게임 시세 ${p != null ? won(p) : '–'}${ch != null ? `, 지난주보다 ${pct(ch, 1)}` : ''}. AI ${N_AI}곳의 의견과 답변을 보고 사고팔아요. ${wk}, ${SRC}`,
+          title: `${s.name} 시세 ${p != null ? won(p) : ''}${fc > 0 ? `, AI 첫 답 ${countText(fc)}` : ''} | ${c.name} | ${site}`,
+          description: `${s.name}, ${c.name} 업종 ${IS_SAMPLE ? '예시 순위' : 'GenRank'} ${rank != null ? rank + '위' : '순위권 밖'}. ${fc > 0 ? `이번 결과 AI가 첫 번째로 말한 횟수 ${countText(fc)}${dv > 0 ? `(1주당 배당 ${won(dv)})` : ''}, ` : ''}게임 시세 ${p != null ? won(p) : '–'}${ch != null ? `, 지난주보다 ${pct(ch, 1)}` : ''}. 다음 주 AI의 첫 번째 답을 맞히고 사고팔아요. ${wk}, ${SRC}`,
         };
       }
       if (kind === 'question') {
@@ -2163,7 +2172,7 @@
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
-      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour,
+      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour, genrank, srcLine,
       // 용어 설명 ⓘ
       info, termText,
     };

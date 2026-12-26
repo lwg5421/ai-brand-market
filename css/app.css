@@ -592,6 +592,9 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .idx-chart { margin: 10px -4px 0; }
 .index-panel .chart:focus-visible { outline-color: #fff; }
 .idx-note { margin: 8px 0 0; font-size: var(--fs-xs); line-height: 1.6; }
+.index-panel .src-line { color: rgba(255, 255, 255, 0.64); font-size: var(--fs-xs); }
+.index-panel .src-line a { color: #fff; }
+.rv-pd .src-line { text-align: center; font-size: var(--fs-xs); }
 
 /* ---------- 아래 탭 ---------- */
 .tabbar {
