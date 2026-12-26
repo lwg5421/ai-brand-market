@@ -10,7 +10,8 @@
 5) 화면 밀림(CLS) 0.01 미만
 6) 그림마다 설명(alt)
 7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감. 칸마다 위치(px)와 글자 크기를 적어 냄
-8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0
+8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0,
+   카드·숫자 상자 격자(테두리나 바탕이 있는 칸 4개 이상이 2줄×2칸 이상) 0. 한 줄 띠(지난 답 주별 칸, 요일)는 시간 순서라 격자로 세지 않음
 필요: pip install playwright
 """
 import functools
@@ -93,8 +94,22 @@ DESIGN = r"""() => {
     }
     for (const side of ['Left', 'Right']) if (parseFloat(cs['border' + side + 'Width']) >= 3 && sat(cs['border' + side + 'Color']) > 0.25) stripe++;
   }
+  // 카드·숫자 상자 격자: 테두리·바탕·그림자가 있는 칸 4개 이상이 2줄 이상 × 2칸 이상으로 놓인 것
+  const boxed = (e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); if (r.width < 20 || r.height < 20) return false;
+    const bg = cs.backgroundColor; return (bg !== 'rgba(0, 0, 0, 0)' && bg !== getComputedStyle(e.parentElement).backgroundColor)
+      || (parseFloat(cs.borderTopWidth) > 0 && parseFloat(cs.borderLeftWidth) > 0) || cs.boxShadow !== 'none'; };
+  let cardGrid = 0;
+  for (const e of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(e);
+    if (!(cs.display.includes('grid') || (cs.display.includes('flex') && cs.flexWrap === 'wrap'))) continue;
+    const kids = [...e.children].filter((k) => { const r = k.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(k).visibility !== 'hidden'; });
+    const box = kids.filter(boxed);
+    if (box.length < 4) continue;
+    const rows = new Set(box.map((k) => Math.round(k.getBoundingClientRect().top))).size, cols = new Set(box.map((k) => Math.round(k.getBoundingClientRect().left))).size;
+    if (rows >= 2 && cols >= 2) cardGrid++;
+  }
   const emoji = (document.body.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu) || []).length;
-  return { glass, stripe, emoji, grads, font: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() };
+  return { glass, stripe, emoji, grads, cardGrid, font: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() };
 }"""
 # 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 안쪽 여백
 LAYOUT = r"""() => {
@@ -118,7 +133,7 @@ def check(name, ok, detail=''):
 
 
 summary = {'taps': 0, 'minTap': 999, 'minFont': 99, 'minRatio': 99, 'maxCls': 0.0, 'font11': 0}
-design = {'glass': 0, 'stripe': 0, 'emoji': 0, 'colored': 0, 'plain': set(), 'font': set()}
+design = {'glass': 0, 'stripe': 0, 'emoji': 0, 'colored': 0, 'grid': 0, 'plain': set(), 'font': set()}
 layout = None
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -151,9 +166,9 @@ with sync_playwright() as p:
             summary['maxCls'] = max(summary['maxCls'], r['cls'])
             d = pg.evaluate(DESIGN)
             colored = [g for g in d['grads'] if g['colored']]
-            check(f'{name}: 흔한 AI 디자인 없음 (유리 효과 {d["glass"]}, 색 있는 그라데이션 {len(colored)}, 두꺼운 한쪽 색 띠 {d["stripe"]}, 이모지 {d["emoji"]})',
-                  d['glass'] == 0 and not colored and d['stripe'] == 0 and d['emoji'] == 0, str(colored[:3]))
-            design['glass'] += d['glass']; design['stripe'] += d['stripe']; design['emoji'] += d['emoji']; design['colored'] += len(colored)
+            check(f'{name}: 흔한 AI 디자인 없음 (유리 효과 {d["glass"]}, 색 있는 그라데이션 {len(colored)}, 두꺼운 한쪽 색 띠 {d["stripe"]}, 이모지 {d["emoji"]}, 카드·숫자 상자 격자 {d["cardGrid"]})',
+                  d['glass'] == 0 and not colored and d['stripe'] == 0 and d['emoji'] == 0 and d['cardGrid'] == 0, str(colored[:3]))
+            design['glass'] += d['glass']; design['stripe'] += d['stripe']; design['emoji'] += d['emoji']; design['colored'] += len(colored); design['grid'] += d['cardGrid']
             design['plain'].update(g['el'] for g in d['grads'] if not g['colored']); design['font'].add(d['font'])
             if name == '첫 화면' and (w, h) == (390, 844):
                 f = pg.evaluate("""() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
@@ -174,6 +189,6 @@ if layout:
           f"질문 {span(L['ask'])}, AI {span(L['who'])}({L['whoFont']}), 지난 답 {span(L['hist'])}, 보기 4개 {span(L['opts'])}(한 줄 {L['optH']}px, 사이 {L['gap']}px, {L['optFont']}), "
           f"아래 탭 {span(L['tab'])}")
 print(f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
-      f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 글꼴 {', '.join(sorted(design['font']))}")
+      f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)

@@ -1870,10 +1870,10 @@
     }
     afterPredict();
   }
-  // 첫 화면 '다음 주 AI의 답 맞히기'의 지난 답은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
-  // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가게 합니다.
+  // '다음 주 AI의 답 맞히기'의 지난 답(주별 칸)은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
+  // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가고, 질문 페이지의 AI 6곳 줄도 두 줄로 접히지 않게 합니다.
   function fitHist(root) {
-    (root || app).querySelectorAll(root ? '.pd-hist' : '.predict .pd-hist').forEach((ol) => {
+    (root || app).querySelectorAll('.pd-hist').forEach((ol) => {
       const items = [...ol.children];
       if (items.length < 2) return;
       items.forEach((li) => { li.hidden = false; });
