@@ -323,6 +323,18 @@
     // opts.dev: 변화 대신 '이번 주 기준가보다' (지금 움직이는 종목)
     // opts.base: 실시간 값 대신 기준가와 GenRank 결과의 변화 (결과 순서로 늘어놓은 목록)
     // opts.mark: 검색어와 맞은 자리 [시작, 끝) (이름에서 굵게)
+    // opts.find: 검색 결과 줄. 같은 이름이 여러 업종에 있을 수 있어 아래 줄은 업종 이름만 적습니다.
+    // 업종마다 그 주에 AI의 첫 번째 답을 잰 (질문, AI) 수. 0이면(질문이 없는 업종·주) 'AI 첫 답'을 적지 않습니다(0번으로 오해하지 않게).
+    const firstPairsCache = new Map();
+    function firstPairs(cat, w) {
+      if (!(CFG.divRate > 0) || w == null) return 0;
+      const key = cat + '|' + w;
+      if (!firstPairsCache.has(key)) {
+        firstPairsCache.set(key, QUESTIONS.filter((q) => q.cat === cat && q.first && Array.isArray(q.first.m))
+          .reduce((a, q) => a + q.first.m.filter((row) => row && row[w] != null).length, 0));
+      }
+      return firstPairsCache.get(key);
+    }
     function stockRow(ctx, s, opts = {}) {
       const w = ctx.w;
       const live = !!ctx.px && !opts.base;
@@ -331,7 +343,12 @@
       const rank = s.ranks[w];
       const cat = M.catByKey.get(s.cat);
       const n = opts.dev && ctx.live ? ctx.live.people(s.id) : 0;
-      const sub = opts.showCat ? cat.name + (n ? ` · 오늘 ${n}명` : '') : rank != null ? `GenRank ${rank}위` : '순위권 밖';
+      // 값 옆에 발견: 그 주 AI가 이 브랜드를 첫 번째로 말한 횟수(배당의 근거). 좁은 줄에서도 보이게 업종 이름보다 앞에 둡니다.
+      // 업종 화면 줄은 왼쪽 숫자가 GenRank 순위라 'GenRank N위' 대신 이것만 적습니다.
+      const fc = !opts.find && firstPairs(s.cat, w) ? M.firstCount(s, w) : null;
+      const first = fc != null ? `AI 첫 답 ${countText(fc)}` : '';
+      const sub = opts.showCat ? (first ? first + ', ' : '') + cat.name + (n ? ` · 오늘 ${n}명` : '')
+        : rank != null ? first || `GenRank ${rank}위` : '순위권 밖' + (fc ? `, ${first}` : '');
       const lead = opts.showRank
         ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>${pic(s.cat)}`
         : pic(s.cat);
@@ -459,7 +476,7 @@
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">${pic(c.key)}<span class="row-main"><span class="row-name">${markName(c.name, m)}</span><span class="row-sub">${esc(sub)}</span></span></a></li>`;
       }).join('')}</ul>` : '';
       const more = r.total - r.stocks.length;
-      const stocks = r.stocks.length ? `<h3 class="search-group">종목 <span class="num">${r.total}</span></h3><ul class="list search-hits">${r.stocks.map(({ s, m }) => stockRow(ctx, s, { showCat: true, mark: m })).join('')}</ul>
+      const stocks = r.stocks.length ? `<h3 class="search-group">종목 <span class="num">${r.total}</span></h3><ul class="list search-hits">${r.stocks.map(({ s, m }) => stockRow(ctx, s, { showCat: true, mark: m, find: true })).join('')}</ul>
         ${more > 0 ? `<p class="search-more">${more}개 더 있어요. 이름을 더 적으면 좁혀져요.</p>` : ''}` : '';
       const found = [r.total ? `종목 ${r.total}개` : '', r.cats.length ? `업종 ${r.cats.length}개` : ''].filter(Boolean).join(', ');
       return { html: cats + stocks, say: `${found}를 찾았어요` };
@@ -1719,7 +1736,7 @@
       ${catPredict(ctx, key)}
       <section class="sec">
         <h2 class="sec-title">상장 종목 ${listed.length}개${info('listed')}</h2>
-        <p class="sec-sub">${esc(measured(w))}. 값은 최근 흐름도 반영해서 순위와 값의 순서가 다를 수 있어요.</p>
+        <p class="sec-sub">${esc(measured(w))}. 값은 최근 흐름도 반영해서 순위와 값의 순서가 다를 수 있어요.${firstPairs(key, w) ? ` 왼쪽 숫자는 GenRank 순위, 'AI 첫 답'은 이 업종 질문에 AI가 그 브랜드를 첫 번째로 말한 횟수(${firstPairs(key, w)}번 중)예요.` : ''}</p>
         ${listed.length ? `<ul class="list">${listed.map((s) => stockRow(ctx, s, { showRank: true, spark: true })).join('')}</ul>`
           : '<p class="empty">이번 주에는 이 업종의 순위가 없어요. 측정 결과가 들어오면 다시 보여 드려요.</p>'}
         ${held.length ? `<h3 class="sector-name">순위권 밖으로 나간 내 종목</h3><ul class="list">${held.map((s) => stockRow(ctx, s, { showRank: true })).join('')}</ul>` : ''}

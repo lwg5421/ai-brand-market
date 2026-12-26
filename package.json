@@ -1,18 +1,21 @@
 {
   "name": "ai-brand-market",
   "private": true,
-  "description": "AI 브랜드 증시 — GenRank.com 데이터로 움직이는 가상 브랜드 증시 게임",
+  "description": "AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시. AI가 첫 번째로 말한 횟수만큼 브랜드 주식에 배당 (출처: GenRank.com)",
   "type": "commonjs",
   "scripts": {
     "build": "node tools/build_site.mjs --server && node tools/build_server_data.mjs",
     "build:static": "node tools/build_site.mjs",
+    "refresh": "node tools/fetch_genrank.mjs --if-new && node tools/build_site.mjs",
     "db:local": "wrangler d1 migrations apply ai-brand-market --local",
     "dev": "npm run build && npm run db:local && wrangler dev --port 8787",
     "test:server": "node --test server/test/core.test.mjs",
     "test:search": "node --test tests/search_unit.mjs",
     "deploy": "npm run build && wrangler d1 migrations apply ai-brand-market --remote && wrangler deploy",
     "test:quote": "node --test tests/quote_unit.mjs",
-    "test:predict": "node --test tests/predict_unit.mjs"
+    "test:predict": "node --test tests/predict_unit.mjs",
+    "test:e2e": "python tests/e2e_check.py",
+    "test:mobile": "python tests/mobile_check.py"
   },
   "devDependencies": {
     "wrangler": "4.176.0"

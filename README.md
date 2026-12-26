@@ -36,8 +36,8 @@
 71     .app { padding-bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom)); }
 76     .sec { background: var(--surface); padding: 22px 20px; margin-bottom: 10px; }
 687    @media (min-width: 1024px) { :root { --side: 232px; --content: 1080px; } }
-1686   .pd-opt { min-height: 46px; border: 1px solid var(--line); border-radius: var(--r-sm); }
-1687   .pd-opt::before { width: var(--p, 0%); background: var(--press); }
+1688   .pd-opt { min-height: 46px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+1689   .pd-opt::before { width: var(--p, 0%); background: var(--press); }
 ```
 
 회색 바탕에 흰 칸을 폭 가득 쌓고, 보기는 값만큼 옅은 막대를 깐 호가창 모양입니다.
@@ -49,18 +49,19 @@
   ```html
   <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
   ```
-- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명·`og:image`는 `js/views.js` 2121행 `meta`가 정합니다.
+- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명·`og:image`는 `js/views.js` 2138행 `meta`가 정합니다.
   ```text
+  /c/people-sports/               운동선수 및 스포츠 인물, 다음 주 AI의 첫 번째 답 맞히기 | AI 브랜드 증시
   /c/people-sports/마이클-조던/   마이클 조던 시세 27,800원, AI 첫 답 7번 | 운동선수 및 스포츠 인물 | AI 브랜드 증시
   /q/music-trot-best-general-2/   "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 | AI 브랜드 증시
   ```
-- **빈 결과·느린 응답·API 오류:** 문구는 `js/app.js` 27행(`role="alert"`), `tools/build_site.mjs` 83행, `js/views.js` 454·1028·1297행. 시험 출력:
+- **빈 결과·느린 응답·API 오류:** 문구는 `js/app.js` 27행(`role="alert"`), `tools/build_site.mjs` 83행, `js/views.js` 471·1045·1314행. 시험 출력:
   ```text
   통과  데이터 파일을 못 받으면 이유와 할 일을 알려 줌
   통과  데이터가 8초 넘게 안 오면 받는 중이라고 알려 줌 (느린 응답)
   통과  결과가 한 주 넘게 늦으면 고르기를 멈추고 이유를 알림
   ```
-- **새 측정 주만 받기:** `node tools/fetch_genrank.mjs --if-new`는 `/runs`에서 완료된 최신 주를 보고, 가진 데이터보다 새로울 때만 받습니다(288행).
+- **새 측정 주만 받기:** `npm run refresh`(`node tools/fetch_genrank.mjs --if-new` 뒤 사이트 다시 만들기)는 `/runs`에서 완료된 최신 주를 보고, 가진 데이터보다 새로울 때만 받습니다(288행).
   ```js
   const runs = await api('/runs', { weeks: 2 }, { fresh: true });   // 완료된 최신 주 = latest
   if (!latest || (before && latest <= before.asOf)) { console.log(`새 측정 결과가 없어요. …`); return; }
@@ -72,7 +73,7 @@
 
 - **한 번 바뀐 AI의 첫 답은 다음 주에 셋으로 갈린다:** 3주 연속 같은 답은 다음 주에도 85%(2,216번 중 1,886번) 그대로지만, 지난주에 바뀐 답 2,740번은 원래 답 31%, 바뀐 답 37%, 또 다른 답 32%였습니다. 보기 값에도 그대로 나타나, 오래 같은 답은 비싸고 막 바뀐 답은 쌉니다.
 - **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍(AI마다 36~41%). 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 답은 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
-- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번. 업종 1위가 첫 번째인 답은 1,063개 중 188개(18%)뿐이라, 배당도 마이클 조던 1주 58원, Messi 0원입니다.
+- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번. 업종 1위가 첫 번째인 답은 1,063개 중 188개(18%)뿐이라, 배당도 마이클 조던 1주 58원, Messi 0원입니다. 종목 목록 줄마다 'AI 첫 답 N번'이 값 옆에 붙어 이 차이가 바로 보입니다.
 
 출처: [GenRank.com](https://www.genrank.com). 시세, 수익률, 예측 값은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이며, GenRank.com의 발표나 제휴·보증이 아닙니다. 가상 돈으로만 하는 무료 게임입니다.
 
