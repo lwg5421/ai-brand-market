@@ -1962,6 +1962,7 @@
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
     markDuels(s, wk);
+    markDaily();
     const slots = app.querySelectorAll('[data-slot="pd-mine"]');
     if (!slots.length) return;
     const all = PD.mine();
@@ -2002,6 +2003,14 @@
     if (!d) return { bad: true };
     if (d.T > PD.LAST) PD.duelAdd(d);
     return d;
+  }
+  // 오늘의 5문제 공유 글의 주소(?daily=1)로 열면: 주소에서 지우고, 그린 뒤 오늘의 5문제를 바로 엽니다
+  function takeDailyLink() {
+    if (!/[?&]daily=1/.test(location.search)) return false;
+    const u = new URL(location.href);
+    u.searchParams.delete('daily');
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    return !!PD;
   }
   // 그린 뒤: 지금 고를 수 있는 주면 그 AI의 보기로, 이미 측정 중이거나 결과가 나온 주면 한 줄 알림
   function showDuelLink(d) {
@@ -2119,6 +2128,17 @@
     return '';
   }
 
+  // 오늘의 5문제 버튼: 오늘 풀던 중이면 '이어 풀기', 다 풀었으면 맞힌 수, 이틀 넘게 이어 풀었으면 그 날 수 (다시 올 이유가 버튼에 보이게)
+  function markDaily() {
+    const btns = app.querySelectorAll('[data-action="pd-try"]');
+    if (!btns.length || !PD) return;
+    const s = dailyLoad(), today = dayKey(), r = s.days[today];
+    const m = r && r.w === M.weeks[PD.LAST] && typeof r.m === 'string' ? r.m : '';
+    const n = (r && r.n) || 5, st = dailyStreak(s, today);
+    const label = !m ? '오늘의 5문제 풀기' : m.length >= n ? `오늘의 5문제 ${r.r || 0}/${n} 맞힘` : '오늘의 5문제 이어 풀기';
+    btns.forEach((b) => { b.textContent = label + (st >= 2 ? ` · ${st}일째` : ''); });
+  }
+
   // 오늘의 5문제(지난주 시장으로 해 보기): 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
@@ -2156,7 +2176,11 @@
     const rest = (withSay.length >= 8 ? withSay : cands).slice();
     const rnd = seeded(`${today}|${wk}`);
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-    const list = (first ? [first] : []).concat(rest).slice(0, 5);
+    // 섞은 순서대로 고르되 되도록 서로 다른 AI로 (AI 6곳이 고루 나오게), 모자라면 남은 것으로
+    const used = new Set(first ? [first.mi] : []), pick = [];
+    for (const mk of rest) if (pick.length < 4 && !used.has(mk.mi)) { pick.push(mk); used.add(mk.mi); }
+    for (const mk of rest) if (pick.length < 4 && !pick.includes(mk)) pick.push(mk);
+    const list = (first ? [first] : []).concat(pick).slice(0, 5);
     if (!list.length) { toast('오늘 풀 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
@@ -2181,7 +2205,7 @@
         return `<div class="pdt-end">
           <p class="pdt-sum">${list.length}문제 중 <strong>${right}개</strong> 맞혔어요</p>
           ${marks.length ? `<p class="pdt-marks" role="img" aria-label="문제별 결과: ${marks.map((c) => (c === 'o' ? '맞힘' : c === 'x' ? '틀림' : '측정 없음')).join(', ')}">${marks.map((c) => `<span class="pdt-mark${c === 'o' ? ' is-hit' : c === '-' ? ' is-void' : ''}"></span>`).join('')}</p>` : ''}
-          <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
+          <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong>. 연습이라 내 자산에는 더하지 않아요.</p>
           <p class="pd-note">${st >= 2 ? `${st}일째 이어서 풀었어요. ` : ''}내일 0시에 새 문제를 뽑아요. 같은 날에는 누구나 같은 문제라 친구와 맞힌 수를 견줘 볼 수 있어요.</p>
           <p class="pd-note">이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `${esc(V.pdMonday())} 월요일에 정산해요.`}</p>
           <button class="btn block" type="button" data-pdt="done">다음 주 답 맞히러 가기</button>
@@ -2191,7 +2215,7 @@
       }
       const mk = list[at];
       return `${ask(mk)}${V.pdOpts(mk, { act: 'pdt-pick' })}
-        <p class="pd-note">${esc(weekDate(M.weeks[PD.LAST - 1]))} 주까지의 답만 보고 정한 값이에요. 맞으면 1만 원.</p>`;
+        <p class="pd-note">이미 나온 ${esc(wkName)} 주 답을 맞혀요. 값은 ${esc(weekDate(M.weeks[PD.LAST - 1]))} 주까지의 답만 보고 정했고, 맞으면 1만 원.</p>`;
     };
     const reveal = (mk, k) => {
       const r = PD.settle(mk.q, mk.mi, mk.T, mk.opts.filter((o) => o.k !== OTHER).map((o) => o.k));
@@ -2209,8 +2233,11 @@
       const on = PD.outName(mk.q, mk.mi, mk.T);
       const optName = new Set(mk.opts.filter((x) => x.k !== OTHER).map((x) => x.name));
       const names = r ? r.first.map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)) : [];
+      // 실제 답이 보기 이름과 겹치면(고무나무·뱅갈고무나무) GenRank.com 기록에서 다른 브랜드라는 것을 밝힘
+      const pp = (w, a, b) => { const c = String(w).trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b; };
+      const near = names.filter((n) => !optName.has(n)).map((n) => [n, [...optName].find((o) => o !== n && (o.includes(n) || n.includes(o)))]).find((x) => x[1]);
       const actual = !r ? '이 주에는 이 AI를 재지 않았어요'
-        : `첫 번째로 <strong>${esc(names.join('·'))}</strong>${r.winners.length > 1 ? ' (함께 첫 번째라 나눠 받아요)' : names.some((n) => !optName.has(n)) ? ' (보기에 없어 ‘다른 답’이 맞아요)' : ''}`;
+        : `첫 번째로 <strong>${esc(names.join('·'))}</strong>${r.winners.length > 1 ? ' (함께 첫 번째라 나눠 받아요)' : names.some((n) => !optName.has(n)) ? (near ? esc(` (‘${near[0]}’${pp(near[0], '은', '는')} GenRank.com 기록에서 ‘${near[1]}’${pp(near[1], '과', '와')} 다른 브랜드라 ‘다른 답’이 맞아요)`) : ' (보기에 없어 ‘다른 답’이 맞아요)') : ''}`;
       return `${ask(mk)}
         <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}" style="--p:${Math.round(x.px / 100)}%"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
@@ -2239,12 +2266,12 @@
         const b = ev.target.closest('[data-action="pdt-pick"], [data-pdt]');
         if (!b || !box.contains(b)) return;
         ev.stopPropagation();
-        if (b.dataset.action === 'pdt-pick') { paint(reveal(list[at], b.dataset.k)); step.textContent = stepText(); }
+        if (b.dataset.action === 'pdt-pick') { paint(reveal(list[at], b.dataset.k)); step.textContent = stepText(); markDaily(); }
         else if (b.dataset.pdt === 'next') { at++; paint(body()); }
         else if (b.dataset.pdt === 'share') {
           const sq = marksOf().map((c) => (c === 'o' ? '■' : '□')).join('');
           const st = dailyStreak(dailyLoad(), today);
-          share(`AI 브랜드 증시 오늘의 ${list.length}문제 (${dayName(today)})\n${sq} ${right}/${list.length}${st >= 2 ? `, ${st}일째` : ''}\n지난주 AI가 첫 번째로 말한 브랜드 맞히기. 같은 날엔 누구나 같은 문제예요. (출처: GenRank.com)`);
+          share(`AI 브랜드 증시 오늘의 ${list.length}문제 (${dayName(today)})\n${sq} ${right}/${list.length}${st >= 2 ? `, ${st}일째` : ''}\n지난주 AI가 첫 번째로 말한 브랜드 맞히기. 같은 날엔 누구나 같은 문제예요. (출처: GenRank.com)`, shareUrl() ? `${shareUrl()}?daily=1` : '');
         }
         else if (b.dataset.pdt === 'install' && installEvt) {
           const ev = installEvt;
@@ -3349,9 +3376,11 @@
   else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {
     const duelLink = takeDuelLink();
+    const dailyLink = takeDailyLink();
     render();
     mondayResults(); // 월요일: 브랜드 주식 결과와 정산된 예측을 한 창에
     showDuelLink(duelLink);
+    if (dailyLink && !document.querySelector('#sheet-root .sheet')) openPredictTry(null);
   }
   if (SERVER && S) syncFromServer();
   if (S) runLocalOrders(); // 서버가 없는 판: 닫혀 있던 동안 체결될 주문(예약은 새 결과가 나온 뒤)

@@ -1766,3 +1766,5 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pdt-mark.is-void { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
 /* 질문 화면 AI마다 버릇 한 줄 (모든 질문에서 첫 답을 바꾸는 비율과 AI끼리 순서): AI 이름 바로 아래 작은 회색 글씨 */
 .pd-habit { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
+/* 주소의 #predict 같은 칸으로 바로 열 때 휴대폰 위 고정 바(52px)에 제목이 가려지지 않게 */
+.sec[id] { scroll-margin-top: 64px; }

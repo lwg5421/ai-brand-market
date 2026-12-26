@@ -1404,7 +1404,7 @@
         <div class="pd-actions">
           <button class="btn small${closed ? '' : ' soft'}" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">오늘의 5문제 풀기</button>
           <a class="btn small soft" href="${esc(link.question(mk.q.slug))}#predict">이 질문의 AI ${N_AI}곳 모두</a>
-        </div>
+        </div><p class="pd-note">오늘의 5문제는 지난주 시장에서 날마다 0시에 새로 뽑아요. 같은 날엔 누구나 같은 문제라 맞힌 칸으로 친구와 견줘 볼 수 있어요.</p>
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
       </section>`;
     }
@@ -1419,8 +1419,8 @@
         HABIT = all.map((c) => {
           if (c.n < 30) return '';
           const p = pc(c), rank = 1 + ok.filter((o) => o > p).length, low = !ok.some((o) => o < p), tie = ok.filter((o) => o === p).length > 1;
-          const where = ok.length < 2 || (rank === 1 && low) ? '' : `, AI ${ok.length}곳 중 ${rank === 1 ? '가장 자주' : low ? '가장 드물게' : `${tie ? '공동 ' : ''}${rank}번째로 자주`}`;
-          return `<p class="pd-habit">${esc(`모든 질문에서 첫 답을 바꾸는 비율 ${p}%${where}`)}</p>`;
+          const where = ok.length < 2 || (rank === 1 && low) ? '' : ` (${ok.length}곳 중 ${rank === 1 ? '가장 자주' : low ? '가장 드물게' : `${tie ? '공동 ' : ''}${rank}번째로 자주`})`;
+          return `<p class="pd-habit">${esc(`이 AI는 모든 질문에서 매주 첫 답을 ${p}% 바꿔요${where}`)}</p>`;
         });
       }
       return HABIT[mi] || '';

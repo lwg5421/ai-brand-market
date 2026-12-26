@@ -156,6 +156,8 @@ check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "�
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
+check("오늘의 5문제 풀기" in home_html and "날마다 0시에 새로 뽑아요" in home_html and "누구나 같은 문제" in home_html,
+      "첫 화면 HTML에 '오늘의 5문제 풀기'와 한 줄 설명(날마다 0시에 새로, 같은 날엔 누구나 같은 문제)")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
 check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
 def _sec_links(h, sec_id):
@@ -408,8 +410,8 @@ if _QF:
         n, c = _hab[mi]
         p, ps = _pc(c, n), [_pc(c2, n2) for n2, c2 in _hab.values()]
         rank, low, tie = 1 + sum(1 for o in ps if o > p), not any(o < p for o in ps), ps.count(p) > 1
-        where = "" if len(_hab) < 2 or (rank == 1 and low) else f", AI {len(_hab)}곳 중 {'가장 자주' if rank == 1 else '가장 드물게' if low else ('공동 ' if tie else '') + f'{rank}번째로 자주'}"
-        return f"모든 질문에서 첫 답을 바꾸는 비율 {p}%{where}"
+        where = "" if len(_hab) < 2 or (rank == 1 and low) else f" ({len(_hab)}곳 중 {'가장 자주' if rank == 1 else '가장 드물게' if low else ('공동 ' if tie else '') + f'{rank}번째로 자주'})"
+        return f"이 AI는 모든 질문에서 매주 첫 답을 {p}% 바꿔요{where}"
     _hab_bad, _hab_lines, _hab_pages = [], {}, 0
     for _q in _QF:
         _hr = re.findall(r'<div class="pd-row">\s*<h3 class="answer-who">([^<]*)</h3>\s*(?:<p class="pd-habit">([^<]*)</p>)?', raw(f"q/{_q['slug']}/"))
@@ -841,6 +843,8 @@ with sync_playwright() as p:
         page.click('.pdt-sheet [data-pdt="done"]')
         page.wait_for_timeout(200)
         check(page.locator(".pdt-sheet").count() == 0 and page.evaluate("document.activeElement.classList.contains('pd-opt')"), "'다음 주 답 맞히러 가기'를 누르면 첫 화면 보기로 돌아감")
+        check(re.fullmatch(r"오늘의 5문제 \d/5 맞힘", page.inner_text('.predict [data-action="pd-try"]').strip()) is not None,
+              "오늘의 5문제를 다 풀면 첫 화면 버튼이 'N/5 맞힘'으로 바뀜")
         # 오늘의 5문제: 하루 한 번(다 푼 날 다시 열면 결과), 문제별 맞힌 칸, 공유 글은 날짜와 칸만
         page.click('.predict [data-action="pd-try"]')
         page.wait_for_selector(".pdt-sheet .pdt-end")
@@ -852,8 +856,8 @@ with sync_playwright() as p:
         _clip = page.evaluate("window.__clip")
         _sq = re.search(r"[■□]{5}", _clip)
         check(bool(_sq) and _sq.group(0).count("■") == page.locator(".pdt-sheet .pdt-mark.is-hit").count()
-              and "오늘의 5문제" in _clip and "GenRank.com" in _clip and not [n for n in _all_real if n in _clip],
-              "오늘의 5문제 공유 글은 날짜와 맞힌 칸(■□)만, 실제 답 이름은 넣지 않음")
+              and "오늘의 5문제" in _clip and "GenRank.com" in _clip and not [n for n in _all_real if n in _clip] and "?daily=1" in _clip,
+              "오늘의 5문제 공유 글은 날짜와 맞힌 칸(■□)만, 실제 답 이름은 넣지 않고 주소는 오늘의 5문제로(?daily=1)")
         page.click('.pdt-sheet [data-action="close-sheet"]')
         page.wait_for_function("!document.querySelector('.pdt-sheet')")
 
@@ -886,6 +890,7 @@ with sync_playwright() as p:
             _dpick(_p2, nxt=_j == 0)
         _p2.click('.pdt-sheet [data-action="close-sheet"]')
         _p2.wait_for_function("!document.querySelector('.pdt-sheet')")
+        check(_p2.inner_text('.predict [data-action="pd-try"]').strip() == "오늘의 5문제 이어 풀기", "풀던 중에 닫으면 첫 화면 버튼이 '오늘의 5문제 이어 풀기'")
         _p2.click('.predict [data-action="pd-try"]')
         _p2.wait_for_selector(".pdt-sheet .pd-ask")
         check("3/5" in _p2.inner_text(".pdt-sheet .pdt-step"), "오늘의 5문제는 닫았다 다시 열면 풀던 다음 문제부터 (푼 문제는 다시 고를 수 없음)")
@@ -902,8 +907,24 @@ with sync_playwright() as p:
             _d3.append(_dpair(_p3))
             _dpick(_p3)
         check(_d3 != _pairs and _d3[0][0] == _pairs[0][0], "다음 날에는 오늘의 5문제를 새로 뽑음 (첫 문제는 첫 화면 카드의 질문)")
-        check("2일째" in _p3.inner_text(".pdt-sheet .pdt-end"), "어제도 다 풀었으면 끝 화면에 '2일째 이어서 풀었어요'")
+        check("2일째" in _p3.inner_text(".pdt-sheet .pdt-end") and _p3.inner_text('.predict [data-action="pd-try"]').strip().endswith("· 2일째"),
+              "어제도 다 풀었으면 끝 화면에 '2일째 이어서 풀었어요', 첫 화면 버튼 끝에 '· 2일째'")
         _c3.close()
+        # 공유 글의 주소(?daily=1)로 열면 오늘의 5문제가 바로 (같은 첫 문제), 주소에서는 지움
+        _c4 = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+        _c4.add_init_script(TUESDAY)
+        _p4 = _c4.new_page()
+        _p4.goto(URL + "?daily=1")
+        _p4.wait_for_function("document.documentElement.dataset.ready === '1'")
+        _p4.wait_for_selector(".pdt-sheet .pd-ask", timeout=5000)
+        check("daily=" not in _p4.url and _dpair(_p4) == _pairs[0], "공유 글의 주소(?daily=1)로 열면 오늘의 5문제가 바로 열리고(같은 첫 문제) 주소에서는 지움")
+        # 질문 페이지를 #predict로 열어도 '다음 주 AI의 답 맞히기' 제목이 휴대폰 위 고정 바에 가려지지 않음
+        _p4.goto(URL + f"q/{_QF[0]['slug']}/#predict")
+        _p4.wait_for_function("document.documentElement.dataset.ready === '1'")
+        _p4.wait_for_timeout(300)
+        _gap = _p4.evaluate("(() => { const t = document.querySelector('#predict .sec-title'); const b = document.querySelector('.topbar'); return t.getBoundingClientRect().top - b.getBoundingClientRect().bottom; })()")
+        check(_gap >= 0, f"질문 페이지를 #predict로 열면 제목이 위 고정 바에 가려지지 않음 ({_gap:.0f}px)")
+        _c4.close()
         # 정산: 지난주(데이터의 마지막 주)에 걸어 둔 예측이 있으면 새 결과로 정산해 한 번 알려 줌
         _q = _hq or _QF[0]
         _mi = _hm if _hm is not None else 0
