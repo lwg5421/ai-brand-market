@@ -1,0 +1,133 @@
+"""README가 가리키는 코드 줄, 만든 페이지 제목, 근거 링크, 시험 출력이 실제와 같은지 확인합니다.
+
+    python tests/readme_check.py
+
+코드를 고치면 줄 번호가 밀립니다. README의 근거가 틀린 줄을 가리키지 않게 이 점검이 잡습니다.
+  1. `파일` N행 `글자`: 그 파일 N행에 그 글자가 있음 (같은 줄에서 파일 이름을 다시 안 적으면 앞 파일)
+  2. ```css 칸의 'N  선택자 { 속성: 값 }': css/app.css N행 근처에 같은 선택자와 같은 속성·값이 있음
+  3. ```js 칸: 바로 앞에 적은 파일에 같은 줄이 있음 (… 로 줄인 줄과 // 설명은 빼고)
+  4. ```text 칸의 '/주소/  제목': node tools/build_site.mjs 로 만든 _site 의 그 페이지 <title>과 같음
+  5. ```html 칸: 만든 페이지 어딘가에 글자 그대로 있음
+  6. ```text 칸의 '통과  이름': tests/ 의 점검 이름과 같음
+"""
+import html
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SITE = ROOT / '_site'
+results = []
+
+
+def check(ok, name, detail=''):
+    results.append(bool(ok))
+    print(('  통과  ' if ok else '  실패  ') + name + ('' if ok else f'  [{detail}]'))
+
+
+def lines_of(rel):
+    p = ROOT / rel
+    return p.read_text(encoding='utf-8').splitlines() if p.is_file() else None
+
+
+def norm(t):
+    return re.sub(r'\s+', ' ', t).strip().rstrip(';').strip()
+
+
+readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+subprocess.run(['node', str(ROOT / 'tools' / 'build_site.mjs')], check=True, stdout=subprocess.DEVNULL)
+
+# 코드 칸(```)과 글 줄을 나눔. 글 줄에서 마지막으로 적은 파일을 코드 칸에 넘깁니다.
+PATH = r'`((?:[\w-]+/)*[\w-]+\.(?:mjs|js|css|py))`'
+blocks, text_lines, last_path = [], [], None
+cur = None
+for line in readme.splitlines():
+    fence = re.match(r'\s*```(\w*)\s*$', line)
+    if fence and cur is None:
+        cur = {'lang': fence.group(1), 'lines': [], 'path': last_path}
+        continue
+    if fence and cur is not None:
+        blocks.append(cur)
+        cur = None
+        continue
+    if cur is not None:
+        cur['lines'].append(line.strip())
+        continue
+    text_lines.append(line)
+    found = re.findall(PATH, line)
+    if found:
+        last_path = found[-1]
+
+# 1. `파일` N행 `글자`
+refs = 0
+for line in text_lines:
+    path = None
+    for m in re.finditer(PATH + r'|((?:\d+·)*\d+)행(?:\(\s*|\s+)?(`[^`]+`)?', line):
+        if m.group(1):
+            path = m.group(1)
+            continue
+        refs += 1
+        if '·' in m.group(2):
+            check(False, f'{path} {m.group(2)}행: 줄마다 `글자`를 따로 적음', line.strip()[:80])
+            continue
+        n, tok = int(m.group(2)), (m.group(3) or '').strip('`')
+        src = lines_of(path) if path else None
+        where = f'{path} {n}행'
+        if not tok:
+            check(False, f'{where}: 무엇을 가리키는지 `글자`를 같이 적음', line.strip()[:80])
+        elif src is None:
+            check(False, f'{where} `{tok}`: 파일이 있음', path)
+        else:
+            check(n <= len(src) and tok in src[n - 1], f'{where} `{tok}`', src[n - 1].strip()[:90] if n <= len(src) else '줄 없음')
+
+# 2. css 칸
+css = lines_of('css/app.css')
+for b in (b for b in blocks if b['lang'] == 'css'):
+    for row in b['lines']:
+        m = re.match(r'(\d+)(?:~(\d+))?\s+(.+)$', row)
+        if not m:
+            continue
+        a, z, body = int(m.group(1)), int(m.group(2) or m.group(1)), m.group(3)
+        near = [norm(x) for x in css[max(0, a - 5):z + 10]]
+        sel = norm(body.split('{')[0]) if '{' in body else ''
+        decls = re.findall(r'(--?[\w-]+|[a-z][\w-]*)\s*:\s*([^;{}]+)', body.split('{', 1)[1] if '{' in body else body)
+        ok_sel = not sel or any(x.startswith(sel) for x in (norm(y) for y in css[max(0, a - 5):a]))
+        missing = [f'{k}: {norm(v)}' for k, v in decls if not any(f'{k}: {norm(v)}' in x for x in near)]
+        check(ok_sel and not missing and decls, f'app.css {a}{"~" + str(z) if z != a else ""}행 {sel or decls[0][0]}',
+              f'선택자 {"맞음" if ok_sel else "없음"}, 없는 속성 {missing}')
+
+# 3. js 칸: 앞에 적은 파일에 같은 줄
+for b in (b for b in blocks if b['lang'] == 'js'):
+    src = lines_of(b['path']) if b['path'] else None
+    for row in b['lines']:
+        code = re.sub(r'\s*//.*$', '', row).strip()
+        if not code or '…' in code:
+            continue
+        check(src is not None and any(code in x for x in src), f'{b["path"]}: {code[:60]}', '그 파일에 같은 줄이 없음')
+
+# 4·6. text 칸
+tests_src = '\n'.join((ROOT / 'tests' / f).read_text(encoding='utf-8') for f in sorted(p.name for p in (ROOT / 'tests').glob('*.py')))
+for b in (b for b in blocks if b['lang'] == 'text'):
+    for row in b['lines']:
+        t = re.match(r'(/\S*)\s{2,}(.+)$', row)
+        if t:
+            page = SITE / t.group(1).strip('/') / 'index.html'
+            got = re.search(r'<title>(.*?)</title>', page.read_text(encoding='utf-8'), re.S) if page.is_file() else None
+            got = html.unescape(got.group(1)).strip() if got else None
+            check(got == t.group(2).strip(), f'{t.group(1)} 제목', f'실제: {got}')
+        p = re.match(r'통과\s{2}(.+)$', row)
+        if p:
+            check(p.group(1).strip() in tests_src, f'시험 출력 "{p.group(1).strip()[:40]}"이 tests/ 점검 이름', '같은 이름이 없음')
+
+# 5. html 칸: 만든 페이지에 글자 그대로
+pages = [SITE / 'index.html'] + sorted(SITE.glob('q/*/index.html')) + sorted(SITE.glob('c/**/index.html'))
+for b in (b for b in blocks if b['lang'] == 'html'):
+    snip = '\n'.join(b['lines']).strip()
+    hit = next((p for p in pages if snip in p.read_text(encoding='utf-8')), None)
+    check(hit, f'HTML 예 {snip[:50]}… 가 만든 페이지에 그대로', '어느 페이지에도 없음')
+
+check(refs > 0, f'README가 가리키는 코드 줄 {refs}곳을 찾음', '하나도 못 찾음')
+fails = results.count(False)
+print(f'\n결과: {"모두 통과" if not fails else f"실패 {fails}개"} ({len(results)}개 확인)')
+sys.exit(1 if fails else 0)

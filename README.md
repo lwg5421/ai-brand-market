@@ -55,13 +55,13 @@
   /c/people-sports/마이클-조던/   마이클 조던 시세 27,800원, AI 첫 답 7번 | 운동선수 및 스포츠 인물 | AI 브랜드 증시
   /q/music-trot-best-general-2/   "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 | AI 브랜드 증시
   ```
-- **빈 결과·느린 응답·API 오류:** 문구는 `js/app.js` 27행(`role="alert"`), `tools/build_site.mjs` 83행, `js/views.js` 471·1045·1314행. 시험 출력:
+- **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 `js/app.js` 27행 `role="alert"`, 8초 넘게 안 오면 `tools/build_site.mjs` 83행 `SLOW_NOTE`, 검색 결과가 없으면 `js/views.js` 471행 `search-empty`, 결과가 늦으면 1045행 `isStale()`·1314행 `pdClosed`가 화면에 알립니다. 시험 출력:
   ```text
   통과  데이터 파일을 못 받으면 이유와 할 일을 알려 줌
   통과  데이터가 8초 넘게 안 오면 받는 중이라고 알려 줌 (느린 응답)
   통과  결과가 한 주 넘게 늦으면 고르기를 멈추고 이유를 알림
   ```
-- **새 측정 주만 받기:** `npm run refresh`(`node tools/fetch_genrank.mjs --if-new` 뒤 사이트 다시 만들기)는 `/runs`에서 완료된 최신 주를 보고, 가진 데이터보다 새로울 때만 받습니다(288행).
+- **새 측정 주만 받기:** `npm run refresh`는 `tools/fetch_genrank.mjs` 288행 `--if-new`로 `/runs`에서 완료된 최신 주를 보고, 가진 데이터보다 새로울 때만 받은 뒤 사이트를 다시 만듭니다.
   ```js
   const runs = await api('/runs', { weeks: 2 }, { fresh: true });   // 완료된 최신 주 = latest
   if (!latest || (before && latest <= before.asOf)) { console.log(`새 측정 결과가 없어요. …`); return; }

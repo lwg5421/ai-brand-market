@@ -15,7 +15,8 @@
     "test:quote": "node --test tests/quote_unit.mjs",
     "test:predict": "node --test tests/predict_unit.mjs",
     "test:e2e": "python tests/e2e_check.py",
-    "test:mobile": "python tests/mobile_check.py"
+    "test:mobile": "python tests/mobile_check.py",
+    "test:readme": "python tests/readme_check.py"
   },
   "devDependencies": {
     "wrangler": "4.176.0"
