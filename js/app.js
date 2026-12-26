@@ -1648,6 +1648,22 @@
     </a></li>`).join('')}</ul>`;
   }
 
+  // 시작 전 '내 자산': 브랜드 주식 시작 안내와, 이미 고른 예측(1,000만 원과 따로). 시장 화면에 머물지 않게
+  function viewMeGuest() {
+    const n = PD ? PD.mine().length : 0;
+    return `${V.topbar('내 자산', null)}${V.sampleNotice()}
+    ${V.cols(`<section class="sec" id="me-start" aria-labelledby="me-start-title">
+      <h2 class="sec-title" id="me-start-title">브랜드 주식</h2>
+      <p class="sec-sub" style="margin:0 0 14px">아직 시작 전이에요. 가상 돈 1,000만 원을 받으면, AI 답에 자주 나올수록 값이 오르는 브랜드 주식을 사고팔 수 있어요.</p>
+      <a class="btn block" href="${esc(link.start(''))}" data-action="start">가상 돈 1,000만 원 받기</a>
+    </section>`, PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
+      <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
+      ${n ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 가입 없이 이 기기에 남고, 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
+        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. 같은 질문에도 AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요.</p>
+      <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
+    </section>` : '')}
+    ${V.footer()}${V.tabbar('wallet')}`;
+  }
   function viewMe() {
     const ctx = liveCtx();
     const pf = S.live;
@@ -1711,7 +1727,7 @@
       }).join('')}</ul>` : '<p class="empty">아직 거래가 없어요.</p>'}
     </section>
     <section class="sec me-links">
-      <button class="link-btn" data-action="tour">사용법 다시 보기</button>
+      <button class="link-btn" data-action="tour">사용법 보기</button>
       <button class="link-btn" data-action="reset-live">처음부터 다시 하기</button>
     </section>`)}
     ${V.footer()}${V.tabbar('wallet')}`;
@@ -1919,6 +1935,19 @@
       if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
     });
   }
+  // 위 '뒤로'(<): 이 사이트의 다른 화면에서 왔으면 온 곳으로(브라우저 뒤로), 링크로 바로 열었으면 한 단계 위 화면으로
+  const LOAD_LEN = history.length;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('.topbar a.icon-btn[aria-label="뒤로"]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    let ref = null;
+    try { ref = document.referrer ? new URL(document.referrer) : null; } catch (err) { ref = null; }
+    const root = new URL(link.home(), location.href).pathname;
+    if (ref && ref.origin === location.origin && ref.pathname.startsWith(root) && ref.pathname !== location.pathname && history.length > 1 && history.length === LOAD_LEN) {
+      e.preventDefault();
+      history.back();
+    }
+  });
   let fitTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitHist(), 120); });
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
@@ -1957,7 +1986,8 @@
       if (fb) fb.querySelector('.pd-name').insertAdjacentHTML('beforeend', '<small class="pd-friend">친구</small>');
       const mine = PD.pickOf(s, d.s, d.m, d.w);
       const tail = mine ? (mine.k === d.k ? '나도 같은 답을 골랐어요.' : `${esc(monOf(d.w))} 월요일에 둘 중 누가 맞혔는지 나와요.`) : '다른 답을 골라 내기해 보세요.';
-      const html = `친구가 고른 답: <strong>‘${esc(d.n)}’</strong> ${won(d.px)}. ${tail}`;
+      const qt = PAGE.kind === 'question' ? (PD.bySlug.get(d.s) || {}).text : '';
+      const html = `${qt ? `<small class="pd-vs-q">‘${esc(qt)}’</small>` : ''}친구가 고른 답: <strong>‘${esc(d.n)}’</strong> ${won(d.px)}. ${tail}`;
       if (old) old.innerHTML = html;
       else g.insertAdjacentHTML('beforebegin', `<p class="pd-vs">${html}</p>`);
     });
@@ -1980,7 +2010,7 @@
     if (d.T > PD.LAST && d.w === V.pdWeek()) {
       const b = app.querySelector(`.pd-opt[data-q="${CSS.escape(d.s)}"][data-m="${d.mi}"]`);
       const row = b && (b.closest('.pd-row') || b.closest('.predict'));
-      if (row) { row.scrollIntoView({ block: 'start' }); b.focus({ preventScroll: true }); }
+      if (row) { row.scrollIntoView({ block: 'start' }); const vs = row.querySelector('.pd-vs'); if (vs) { vs.tabIndex = -1; vs.focus({ preventScroll: true }); } }
       return;
     }
     if (d.T > PD.LAST) { toast(`친구가 고른 ‘${d.n}’: ${monOf(d.w)} 월요일 결과로 판가름 나요. 지금은 그다음 주 답을 골라 내기를 보내 보세요`); return; }
@@ -2295,6 +2325,8 @@
       hasCta = r.hasCta;
       if (r.page) pageAttr = r.page;
       if (r.stock) { const ctx = PR.ctx(); after = () => afterStock(ctx, r.stock); }
+    } else if (!S && parts[0] === 'me') {
+      html = viewMeGuest();
     } else if (!S) {
       html = V.viewHomeGuest({ tab: moversTab, next: nextPath(), ctx: guestLive() });
     } else if (parts[0] === 'me') {
@@ -2934,7 +2966,7 @@
         shareWithCard({
           kicker: stale ? `${S.nick}님의 이번 주 픽` : `${S.nick}님의 첫 결과가 나오는 날`,
           big: 0, bigText: stale ? `${picks.length}종목` : weekDate(next.toISOString().slice(0, 10)), bigColor: 'ink',
-          money: stale ? V.nextResultText() : '그날 아침, AI가 고른 브랜드를 더 자주 말했는지 나와요.',
+          money: stale ? V.nextResultText() : '그날 아침, 내가 고른 브랜드를 AI가 더 자주 말했는지 나와요.',
           title: 'AI가 더 자주 말할 브랜드를 골랐어요',
           bars: [],
           holdTitle: `고른 종목 ${picks.length}개`,

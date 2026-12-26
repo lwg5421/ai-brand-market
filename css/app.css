@@ -1696,6 +1696,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-px { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; }
 .pd-opt:active:not(:disabled) { transform: scale(0.99); }
 .pd-opt:disabled { color: var(--ink-3); cursor: not-allowed; }
+.pd-opt:disabled .pd-px { color: var(--ink-3); }
 .pd-opt[aria-pressed="true"] { border: 2px solid var(--ink); padding: 0 13px; }
 .pd-opt[aria-pressed="true"] .pd-name::after,
 .pd-opt.is-pick .pd-name::after { content: '내 예측'; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; }
@@ -1736,8 +1737,8 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pdt-head h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.01em; }
 .pdt-step { flex: none; font-size: var(--fs-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .pd-opts.is-done .pd-opt { cursor: default; }
-.pd-opt.is-win { border: 2px solid var(--rise); padding: 0 13px; }
-.pd-opt.is-win .pd-px::after { content: ' 실제 답'; color: var(--rise-ink); font-size: var(--fs-xs); }
+.pd-opt.is-win { border: 2px solid var(--ai); padding: 0 13px; }
+.pd-opt.is-win .pd-px::after { content: ' 실제 답'; color: var(--ai); font-size: var(--fs-xs); }
 .pd-opt.is-pick:not(.is-win) { border: 2px solid var(--fall); padding: 0 13px; }
 .pdt-res { margin: 16px 0 0; font-size: var(--fs-xl); font-weight: 800; }
 .pdt-res strong { margin-left: 6px; font-variant-numeric: tabular-nums; }
@@ -1752,3 +1753,9 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pdt-end .pd-note { margin-bottom: 16px; }
 .pdt-end .btn + .btn { margin-top: 8px; }
 .pdt-close { display: block; margin: 14px auto 0; }
+/* PC: 마우스로는 옆으로 밀기 어려워, 테마·업종 칸을 줄을 바꿔 모두 보이게 */
+@media (min-width: 1024px) {
+  .chips { flex-wrap: wrap; overflow: visible; }
+}
+.pd-vs-q { display: block; margin-bottom: 2px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
+.pd-vs:focus { outline: none; }

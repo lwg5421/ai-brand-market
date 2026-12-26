@@ -491,6 +491,14 @@ with sync_playwright() as p:
     _hidden = page.locator(".predict .pd-hist li[hidden]").count()
     check(len(_tops) >= 1 and len(set(_tops)) == 1 and not page.locator(".predict .pd-hist li").last.is_hidden(),
           f"첫 화면 지난 답은 한 줄, 넘치면 오래된 주부터 숨김 (보임 {len(_tops)}주, 숨김 {_hidden}주)")
+    # 시작 전에도 아래 '내 자산' 탭이 열림 (예전에는 시장 화면에 그대로 머묾)
+    page.click(".tabbar a[href$='#/me']")
+    page.wait_for_selector("#me-start")
+    check(page.locator(".tabbar a[aria-current='page']").inner_text().strip() == "내 자산"
+          and "1,000만 원 받기" in page.inner_text("#me-start") and page.locator("#me-predict").count() == 1,
+          "시작 전에 '내 자산'을 누르면 브랜드 주식 시작 안내와 고른 예측 칸이 보임")
+    page.go_back()
+    page.wait_for_selector(".predict .pd-opt")
     # 시세 설명 그림은 '이렇게 해요'의 버튼으로 원할 때만 엽니다
     page.click(".how-tour")
     page.wait_for_selector(".tour-sheet")
@@ -727,6 +735,9 @@ with sync_playwright() as p:
             check("vs=" not in fp.url and _ftag.count() == 1 and pick_name in _ftag.locator(".pd-name").inner_text()
                   and fp.locator(".pd-vs").count() == 1 and pick_name in fp.inner_text(".pd-vs") and "다른 답을 골라" in fp.inner_text(".pd-vs"),
                   f"친구가 링크를 열면 같은 보기에 '친구'와 보기 위 한 줄이 보이고 주소에서는 내기 값이 지워짐 ({fp.url.split('/q/')[-1]})")
+            check(fp.locator(".pd-vs .pd-vs-q").count() == 1
+                  and not fp.evaluate("document.activeElement && document.activeElement.classList.contains('pd-opt')"),
+                  "친구 화면: 친구 줄 위에 질문 글이 보이고, 보기에 초점이 가 있지 않음(골라 둔 것처럼 보이지 않게)")
             fp.screenshot(path=str(OUT / "17_친구와내기_받은화면.png"))
             _fother = _ftag.locator("xpath=ancestor::div[contains(@class,'pd-opts')][1]").locator(".pd-opt:not(:has(.pd-friend))").first
             _fname = _fother.locator(".pd-name").inner_text()
@@ -888,6 +899,10 @@ with sync_playwright() as p:
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator(".predict .pd-opt:not([disabled])").count() == 0 and "잠시 멈췄어요" in page.inner_text(".predict .pd-note"),
               "결과가 한 주 넘게 늦으면 고르기를 멈추고 이유를 알림")
+        _late_try = page.locator(".predict [data-action='pd-try']")
+        check("지난주 시장으로 먼저 해 보기" in page.inner_text(".predict .pd-lead")
+              and "soft" not in (_late_try.get_attribute("class") or ""),
+              "멈춘 동안에는 할 수 있는 일(지난주 시장으로 해 보기)을 알리고 그 버튼을 눈에 띄게")
         check(page.locator(".predict .week-date, .pd-more .week-date").count() == 0,
               "멈춘 동안에는 지난 주가 된 '…주' 날짜를 예측 제목 옆에 붙이지 않음")
         ctx.close()
