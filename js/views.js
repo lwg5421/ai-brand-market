@@ -1286,7 +1286,7 @@
           </ul>` : ''}
           ${churnBars(f.weekly)}
           <p class="rep-note">질문 ${f.nq}개를 AI ${N_AI}곳에 다시 물은 ${num(f.now.n)}쌍 가운데 ${num(f.now.ch)}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요. ${f.weekly.length >= 2 ? `${esc(weekDate(M.weeks[f.weekly[0].w]))} 주부터 ${f.weekly.length}주 동안 주마다 세어도 ${pctRange(f.weekly)}${f.byAi.length >= 2 ? `, AI ${f.byAi.length}곳을 따로 세어도 ${pctRange(f.byAi)}` : ''}예요.` : ''}</p>
-          ${acts([ex && !isPractice(ctx) ? `<a class="btn small rise" href="${esc(link.question(ex.q.slug))}#predict">다음 주 ${esc(aiName(ex.mi))}의 답 맞히기</a>` : '', `<button class="btn small soft" type="button" data-action="pd-try"${ex ? ` data-q="${esc(ex.q.slug)}" data-m="${ex.mi}"` : ''}>지난주 시장으로 해 보기</button>`])}
+          ${acts([ex && !isPractice(ctx) ? `<a class="btn small rise" href="${esc(link.question(ex.q.slug))}#predict">다음 주 ${esc(aiName(ex.mi))}의 답 맞히기</a>` : '', `<button class="btn small soft" type="button" data-action="pd-try"${ex ? ` data-q="${esc(ex.q.slug)}" data-m="${ex.mi}"` : ''}>오늘의 5문제 풀기</button>`])}
           ${(f.more || []).length ? `<p class="rep-more">지난주에 바뀐 다른 예</p>
           <ul class="rep-rows">${f.more.map((x) => `<li>${pageA(link.question(x.mk.q.slug), qText(x.mk.q))}<span>${esc(aiName(x.mk.mi))}: ${esc(x.from)} → ${esc(x.to)}</span></li>`).join('')}</ul>` : ''}
           ${ex ? srcLine(ctx, 'GenRank.com 근거', [[genrank.question(ex.q.slug), qText(ex.q)]].concat((f.more || []).map((x) => [genrank.question(x.mk.q.slug), qText(x.mk.q)]))) : ''}
@@ -1396,13 +1396,13 @@
         <p class="ask pd-ask"><small>${esc(opts.label || `GenRank.com이 매주 AI ${N_AI}곳에 묻는 ${c ? c.name + ' ' : ''}질문`)}</small>‘${esc(mk.q.text)}’</p>
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
         ${pdHist(mk)}
-        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘지난주 시장으로 먼저 해 보기’에서 같은 방식으로 해 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
+        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
         ${pdOpts(mk, { closed })}
         ${pdTrend(mk)}
         <p class="pd-note">값은 이 AI의 최근 첫 번째 답으로 이 게임이 매긴 가격이고, 정산은 GenRank.com이 다시 물은 실제 답으로 해요.${esc(pdLag())}</p>
         <div data-slot="pd-mine">${predictMine([])}</div>
         <div class="pd-actions">
-          <button class="btn small${closed ? '' : ' soft'}" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">지난주 시장으로 먼저 해 보기</button>
+          <button class="btn small${closed ? '' : ' soft'}" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">오늘의 5문제 풀기</button>
           <a class="btn small soft" href="${esc(link.question(mk.q.slug))}#predict">이 질문의 AI ${N_AI}곳 모두</a>
         </div>
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}

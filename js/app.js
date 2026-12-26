@@ -2070,19 +2070,70 @@
     toast(`${Number(mon.slice(5, 7))}월 ${Number(mon.slice(8, 10))}일 월요일 오전 8시 알림 파일을 받았어요. 열면 캘린더에 들어가요`);
   }
 
-  // 지난주 시장으로 해 보기: 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
+  /* ---------- 오늘의 5문제: 지난주 시장의 문제가 날마다(한국 시간 0시) 바뀌고, 같은 날에는 누구나 같은 문제.
+     하루 한 번(풀던 곳부터 이어서), 이어 푼 날 수, 맞힌 칸 공유. 이 기기에만 저장('abm.daily') ---------- */
+  const DAILY_KEY = 'abm.daily';
+  const DAY_MS = 86400000;
+  const dayKey = (t = Date.now()) => new Date(t + 9 * 3600000).toISOString().slice(0, 10);
+  const dayName = (k) => `${Number(k.slice(5, 7))}월 ${Number(k.slice(8, 10))}일`;
+  function dailyLoad() {
+    try {
+      const s = JSON.parse(localStorage.getItem(DAILY_KEY) || 'null');
+      return s && typeof s === 'object' && s.days && typeof s.days === 'object' ? s : { days: {} };
+    } catch (e) { return { days: {} }; }
+  }
+  function dailySave(s) {
+    const keys = Object.keys(s.days).sort();
+    while (keys.length > 60) delete s.days[keys.shift()];
+    try { localStorage.setItem(DAILY_KEY, JSON.stringify(s)); } catch (e) { /* 저장하지 못해도 이번 판은 그대로 */ }
+  }
+  // 오늘까지(오늘 아직 다 못 풀었으면 어제까지) 하루도 빠지지 않고 다 푼 날 수
+  function dailyStreak(s, today) {
+    const done = (k) => { const r = s.days[k]; return !!r && typeof r.m === 'string' && r.m.length >= (r.n || 5); };
+    let t = Date.parse(today + 'T00:00:00Z');
+    if (!done(today)) t -= DAY_MS;
+    let c = 0;
+    while (done(new Date(t).toISOString().slice(0, 10))) { c++; t -= DAY_MS; }
+    return c;
+  }
+  // 날짜로 정해지는 섞기: 같은 날, 같은 데이터면 누구나 같은 순서
+  function seeded(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    let a = h >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // 홈 화면에 추가: 안드로이드 크롬은 설치 창을 바로 띄우고, 아이폰은 방법을 알려 줌 (이미 홈 화면에서 열었으면 없음)
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+  const isStandalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  function installHint() {
+    if (isStandalone()) return '';
+    if (installEvt) return '<button class="btn block soft" type="button" data-pdt="install">홈 화면에 추가</button>';
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) return '<p class="pd-note">아이폰은 아래 공유 버튼에서 ‘홈 화면에 추가’를 누르면 내일 바로 열 수 있어요.</p>';
+    return '';
+  }
+
+  // 오늘의 5문제(지난주 시장으로 해 보기): 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
   // 질문 다섯 개, 기록은 남기지 않습니다.
   function openPredictTry(opener) {
     if (!PD) return;
-    // 누른 카드의 질문이 있으면 그 질문부터 (지난주 시점으로 다시 만든 값). 카드에는 그 AI의 지난주 답이 보이므로
-    // 같은 질문의 다른 AI 가운데 지난주에 재었고 값이 가장 고르게 나뉜 것으로. 카드의 (질문, AI)는 넣지 않습니다.
-    const d = (opener && opener.dataset) || {};
-    const q0 = d.q ? PD.bySlug.get(d.q) : null;
-    const m0 = q0 ? Number(d.m) : -1;
+    // 어디서 열든 같은 오늘의 5문제. 첫 문제는 첫 화면 카드의 질문(지난주 시점으로 다시 만든 값)인데, 카드에는 그 AI의
+    // 지난주 답이 보이므로 같은 질문의 다른 AI로 (실제 답이 보기에 있고 그 AI가 한 문장이 있는 것들을 날마다 돌아가며).
+    const hm = PD.featured(PD.NEXT, 1)[0] || null;
+    const q0 = hm ? hm.q : null;
+    const m0 = hm ? hm.mi : -1;
+    const today = dayKey();
+    const wk = M.weeks[PD.LAST];
     // 그 AI가 그 주에 한 문장이 있으면 0 (실제 답 옆에 그 문장도 보여 줄 수 있는 것부터)
     const noSay = (mk) => { const s = PD.said(mk.q, mk.mi, mk.T); return s && s.say ? 0 : 1; };
     const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-    let first = null, firstKey = null;
+    const alts = [];
     if (q0) {
       for (let mi = 0; mi < DATA.models.length; mi++) {
         if (mi === m0) continue;
@@ -2091,18 +2142,30 @@
         const r = named.length >= 2 ? PD.settle(q0, mi, PD.LAST, named.map((o) => o.k)) : null;
         if (!r) continue;
         // 실제 답이 보기에 있는 것, 그 AI가 한 문장이 있는 것, 값이 고르게 나뉜 것 순서로
-        const key = [r.winners.includes(PD.OTHER) ? 1 : 0, noSay(mk), Math.max(...mk.opts.map((o) => o.px))];
-        if (!firstKey || cmp(key, firstKey) < 0) { first = mk; firstKey = key; }
+        alts.push({ mk, key: [r.winners.includes(PD.OTHER) ? 1 : 0, noSay(mk), Math.max(...mk.opts.map((o) => o.px))] });
       }
     }
+    alts.sort((a, b) => cmp(a.key, b.key));
+    const good = alts.filter((a) => !a.key[0] && !a.key[1]);
+    const pool = good.length ? good : alts.slice(0, 1);
+    const first = pool.length ? pool[Math.floor(Date.parse(`${today}T00:00:00Z`) / DAY_MS) % pool.length].mk : null;
     const shown = (mk) => q0 && mk.q === q0 && (mk.mi === m0 || (first && mk.mi === first.mi));
-    // 나머지는 업종마다 하나씩, 그 AI가 한 문장이 있는 것을 앞에 (같으면 원래 순서)
-    const rest = PD.featured(PD.LAST, 12).filter((mk) => !shown(mk)).map((mk, i) => ({ mk, i }))
-      .sort((a, b) => noSay(a.mk) - noSay(b.mk) || a.i - b.i).map((x) => x.mk);
+    // 나머지 넷: 업종마다 하나씩 뽑은 후보(그 AI가 한 문장이 있는 것, 모자라면 전부)를 날짜로 섞어서
+    const cands = PD.featured(PD.LAST, 40).filter((mk) => !shown(mk) && mk.q !== q0);
+    const withSay = cands.filter((mk) => !noSay(mk));
+    const rest = (withSay.length >= 8 ? withSay : cands).slice();
+    const rnd = seeded(`${today}|${wk}`);
+    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
     const list = (first ? [first] : []).concat(rest).slice(0, 5);
-    if (!list.length) { toast('지난주 시장으로 해 볼 질문이 없어요'); return; }
+    if (!list.length) { toast('오늘 풀 질문이 없어요'); return; }
     const wkName = weekDate(M.weeks[PD.LAST]);
     let at = 0, right = 0, spent = 0, got = 0;
+    const rec0 = dailyLoad().days[today];
+    if (rec0 && rec0.w === wk && typeof rec0.m === 'string') {
+      at = Math.min(rec0.m.length, list.length); right = rec0.r || 0; spent = rec0.s || 0; got = rec0.g || 0;
+    }
+    const marksOf = () => { const r = dailyLoad().days[today]; return r && r.w === wk && typeof r.m === 'string' ? [...r.m] : []; };
+    const stepText = () => (at < list.length ? `${dayName(today)} · ${at + 1}/${list.length} · 맞힌 수 ${right}` : dayName(today));
     const OTHER = PD.OTHER;
     const ask = (mk) => {
       const c = M.catByKey.get(mk.q.cat);
@@ -2113,12 +2176,17 @@
     const body = () => {
       if (at >= list.length) {
         const pnl = got - spent;
+        const marks = marksOf();
+        const st = dailyStreak(dailyLoad(), today);
         return `<div class="pdt-end">
-          <p class="pdt-sum">${list.length}개 중 <strong>${right}개</strong> 맞혔어요</p>
+          <p class="pdt-sum">${list.length}문제 중 <strong>${right}개</strong> 맞혔어요</p>
+          ${marks.length ? `<p class="pdt-marks" role="img" aria-label="문제별 결과: ${marks.map((c) => (c === 'o' ? '맞힘' : c === 'x' ? '틀림' : '측정 없음')).join(', ')}">${marks.map((c) => `<span class="pdt-mark${c === 'o' ? ' is-hit' : c === '-' ? ' is-void' : ''}"></span>`).join('')}</p>` : ''}
           <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-          <p class="pd-note">AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요. 이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `${esc(V.pdMonday())} 월요일에 정산해요.`}</p>
+          <p class="pd-note">${st >= 2 ? `${st}일째 이어서 풀었어요. ` : ''}내일 0시에 새 문제를 뽑아요. 같은 날에는 누구나 같은 문제라 친구와 맞힌 수를 견줘 볼 수 있어요.</p>
+          <p class="pd-note">이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `${esc(V.pdMonday())} 월요일에 정산해요.`}</p>
           <button class="btn block" type="button" data-pdt="done">다음 주 답 맞히러 가기</button>
           <button class="btn block soft" type="button" data-pdt="share">결과 공유하기</button>
+          ${installHint()}
         </div>`;
       }
       const mk = list[at];
@@ -2131,6 +2199,9 @@
       const pay = r ? r.pay[k] || 0 : o.px; // 재지 않은 주면 돌려받음
       spent += o.px; got += pay;
       if (pay > 0 && r) right++;
+      const ds = dailyLoad();
+      const rec = ds.days[today] && ds.days[today].w === wk && typeof ds.days[today].m === 'string' ? ds.days[today] : { w: wk, n: list.length, m: '', r: 0, s: 0, g: 0 };
+      if (rec.m.length === at) { rec.m += !r ? '-' : pay > 0 ? 'o' : 'x'; rec.r = right; rec.s = spent; rec.g = got; ds.days[today] = rec; dailySave(ds); }
       const said = PD.said(mk.q, mk.mi, mk.T);
       const pnl = pay - o.px;
       const who = V.aiName(mk.mi);
@@ -2148,7 +2219,7 @@
         <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
     };
     openSheet(`<div class="pdt">
-        <div class="pdt-head"><h2 id="sheet-title">지난주 시장으로 해 보기</h2><span class="pdt-step" data-slot="pdt-step"></span></div>
+        <div class="pdt-head"><h2 id="sheet-title">오늘의 5문제</h2><span class="pdt-step" data-slot="pdt-step"></span></div>
         <div class="pdt-body" data-slot="pdt-body"></div>
         <button type="button" class="link-btn small pdt-close" data-action="close-sheet">닫기</button>
       </div>`, (sheet) => {
@@ -2158,7 +2229,7 @@
       const paint = (html) => {
         box.innerHTML = html;
         fitHist(box); // 지난 답 칩은 한 줄 (넘치면 오래된 주부터 숨김)
-        step.textContent = at < list.length ? `${at + 1}/${list.length} · 맞힌 수 ${right}` : '';
+        step.textContent = stepText();
         const f = box.querySelector('button:not([disabled])');
         if (f) f.focus({ preventScroll: true });
         box.scrollTop = 0;
@@ -2168,9 +2239,18 @@
         const b = ev.target.closest('[data-action="pdt-pick"], [data-pdt]');
         if (!b || !box.contains(b)) return;
         ev.stopPropagation();
-        if (b.dataset.action === 'pdt-pick') { paint(reveal(list[at], b.dataset.k)); step.textContent = `${at + 1}/${list.length} · 맞힌 수 ${right}`; }
+        if (b.dataset.action === 'pdt-pick') { paint(reveal(list[at], b.dataset.k)); step.textContent = stepText(); }
         else if (b.dataset.pdt === 'next') { at++; paint(body()); }
-        else if (b.dataset.pdt === 'share') share(`지난주 AI의 첫 번째 답 ${list.length}개 중 ${right}개를 맞혔어요. 다음 주 AI는 누구를 먼저 말할까요? (AI 브랜드 증시, 출처: GenRank.com)`);
+        else if (b.dataset.pdt === 'share') {
+          const sq = marksOf().map((c) => (c === 'o' ? '■' : '□')).join('');
+          const st = dailyStreak(dailyLoad(), today);
+          share(`AI 브랜드 증시 오늘의 ${list.length}문제 (${dayName(today)})\n${sq} ${right}/${list.length}${st >= 2 ? `, ${st}일째` : ''}\n지난주 AI가 첫 번째로 말한 브랜드 맞히기. 같은 날엔 누구나 같은 문제예요. (출처: GenRank.com)`);
+        }
+        else if (b.dataset.pdt === 'install' && installEvt) {
+          const ev = installEvt;
+          ev.prompt();
+          ev.userChoice.finally(() => { installEvt = null; paint(body()); });
+        }
         else if (b.dataset.pdt === 'done') {
           closeSheet();
           const sec = document.getElementById('predict');
