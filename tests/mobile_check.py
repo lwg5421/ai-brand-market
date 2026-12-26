@@ -9,7 +9,8 @@
 4) 글자 명암비: 작은 글씨 4.5:1, 큰 글씨(24px 이상, 굵게 18.66px 이상) 3:1 이상
 5) 화면 밀림(CLS) 0.01 미만
 6) 그림마다 설명(alt)
-7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감
+7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감. 칸마다 위치(px)와 글자 크기를 적어 냄
+8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0
 필요: pip install playwright
 """
 import functools
@@ -78,6 +79,36 @@ PROBE = r"""() => {
   return { over: document.documentElement.scrollWidth - innerWidth, taps, text, cls: window.__cls || 0, noAlt: document.querySelectorAll('img:not([alt])').length };
 }"""
 
+# 흔한 AI 디자인: 실제로 그려진 칸의 계산된 스타일로 셉니다 (CSS 파일이 아니라 화면 기준)
+DESIGN = r"""() => {
+  const sat = (c) => { const m = (c.match(/[\d.]+/g) || []).map(Number); if (m.length < 3 || (m.length > 3 && m[3] === 0)) return 0;
+    const [r, g, b] = m.slice(0, 3).map((v) => v / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx === 0 ? 0 : (mx - mn) / mx; };
+  let glass = 0, stripe = 0; const grads = [];
+  for (const e of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(e);
+    if ((cs.backdropFilter || 'none') !== 'none' || (cs.webkitBackdropFilter || 'none') !== 'none') glass++;
+    if ((cs.backgroundImage || '').includes('gradient')) {
+      const cols = cs.backgroundImage.match(/rgba?\([^)]*\)/g) || [];
+      grads.push({ el: typeof e.className === 'string' && e.className ? e.className.split(' ')[0] : e.tagName.toLowerCase(), colored: cols.some((c) => sat(c) > 0.25) });
+    }
+    for (const side of ['Left', 'Right']) if (parseFloat(cs['border' + side + 'Width']) >= 3 && sat(cs['border' + side + 'Color']) > 0.25) stripe++;
+  }
+  const emoji = (document.body.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu) || []).length;
+  return { glass, stripe, emoji, grads, font: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() };
+}"""
+# 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 안쪽 여백
+LAYOUT = r"""() => {
+  const y = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+  const st = (sel, p) => { const e = document.querySelector(sel); return e ? getComputedStyle(e)[p] : null; };
+  const o = [...document.querySelectorAll('.predict .pd-opt')];
+  const ob = o.map((e) => e.getBoundingClientRect());
+  return { h1: y('.intro h1'), h1Font: st('.intro h1', 'fontSize'), h1Weight: st('.intro h1', 'fontWeight'),
+    card: y('.predict'), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')], ask: y('.predict .pd-ask'), who: y('.predict .pd-who'),
+    whoFont: st('.predict .pd-who', 'fontSize'), hist: y('.predict .pd-hist'),
+    opts: ob.length ? [Math.round(ob[0].top), Math.round(ob[ob.length - 1].bottom)] : null, optH: ob.length ? Math.round(ob[0].height) : null,
+    gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'), tab: y('.tabbar') };
+}"""
+
 results = []
 
 
@@ -87,6 +118,8 @@ def check(name, ok, detail=''):
 
 
 summary = {'taps': 0, 'minTap': 999, 'minFont': 99, 'minRatio': 99, 'maxCls': 0.0, 'font11': 0}
+design = {'glass': 0, 'stripe': 0, 'emoji': 0, 'colored': 0, 'plain': set(), 'font': set()}
+layout = None
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for w, h in SIZES:
@@ -116,10 +149,17 @@ with sync_playwright() as p:
             summary['font11'] += sum(1 for t in r['text'] if t['size'] < 12)
             summary['minRatio'] = min([summary['minRatio']] + [t['ratio'] for t in r['text']])
             summary['maxCls'] = max(summary['maxCls'], r['cls'])
+            d = pg.evaluate(DESIGN)
+            colored = [g for g in d['grads'] if g['colored']]
+            check(f'{name}: 흔한 AI 디자인 없음 (유리 효과 {d["glass"]}, 색 있는 그라데이션 {len(colored)}, 두꺼운 한쪽 색 띠 {d["stripe"]}, 이모지 {d["emoji"]})',
+                  d['glass'] == 0 and not colored and d['stripe'] == 0 and d['emoji'] == 0, str(colored[:3]))
+            design['glass'] += d['glass']; design['stripe'] += d['stripe']; design['emoji'] += d['emoji']; design['colored'] += len(colored)
+            design['plain'].update(g['el'] for g in d['grads'] if not g['colored']); design['font'].add(d['font'])
             if name == '첫 화면' and (w, h) == (390, 844):
                 f = pg.evaluate("""() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
                   return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }""")
                 check(f'390×844 첫 화면: 보기 {f and f["n"]}개가 아래 탭 위에 다 들어감 ({f and f["last"]}px ≤ {f and f["tab"]}px)', bool(f) and f['n'] >= 4 and f['last'] <= f['tab'], str(f))
+                layout = pg.evaluate(LAYOUT)
         check('화면 오류 없음', not errors, str(errors[:3]))
         ctx.close()
     browser.close()
@@ -127,5 +167,13 @@ server.shutdown()
 
 print(f"\n요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개의 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
       f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
+if layout:
+    L = layout
+    span = lambda v: f'{v[0]}~{v[1]}px' if v else '-'
+    print(f"390×844 첫 화면 배치: 제목 {span(L['h1'])}({L['h1Font']} 굵기 {L['h1Weight']}), 예측 칸 {L['card'][0] if L['card'] else '-'}px부터(안쪽 {L['pad'][0]}·{L['pad'][1]}), "
+          f"질문 {span(L['ask'])}, AI {span(L['who'])}({L['whoFont']}), 지난 답 {span(L['hist'])}, 보기 4개 {span(L['opts'])}(한 줄 {L['optH']}px, 사이 {L['gap']}px, {L['optFont']}), "
+          f"아래 탭 {span(L['tab'])}")
+print(f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
+      f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 글꼴 {', '.join(sorted(design['font']))}")
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)
