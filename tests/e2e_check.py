@@ -813,6 +813,14 @@ with sync_playwright() as p:
             _ra = " ".join(page.inner_text(".sheet .rv-a").split())
             check("실제 첫 번째 답" in _ra and all(n in _ra for n in _real_names),
                   f"결과 창에 그 AI가 실제로 첫 번째로 한 답: {_ra}")
+            # 발견을 먼저: 실제 첫 번째 답 줄에 지난주 첫 번째 답에서 바뀌었는지, 돈(내 답 → 맞힘·손익)은 그 아래 줄
+            _prev = _keys(_q, _q["first"]["m"][_mi][_last - 1]) if _last >= 1 else None
+            if _prev and "x" not in _prev and "x" not in _act:
+                _pn = [_name(_q, k) for k in _prev]
+                _ok_flip = "지난주와 같은 답" in _ra if (_prev & _act) else ("에서 바뀜" in _ra and all(n in _ra for n in _pn))
+                check(_ok_flip, f"결과 창 실제 첫 번째 답 줄에 지난주 답({'·'.join(_pn)})에서 바뀌었는지가 보임: {_ra}")
+            _rs = " ".join(page.inner_text(".sheet .rv-res").split())
+            check(_rs.startswith("내 답") and "맞혔어요" in _rs and f"+{_gain:,}원" in _rs, f"돈은 그 아래 줄에 '내 답 … → 맞혔어요 +…원': {_rs}")
             check(page.locator('.sheet [data-rv="next"]').count() == 1 and page.locator('.sheet [data-rv="share"]').count() == 1,
                   "결과 창에 바로 할 일: '다음 주 AI의 답 고르기'와 '결과 공유하기'")
             check(page.locator(f'.sheet .src-line a[href$="/ko-kr/q/{_q["slug"]}"]').count() == 1, "결과 창에 정산한 질문의 GenRank.com 페이지 링크")

@@ -1765,13 +1765,22 @@
     const solo = dl.filter((r) => !list.some((x) => vsOf(x) === r));
     // 실제 첫 번째 답의 이름 (기록에 이름이 없는 '다른 답'은 답변 원문의 첫 브랜드로)
     const realNames = (r) => { const on = r.q && r.mi >= 0 && r.state === 'done' ? PD.outName(r.q, r.mi, r.T) : null; return (r.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)); };
+    // 결과 창은 발견을 먼저: 그 AI가 실제로 한 첫 번째 답과, 지난주 첫 번째 답에서 바뀌었는지 (돈은 그 아래 줄)
+    const flipNote = (q, mi, T, names) => {
+      if (!q || mi < 0 || !names.length) return '';
+      const prev = PD.strip(q, mi, T, 1)[0];
+      const pn = prev && prev.names ? prev.names : null;
+      if (!pn || pn.includes('다른 답')) return '';
+      return names.some((n) => pn.includes(n)) ? ', 지난주와 같은 답' : `, 지난주 ${pn.join('·')}에서 바뀜`;
+    };
+    const realLine = (q, mi, T, names) => (names.length ? `실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>${esc(flipNote(q, mi, T, names))}` : '');
     const soloRow = (r) => {
       const who = r.mi >= 0 ? V.aiName(r.mi) : r.d.m;
       const names = realNames(r);
       return `<li>
           <span class="rv-q">${r.q ? `‘${esc(r.q.text)}’ ` : ''}<strong>${esc(who)}</strong></span>
-          <span class="rv-a">${r.mine ? `내 답 ${esc(r.mine.n)}, ` : ''}친구가 고른 답 ${esc(r.d.n)}${names.length ? ` → 실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>` : ''}</span>
-          <span class="rv-res">${esc(V.duelText(r))}</span>
+          ${names.length ? `<span class="rv-a">${realLine(r.q, r.mi, r.T, names)}</span>` : ''}
+          <span class="rv-res">${r.mine ? `내 답 ${esc(r.mine.n)}, ` : ''}친구가 고른 답 ${esc(r.d.n)} → <strong>${esc(V.duelText(r))}</strong></span>
         </li>`;
     };
     const row = (x) => {
@@ -1784,9 +1793,9 @@
         : `${x.state === 'win' ? '맞혔어요' : '틀렸어요'} <strong class="num">${x.pnl > 0 ? '+' : ''}${won(x.pnl)}</strong>`;
       return `<li>
           <span class="rv-q">${x.q ? `‘${esc(x.q.text)}’ ` : ''}<strong>${esc(who)}</strong></span>
-          <span class="rv-a">고른 답 ${esc(x.pick.n)} ${won(x.pick.px)}${names.length ? ` → 실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>` : ''}</span>
+          ${names.length ? `<span class="rv-a">${realLine(x.q, x.mi, x.T, names)}</span>` : ''}
           ${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}
-          <span class="rv-res ${x.state === 'win' ? 'up' : x.state === 'lose' ? 'down' : ''}">${res}</span>
+          <span class="rv-res ${x.state === 'win' ? 'up' : x.state === 'lose' ? 'down' : ''}">내 답 ${esc(x.pick.n)} ${won(x.pick.px)} → ${res}</span>
           ${vsOf(x) ? vsLine(vsOf(x)) : ''}
         </li>`;
     };
