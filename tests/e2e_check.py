@@ -399,6 +399,34 @@ if _QF:
     _qp = raw(f"q/{_QF[0]['slug']}/")
     _rows = _qp.count('class="pd-row"')
     check('id="predict"' in _qp and _rows >= 1 and 'data-action="pick"' in _qp, f"질문 페이지 HTML에 AI마다 다음 주 첫 번째 답 고르기가 있음 ({_rows}곳)")
+    # 질문 페이지 AI 줄마다 버릇 한 줄: 모든 질문에서 첫 답을 바꾸는 비율(위 시황 카드의 AI별 셈 _ai와 같음)과 답 30쌍 이상인 AI끼리의 순서
+    # (화면의 정수 %로 견주고 같으면 '공동'). 30쌍이 안 되는 AI는 줄이 없음
+    _hab = {mi: t for mi, t in _ai.items() if t[0] >= 30}
+    def _habit_want(mi):
+        if mi not in _hab:
+            return None
+        n, c = _hab[mi]
+        p, ps = _pc(c, n), [_pc(c2, n2) for n2, c2 in _hab.values()]
+        rank, low, tie = 1 + sum(1 for o in ps if o > p), not any(o < p for o in ps), ps.count(p) > 1
+        where = "" if len(_hab) < 2 or (rank == 1 and low) else f", AI {len(_hab)}곳 중 {'가장 자주' if rank == 1 else '가장 드물게' if low else ('공동 ' if tie else '') + f'{rank}번째로 자주'}"
+        return f"모든 질문에서 첫 답을 바꾸는 비율 {p}%{where}"
+    _hab_bad, _hab_lines, _hab_pages = [], {}, 0
+    for _q in _QF:
+        _hr = re.findall(r'<div class="pd-row">\s*<h3 class="answer-who">([^<]*)</h3>\s*(?:<p class="pd-habit">([^<]*)</p>)?', raw(f"q/{_q['slug']}/"))
+        _hab_pages += 1 if _hr else 0
+        for _who, _line in _hr:
+            _mi = next((i for i, m in enumerate(_models) if _names[m] == html_lib.unescape(_who)), None)
+            _got = html_lib.unescape(_line) if _line else None
+            if _mi is None or _got != _habit_want(_mi):
+                _hab_bad.append((_q["slug"], html_lib.unescape(_who), _got))
+            elif _got:
+                _hab_lines[_mi] = _got
+    if _hab_bad:
+        print("    버릇 한 줄 다름:", _hab_bad[:3])
+    _hab_ex = sorted(_hab_lines.items(), key=lambda x: -_hab[x[0]][1] / _hab[x[0]][0])[:1]
+    check(_hab_pages > 0 and not _hab_bad and len(_hab_lines) == len(_hab),
+          f"질문 페이지 {_hab_pages}개의 AI 줄마다 버릇 한 줄이 데이터와 같음 (답 30쌍 이상인 AI {len(_hab)}곳"
+          + "".join(f", 예: {_names[_models[i]]} ‘{t}’" for i, t in _hab_ex) + ")")
 if DATA.get("source") == "genrank":
     _gl = re.findall(r'href="(https://www\.genrank\.com/[^"]+)"', home_html)
     check(any("/c/" in u for u in _gl) and any("/e/" in u for u in _gl) and any("/q/" in u for u in _gl),
