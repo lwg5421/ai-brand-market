@@ -214,3 +214,55 @@ test('그다음 주에 건 예측은 다음 주 결과가 들어와도 기다리
   assert.equal(P4.mine()[0].state, 'void', '재지 않은 주');
   assert.equal(P.choose('q1', 0, 'c1:x', P.NEXT - 1), null, '이미 측정한 주에는 걸 수 없음');
 });
+
+test('친구와 내기: 링크 값을 검사하고, 다음 결과로 누가 맞혔는지 셈', () => {
+  store.clear();
+  const rows = [[0, 1, 0, 1, 0, 1, 0, 1, 0], [1, 1, 1, 1, 0, 1, 1, 1, 1], steady];
+  const { P, q } = setup(rows);
+  const mk = P.market(q, 0, P.NEXT);
+  const friendOpt = mk.opts.find((o) => o.k === 'c1:x');
+  const wk = P.weekOf(P.NEXT);
+  // 친구가 보낸 링크의 값
+  const qs = new URLSearchParams(P.duelParams({ m: 'ai/a', w: wk, k: 'c1:x' }));
+  const d = P.duelFrom(qs, 'q1');
+  assert.ok(d, '맞는 링크는 읽음');
+  assert.equal(d.n, 'X');
+  assert.equal(d.px, friendOpt.px);
+  assert.deepEqual(d.o, mk.opts.filter((o) => o.k !== 'x').map((o) => o.k));
+  // 고장 난 링크는 버림: 모르는 AI, 날짜 꼴이 아님, 그 시장에 없는 보기, 다른 질문
+  assert.equal(P.duelFrom(new URLSearchParams({ vs: 'ai/zz', vw: wk, vk: 'c1:x' }), 'q1'), null);
+  assert.equal(P.duelFrom(new URLSearchParams({ vs: 'ai/a', vw: '12월', vk: 'c1:x' }), 'q1'), null);
+  assert.equal(P.duelFrom(new URLSearchParams({ vs: 'ai/a', vw: wk, vk: 'c1:nope' }), 'q1'), null);
+  assert.equal(P.duelFrom(qs, 'q-none'), null);
+  assert.ok(P.duelAdd(d));
+  assert.ok(P.duelAdd(d), '같은 시장은 하나로');
+  assert.equal(P.duelLoad().list.length, 1);
+  // 나는 Y를 고름 → 결과 전에는 기다림
+  assert.ok(P.choose('q1', 0, 'c1:y'));
+  assert.equal(P.duels()[0].state, 'wait');
+  // 다음 결과: X가 첫 번째 → 친구만 맞힘
+  const W2 = [...WEEKS, wk];
+  const q2 = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E, m: rows.map((r) => [...r, 0]) } };
+  const M2 = { weeks: W2, last: W2.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const P2 = Predict.create({ DATA: { models: MODELS, questions: [q2] }, M: M2 });
+  const r = P2.duels()[0];
+  assert.equal(r.state, 'done');
+  assert.equal(r.friend, true);
+  assert.equal(r.me, false);
+  assert.equal(r.who, 'friend');
+  assert.deepEqual(r.first, ['X']);
+  // Y가 첫 번째였다면 나만 맞힘, 둘이 함께 1번째면 둘 다
+  const q3 = { ...q2, first: { e: E, m: rows.map((r0) => [...r0, 1]) } };
+  assert.equal(Predict.create({ DATA: { models: MODELS, questions: [q3] }, M: M2 }).duels()[0].who, 'me');
+  const q4 = { ...q2, first: { e: E, m: rows.map((r0) => [...r0, [0, 1]]) } };
+  assert.equal(Predict.create({ DATA: { models: MODELS, questions: [q4] }, M: M2 }).duels()[0].who, 'both');
+  // 내가 고르지 않은 내기는 'solo', 그 주에 재지 않았으면 'void'
+  store.delete(Predict.KEY);
+  assert.equal(P2.duels()[0].who, 'solo');
+  const q5 = { ...q2, first: { e: E, m: rows.map((r0) => [...r0, null]) } };
+  assert.equal(Predict.create({ DATA: { models: MODELS, questions: [q5] }, M: M2 }).duels()[0].state, 'void');
+  // 이미 결과가 나온 주의 링크도 읽어서 바로 결과를 보여 줄 수 있음
+  const d2 = P2.duelFrom(qs, 'q1');
+  assert.ok(d2 && d2.T === P2.LAST);
+  assert.equal(P2.duelResult(d2).friend, true);
+});

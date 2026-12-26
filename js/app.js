@@ -1746,12 +1746,34 @@
   function revealPredict() {
     if (!PD) return null;
     const list = PD.mine().filter((x) => x.state !== 'wait' && !x.pick.ann);
-    if (!list.length) return null;
+    // 친구와 내기: 결과가 나왔는데 아직 보여 주지 않은 것
+    const dl = PD.duels().filter((r) => r.state !== 'wait' && !r.d.ann);
+    if (!list.length && !dl.length) return null;
     const s = PD.load();
     for (const x of list) { const p = PD.pickOf(s, x.pick.s, x.pick.m, x.pick.w); if (p) p.ann = 1; }
     PD.save(s);
+    if (dl.length) {
+      const ds = PD.duelLoad();
+      for (const r of dl) { const d = PD.duelOf(ds, r.d.s, r.d.m, r.d.w); if (d) d.ann = 1; }
+      PD.duelSave(ds);
+    }
     const win = list.filter((x) => x.state === 'win').length;
     const pnl = list.reduce((a, x) => a + x.pnl, 0);
+    const vsOf = (x) => dl.find((r) => r.d.s === x.pick.s && r.d.m === x.pick.m && r.d.w === x.pick.w) || null;
+    const vsLine = (r) => `<span class="rv-vs">친구가 고른 답 ${esc(r.d.n)} → <strong>${esc(V.duelText(r))}</strong></span>`;
+    // 내 예측 줄에 함께 보이지 않는 내기(내가 안 골랐거나 이미 알린 예측)는 따로 한 줄
+    const solo = dl.filter((r) => !list.some((x) => vsOf(x) === r));
+    // 실제 첫 번째 답의 이름 (기록에 이름이 없는 '다른 답'은 답변 원문의 첫 브랜드로)
+    const realNames = (r) => { const on = r.q && r.mi >= 0 && r.state === 'done' ? PD.outName(r.q, r.mi, r.T) : null; return (r.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n)); };
+    const soloRow = (r) => {
+      const who = r.mi >= 0 ? V.aiName(r.mi) : r.d.m;
+      const names = realNames(r);
+      return `<li>
+          <span class="rv-q">${r.q ? `‘${esc(r.q.text)}’ ` : ''}<strong>${esc(who)}</strong></span>
+          <span class="rv-a">${r.mine ? `내 답 ${esc(r.mine.n)}, ` : ''}친구가 고른 답 ${esc(r.d.n)}${names.length ? ` → 실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>` : ''}</span>
+          <span class="rv-res">${esc(V.duelText(r))}</span>
+        </li>`;
+    };
     const row = (x) => {
       const who = x.mi >= 0 ? V.aiName(x.mi) : x.pick.m;
       // 실제 첫 번째 답의 이름. 상위 10개 밖이라 기록에 이름이 없으면 답변 원문의 첫 브랜드로 (해 보기와 같은 규칙)
@@ -1765,20 +1787,26 @@
           <span class="rv-a">고른 답 ${esc(x.pick.n)} ${won(x.pick.px)}${names.length ? ` → 실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>` : ''}</span>
           ${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}
           <span class="rv-res ${x.state === 'win' ? 'up' : x.state === 'lose' ? 'down' : ''}">${res}</span>
+          ${vsOf(x) ? vsLine(vsOf(x)) : ''}
         </li>`;
     };
-    const first = list.find((x) => x.q) || null;
+    const first = list.find((x) => x.q) || dl.find((r) => r.q) || null;
+    const fq = first ? first.q : null;
+    const qs = [...new Map(list.filter((x) => x.q).map((x) => [x.q.slug, x.q]).concat(dl.filter((r) => r.q).map((r) => [r.q.slug, r.q]))).values()];
+    const vs1 = dl.find((r) => r.state === 'done') || null;
     return {
       html: `<section class="rv-pd" aria-label="지난 예측 결과">
-          <p class="rv-pd-head">지난 예측 ${list.length}개 중 <strong>${win}개</strong> 맞혔어요 <strong class="num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
-          <ul class="rv-pd-list">${list.slice(0, 3).map(row).join('')}</ul>
+          ${list.length ? `<p class="rv-pd-head">지난 예측 ${list.length}개 중 <strong>${win}개</strong> 맞혔어요 <strong class="num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>`
+            : `<p class="rv-pd-head">친구와 내기 ${dl.length}판의 결과가 나왔어요</p>`}
+          <ul class="rv-pd-list">${list.slice(0, 3).map(row).join('')}${solo.slice(0, Math.max(0, 3 - Math.min(3, list.length))).map(soloRow).join('')}</ul>
           ${list.length > 3 ? `<p class="rv-note">나머지 ${list.length - 3}개는 첫 화면 '내 예측'에 있어요.</p>` : ''}
           <p class="rv-note">GenRank.com이 다시 물은 AI의 실제 첫 번째 답으로 정산했어요.</p>
-          ${V.srcLine({}, 'GenRank.com 근거', [...new Map(list.filter((x) => x.q).map((x) => [x.q.slug, x.q])).values()].slice(0, 3).map((q) => [V.genrank.question(q.slug), `‘${q.text}’`]))}
+          ${V.srcLine({}, 'GenRank.com 근거', qs.slice(0, 3).map((q) => [V.genrank.question(q.slug), `‘${q.text}’`]))}
         </section>`,
       // 바로 할 일: 같은 질문의 다음 주 시장 (그 질문 페이지의 보기)
-      next: first ? link.question(first.q.slug) + '#predict' : null,
-      shareText: `지난주 AI의 첫 번째 답 ${list.length}개 중 ${win}개를 맞혔어요. 다음 주 AI는 누구를 먼저 말할까요? (AI 브랜드 증시, 출처: GenRank.com)`,
+      next: fq ? link.question(fq.slug) + '#predict' : null,
+      shareText: vs1 ? `AI의 다음 답으로 친구와 한 내기: ${V.duelText(vs1)}. ‘${vs1.q ? vs1.q.text : ''}’ 실제 첫 번째 답은 ${realNames(vs1).join('·')}. 다음 주에도 내기해요. (AI 브랜드 증시, 출처: GenRank.com)`
+        : `지난주 AI의 첫 번째 답 ${list.length}개 중 ${win}개를 맞혔어요. 다음 주 AI는 누구를 먼저 말할까요? (AI 브랜드 증시, 출처: GenRank.com)`,
     };
   }
 
@@ -1836,7 +1864,9 @@
     } else {
       const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
-      toast(`‘${p.n}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
+      const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
+      toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
+        : `‘${p.n}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
     }
     afterPredict();
   }
@@ -1867,6 +1897,7 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
+    markDuels(s, wk);
     const slots = app.querySelectorAll('[data-slot="pd-mine"]');
     if (!slots.length) return;
     const all = PD.mine();
@@ -1875,7 +1906,54 @@
       slot.innerHTML = V.predictMine(list);
     });
   }
-  // 내 예측 공유: 가장 최근에 고른 (정산 전) 예측 하나를, 받는 사람이 같은 질문에 바로 고를 수 있게 그 질문 페이지 주소와 함께
+  // 친구와 내기: 친구가 링크로 보낸 답이 있는 시장은 그 보기에 '친구'를 붙이고 보기 위에 한 줄을 둡니다
+  const monOf = (w) => V.md(new Date(Date.parse(w + 'T00:00:00Z') + 86400000));
+  function markDuels(s, wk) {
+    const ds = PD.duelLoad();
+    app.querySelectorAll('.pd-opts').forEach((g) => {
+      const b0 = g.querySelector('.pd-opt[data-action="pick"]');
+      if (!b0) return;
+      const m = DATA.models[Number(b0.dataset.m)];
+      const d = m ? PD.duelOf(ds, b0.dataset.q, m.id, wk) : null;
+      const old = g.previousElementSibling && g.previousElementSibling.classList.contains('pd-vs') ? g.previousElementSibling : null;
+      g.querySelectorAll('.pd-friend').forEach((x) => x.remove());
+      if (!d) { if (old) old.remove(); return; }
+      const fb = [...g.querySelectorAll('.pd-opt')].find((b) => b.dataset.k === d.k);
+      if (fb) fb.querySelector('.pd-name').insertAdjacentHTML('beforeend', '<small class="pd-friend">친구</small>');
+      const mine = PD.pickOf(s, d.s, d.m, d.w);
+      const tail = mine ? (mine.k === d.k ? '나도 같은 답을 골랐어요.' : `${esc(monOf(d.w))} 월요일에 둘 중 누가 맞혔는지 나와요.`) : '다른 답을 골라 내기해 보세요.';
+      const html = `친구가 고른 답: <strong>‘${esc(d.n)}’</strong> ${won(d.px)}. ${tail}`;
+      if (old) old.innerHTML = html;
+      else g.insertAdjacentHTML('beforebegin', `<p class="pd-vs">${html}</p>`);
+    });
+  }
+  // 친구와 내기 링크(?vs=…)로 질문 페이지를 열면: 친구가 고른 답을 이 기기에 적어 두고(결과 전인 주만) 주소에서는 지웁니다
+  function takeDuelLink() {
+    if (!PD || PAGE.kind !== 'question' || !/[?&]vs=/.test(location.search)) return null;
+    const d = PD.duelFrom(new URLSearchParams(location.search), PAGE.slug);
+    const u = new URL(location.href);
+    ['vs', 'vw', 'vk'].forEach((k) => u.searchParams.delete(k));
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    if (!d) return { bad: true };
+    if (d.T > PD.LAST) PD.duelAdd(d);
+    return d;
+  }
+  // 그린 뒤: 지금 고를 수 있는 주면 그 AI의 보기로, 이미 측정 중이거나 결과가 나온 주면 한 줄 알림
+  function showDuelLink(d) {
+    if (!d) return;
+    if (d.bad) { toast('친구가 보낸 내기를 읽지 못했어요. 이 질문의 보기에서 바로 골라 보세요'); return; }
+    if (d.T > PD.LAST && d.w === V.pdWeek()) {
+      const b = app.querySelector(`.pd-opt[data-q="${CSS.escape(d.s)}"][data-m="${d.mi}"]`);
+      const row = b && (b.closest('.pd-row') || b.closest('.predict'));
+      if (row) { row.scrollIntoView({ block: 'start' }); b.focus({ preventScroll: true }); }
+      return;
+    }
+    if (d.T > PD.LAST) { toast(`친구가 고른 ‘${d.n}’: ${monOf(d.w)} 월요일 결과로 판가름 나요. 지금은 그다음 주 답을 골라 내기를 보내 보세요`); return; }
+    const r = PD.duelResult(d);
+    toast(r.state === 'done' ? `친구가 고른 ‘${d.n}’: ${r.friend ? '맞혔어요' : '틀렸어요'} (실제 첫 번째 답 ${r.first.join('·')}). 이번 주 답으로 다시 내기해 보세요`
+      : '그 주에는 이 AI를 재지 않았어요. 이번 주 답으로 내기해 보세요');
+  }
+  // 친구와 내기: 가장 최근에 고른 (정산 전) 예측 하나를, 받는 사람이 같은 질문에서 바로 다른 답을 고를 수 있게 그 질문 페이지 주소와 함께
   function sharePredict() {
     let wait = PD ? PD.mine().filter((x) => x.state === 'wait' && x.q) : [];
     // 질문 페이지에서는 그 질문의 예측부터 (그 페이지의 '내 예측'에는 그 질문 것만 보이므로)
@@ -1885,8 +1963,10 @@
     const m = DATA.models[x.mi];
     const who = m ? V.MODEL_NAME.get(m.id) || m.id : x.pick.m;
     const more = wait.length > 1 ? ` 그 밖에 ${wait.length - 1}개도 골랐어요.` : '';
-    const url = /^https?:/.test(location.protocol) ? new URL(link.question(x.q.slug), location.href).href : '';
-    share(`‘${x.q.text}’ 다음 주 ${who}의 첫 번째 답은? 저는 ${x.pick.n}에 ${won(x.pick.px)} 걸었어요(맞으면 1만 원, 가상 돈).${more} 정산은 GenRank.com이 다시 물어본 실제 답으로 해요. (AI 브랜드 증시)`, url);
+    // 링크에 내 답(AI, 주, 보기)을 담아, 받은 사람의 같은 보기에 '친구'가 보이게
+    const u = /^https?:/.test(location.protocol) ? new URL(link.question(x.q.slug), location.href) : null;
+    if (u) u.search = PD.duelParams(x.pick);
+    share(`‘${x.q.text}’ 다음 주 ${who}의 첫 번째 답은? 저는 ${x.pick.n}에 ${won(x.pick.px)} 걸었어요. 링크에서 다른 답을 골라 내기해요(가상 돈, 맞으면 1만 원). ${monOf(x.pick.w)} 월요일, GenRank.com이 다시 물어본 실제 답으로 판가름 나요.${more} (AI 브랜드 증시)`, u ? u.href : '');
   }
   // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
   function addCalendar(el) {
@@ -3121,8 +3201,10 @@
   if (location.hash.startsWith('#move=')) handleMove();
   else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {
+    const duelLink = takeDuelLink();
     render();
     mondayResults(); // 월요일: 브랜드 주식 결과와 정산된 예측을 한 창에
+    showDuelLink(duelLink);
   }
   if (SERVER && S) syncFromServer();
   if (S) runLocalOrders(); // 서버가 없는 판: 닫혀 있던 동안 체결될 주문(예약은 새 결과가 나온 뒤)

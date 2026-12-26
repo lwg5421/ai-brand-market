@@ -83,7 +83,7 @@
         listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
         theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
         leader: ['대장주', '업종에서 GenRank 순위 1위인 종목이에요. 시황의 숫자는 GenRank.com이 공개한 순위와 AI 답변으로 이 증시가 직접 세었어요.'],
-        predict: ['다음 주 AI의 답 맞히기', `GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 고른 AI가 다음 주 그 질문에서 첫 번째로 말한 브랜드를 맞히면 1만 원을 받아요. 보기 옆 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값(게임 가격)이에요. 최근에 자주 먼저 말한 답일수록 비싸서 맞혀도 덜 남고, 보기 값을 모두 더하면 1만 원이에요. 예측은 이 기기에만 저장되고 1,000만 원 자산과 따로 세요.`],
+        predict: ['다음 주 AI의 답 맞히기', `GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 고른 AI가 다음 주 그 질문에서 첫 번째로 말한 브랜드를 맞히면 1만 원을 받아요. 보기 옆 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값(게임 가격)이에요. 최근에 자주 먼저 말한 답일수록 비싸서 맞혀도 덜 남고, 보기 값을 모두 더하면 1만 원이에요. '친구와 내기'로 고른 답을 보내면 친구 화면의 같은 보기에 '친구'가 표시되고, 같은 결과로 누가 맞혔는지 나와요. 예측은 이 기기에만 저장되고 1,000만 원 자산과 따로 세요.`],
         churn: ['첫 번째 답이 바뀐 비율', `같은 질문을 같은 AI에게 두 주 연속 물었을 때, 첫 번째로 말한 브랜드가 지난주와 하나도 겹치지 않은 경우예요. 질문마다 GenRank.com이 공개한 상위 10개 브랜드의 AI별 주간 순서(GET /questions/{slug}/history)로 이 증시가 셌어요. 상위 10개 밖의 브랜드끼리는 같은 브랜드인지 몰라 '안 바뀜'으로 셌어요.`],
         streak: ['답이 이어지는 정도', `같은 AI에게 같은 질문을 매주 다시 물었을 때, 첫 번째로 말한 브랜드가 3주 연속 같았으면 다음 주에도 같았던 비율과, 지난주에 바뀐 답이 다음 주에 원래 답으로 돌아갔는지, 바뀐 답 그대로였는지, 또 다른 답이었는지예요. GenRank.com이 공개한 질문별 기록(GET /questions/{slug}/history)으로 이 증시가 셌어요. 상위 10개 밖의 답끼리는 같은 답으로 셌어요.`],
         firstAns: ['첫 번째 답', 'AI가 한 질문에 답하면서 첫 번째로 꼽은 브랜드예요(GenRank.com이 답에서 찾은 브랜드 순서의 1번째). GenRank.com이 공개한 질문별 AI 답변에서 이 증시가 직접 셌어요. 업종 순위는 여러 질문의 답 전체로 정해져서, 질문마다 첫 번째로 꼽힌 브랜드와 다를 수 있어요.'],
@@ -1396,24 +1396,36 @@
         <p class="small muted" style="margin:12px 0 0">보기 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값이에요(GenRank.com의 숫자가 아니에요). 지난 답 출처: ${gSrc}</p>
       </section>`;
     }
+    // 친구와 내기 결과 한마디 (PD.duelResult의 결과)
+    function duelText(r) {
+      if (!r) return '';
+      if (r.state === 'void') return '그 주에 측정이 없어 무승부';
+      if (r.state === 'wait') return r.mine ? (r.mine.k === r.d.k ? '친구와 같은 답' : `${md(addDays(r.d.w, 1))} 월요일에 판가름`) : '나는 아직 안 고름';
+      return { me: '내가 이겼어요', friend: '친구가 이겼어요', both: '둘 다 맞혔어요', none: '둘 다 틀렸어요' }[r.who] || (r.friend ? '친구가 맞혔어요' : '친구가 틀렸어요');
+    }
     // 내 예측 목록 (app.js가 data-slot="pd-mine"에 넣음). list: PD.mine()의 결과 가운데 보여 줄 것
     // 아직 고른 것이 없으면, 고른 뒤에 할 수 있는 일(정산 날 알림, 공유)을 한 줄로 (고르기를 멈춘 동안은 비움)
     function predictMine(list) {
-      if (!list.length) return pdTarget() == null ? '' : `<p class="pd-mine-empty">고른 답은 여기에 모여요. ${esc(pdMonday())} 월요일 아침 알림을 넣거나 친구에게 공유할 수 있어요.</p>`;
+      if (!list.length) return pdTarget() == null ? '' : `<p class="pd-mine-empty">고른 답은 여기에 모여요. ${esc(pdMonday())} 월요일 아침 알림을 넣거나 친구에게 내기를 보낼 수 있어요.</p>`;
       const wait = list.filter((x) => x.state === 'wait');
       const done = list.filter((x) => x.state !== 'wait');
       const pnl = done.reduce((a, x) => a + x.pnl, 0);
+      const duels = PD.duelLoad();
+      const picks = PD.load();
       const row = (x) => {
         const who = x.mi >= 0 ? aiName(x.mi) : x.pick.m;
         const res = x.state === 'wait' ? `<span class="pd-state">${esc(md(addDays(x.pick.w, 1)))} 정산</span>`
           : x.state === 'void' ? '<span class="pd-state">측정이 없어 산 값을 돌려받음</span>'
           : `<span class="pd-state ${x.state === 'win' ? 'up' : 'down'}">${x.state === 'win' ? '맞힘' : '틀림'} ${x.pnl > 0 ? '+' : ''}${won(x.pnl)}${x.first ? ` (실제: ${esc(x.first.join('·'))})` : ''}</span>`;
-        return `<li><span class="pd-what">${x.q ? `<a href="${esc(link.question(x.q.slug))}#predict">‘${esc(x.q.text)}’</a>` : ''} ${esc(who)} → <strong>${esc(x.pick.n)}</strong> ${won(x.pick.px)}</span>${res}</li>`;
+        // 이 시장에 친구가 보낸 답이 있으면: 친구가 고른 답과 누가 맞혔는지
+        const d = PD.duelOf(duels, x.pick.s, x.pick.m, x.pick.w);
+        const vs = d ? `<span class="pd-state pd-vs-state">친구 ‘${esc(d.n)}’ · ${esc(duelText(PD.duelResult(d, picks)))}</span>` : '';
+        return `<li><span class="pd-what">${x.q ? `<a href="${esc(link.question(x.q.slug))}#predict">‘${esc(x.q.text)}’</a>` : ''} ${esc(who)} → <strong>${esc(x.pick.n)}</strong> ${won(x.pick.px)}</span>${res}${vs}</li>`;
       };
       return `<div class="pd-mine">
         <p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개 정산 기다림` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
         <ul class="pd-mine-list">${list.slice(0, 6).map(row).join('')}</ul>
-        ${wait.length ? (() => { const w0 = wait.map((x) => x.pick.w).sort()[0]; return `<p class="pd-cal"><button class="btn small soft" type="button" data-action="pd-cal" data-w="${esc(w0)}">${esc(md(addDays(w0, 1)))} 월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">내 예측 공유하기</button></p>`; })() : ''}
+        ${wait.length ? (() => { const w0 = wait.map((x) => x.pick.w).sort()[0]; return `<p class="pd-cal"><button class="btn small soft" type="button" data-action="pd-cal" data-w="${esc(w0)}">${esc(md(addDays(w0, 1)))} 월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">친구와 내기</button></p>`; })() : ''}
       </div>`;
     }
 
@@ -2172,7 +2184,7 @@
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,
       // 화면
-      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour, genrank, srcLine,
+      viewHomeGuest, viewMarket, viewCategory, viewStock, viewQuestion, viewNotFound, meta, tour, genrank, srcLine, duelText,
       // 용어 설명 ⓘ
       info, termText,
     };

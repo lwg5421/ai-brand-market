@@ -285,7 +285,7 @@ if _QF:
     _k = int(_sch / _sn * 10 + 0.5)
     check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
     check("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원'")
-    check('class="pd-mine-empty"' in _pd and "알림" in _pd and "공유" in _pd, "첫 화면 보기 아래에 고른 뒤 할 일(월요일 아침 알림, 공유) 한 줄")
+    check('class="pd-mine-empty"' in _pd and "알림" in _pd and "친구에게 내기" in _pd, "첫 화면 보기 아래에 고른 뒤 할 일(월요일 아침 알림, 친구에게 내기) 한 줄")
     check("<h1>다음 주 AI의 답을 미리 사는 증시</h1>" in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,
           "첫 화면 제목과 페이지 제목: '다음 주 AI의 답을 미리 사는 증시'")
     _ml_src = re.findall(r'href="https://www\.genrank\.com/ko-kr/q/([^"]+)"', _more)
@@ -697,7 +697,42 @@ with sync_playwright() as p:
         page.wait_for_timeout(150)
         _sh = page.evaluate("() => window.__shared") or {}
         check(pick_name in (_sh.get("text") or "") and "GenRank.com" in (_sh.get("text") or "") and "/q/" in (_sh.get("url") or ""),
-              f"'내 예측 공유하기'는 고른 답과 그 질문 페이지 주소를 보냄 ({_sh.get('url')})")
+              f"'친구와 내기'는 고른 답과 그 질문 페이지 주소를 보냄 ({(_sh.get('url') or '').split('?')[0]})")
+        _durl = _sh.get("url") or ""
+        check("vs=" in _durl and "vw=" in _durl and "vk=" in _durl and "내기" in (_sh.get("text") or ""),
+              f"'친구와 내기' 주소에는 내가 고른 답(AI, 주, 보기)이 담김 ({_durl.split('?')[-1][:70]})")
+        # 친구 쪽: 링크를 열면 같은 보기에 '친구'와 보기 위 한 줄. 주소에서는 내기 값이 지워짐
+        if "vs=" in _durl:
+            fctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+            fctx.add_init_script(TUESDAY)
+            fp = fctx.new_page()
+            ferr = []
+            fp.on("pageerror", lambda e: ferr.append(str(e)))
+            fp.goto(_durl + "#predict")
+            fp.wait_for_function("document.documentElement.dataset.ready === '1'")
+            fp.wait_for_timeout(200)
+            _ftag = fp.locator(".pd-opt:has(.pd-friend)")
+            check("vs=" not in fp.url and _ftag.count() == 1 and pick_name in _ftag.locator(".pd-name").inner_text()
+                  and fp.locator(".pd-vs").count() == 1 and pick_name in fp.inner_text(".pd-vs") and "다른 답을 골라" in fp.inner_text(".pd-vs"),
+                  f"친구가 링크를 열면 같은 보기에 '친구'와 보기 위 한 줄이 보이고 주소에서는 내기 값이 지워짐 ({fp.url.split('/q/')[-1]})")
+            fp.screenshot(path=str(OUT / "17_친구와내기_받은화면.png"))
+            _fother = _ftag.locator("xpath=ancestor::div[contains(@class,'pd-opts')][1]").locator(".pd-opt:not(:has(.pd-friend))").first
+            _fname = _fother.locator(".pd-name").inner_text()
+            _fother.click()
+            fp.wait_for_timeout(150)
+            _ft = fp.inner_text("#toast")
+            check(f"친구는 ‘{pick_name}’" in _ft and "판가름" in _ft and "누가 맞혔는지" in fp.inner_text(".pd-vs"),
+                  f"친구가 다른 답을 고르면 월요일에 판가름 난다고 알림: {_ft}")
+            _fm = " ".join(fp.inner_text(".pd-mine").split())
+            check(f"친구 ‘{pick_name}’" in _fm and _fname in _fm, f"받은 사람의 내 예측 목록에 내 답과 상대가 고른 답이 함께 보임 ({_fm[:80]})")
+            # 고장 난 링크는 버리고 이유를 알림 (적어 둔 내기는 그대로)
+            fp.goto(_durl.split("?")[0] + "?vs=nope&vw=2026-01-01&vk=x")
+            fp.wait_for_function("document.documentElement.dataset.ready === '1'")
+            fp.wait_for_timeout(150)
+            _nd = fp.evaluate("(JSON.parse(localStorage.getItem('abm.duel') || '{}').list || []).length")
+            check("읽지 못했어요" in fp.inner_text("#toast") and _nd == 1 and "vs=" not in fp.url, f"고장 난 내기 링크는 버리고 이유를 알림 (적어 둔 내기 {_nd}개)")
+            check(not ferr, "친구 쪽 오류 없음" + ("" if not ferr else f": {ferr[:3]}"))
+            fctx.close()
         page.reload()
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1, "새로 고쳐도 고른 답이 남아 있음 (이 기기에 저장)")
@@ -761,6 +796,12 @@ with sync_playwright() as p:
             _k = sorted(_act)[0]
             _store = {"v": 1, "picks": [{"s": _q["slug"], "m": _models[_mi], "w": DATA["weeks"][_last], "k": _k, "n": _name(_q, _k), "px": 3000, "o": [k for k in _act if k != "x"], "at": "2026-01-01T00:00:00Z"}]}
             page.evaluate("s => localStorage.setItem('abm.predict', s)", json.dumps(_store, ensure_ascii=False))
+            # 같은 시장에 친구가 보낸 답(실제 첫 번째 답이 아닌 것)도 걸어 둠 → 결과 창에 '내가 이겼어요'
+            _wrong = next((e.get("id") or "n:" + e["name"] for e in _q["first"]["e"] if (e.get("id") or "n:" + e["name"]) not in _act), None)
+            if _wrong:
+                _duel = {"v": 1, "list": [{"s": _q["slug"], "m": _models[_mi], "w": DATA["weeks"][_last], "k": _wrong, "n": _name(_q, _wrong), "px": 2000,
+                                           "o": [k for k in _act if k != "x"] + [_wrong], "at": "2026-01-01T00:00:00Z"}]}
+                page.evaluate("s => localStorage.setItem('abm.duel', s)", json.dumps(_duel, ensure_ascii=False))
             page.reload()
             page.wait_for_function("document.documentElement.dataset.ready === '1'")
             page.wait_for_selector(".sheet .rv-pd")
@@ -775,6 +816,10 @@ with sync_playwright() as p:
             check(page.locator('.sheet [data-rv="next"]').count() == 1 and page.locator('.sheet [data-rv="share"]').count() == 1,
                   "결과 창에 바로 할 일: '다음 주 AI의 답 고르기'와 '결과 공유하기'")
             check(page.locator(f'.sheet .src-line a[href$="/ko-kr/q/{_q["slug"]}"]').count() == 1, "결과 창에 정산한 질문의 GenRank.com 페이지 링크")
+            if _wrong:
+                check(page.locator(".sheet .rv-vs").count() == 1 and "내가 이겼어요" in _rv and _name(_q, _wrong) in _rv,
+                      f"결과 창에 친구와 내기 승부: 친구가 고른 답과 '내가 이겼어요' ({' '.join(page.inner_text('.sheet .rv-vs').split()) if page.locator('.sheet .rv-vs').count() else '-'})")
+                check("내가 이겼어요" in page.inner_text(".predict .pd-mine"), "내 예측 목록에도 친구와 내기 결과가 보임")
             check("맞힘" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 정산 결과(맞힘)가 보임")
             page.screenshot(path=str(OUT / "16_월요일_예측결과창.png"))
             page.click('.sheet [data-rv="next"]')

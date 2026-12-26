@@ -345,14 +345,76 @@
       }).sort((a, b) => (b.pick.at || '').localeCompare(a.pick.at || ''));
     }
 
+    /* ---------- 친구와 내기 (이 기기에만) ---------- */
+    // 고른 답을 링크(q/<질문>/?vs=<AI id>&vw=<주>&vk=<보기>)로 보내면, 링크를 연 사람의 같은 보기에 '친구'가 표시됩니다.
+    // 받은 사람이 고르면, 그 주 그 AI의 실제 첫 번째 답으로 둘 중 누가 맞혔는지 나옵니다.
+    // 서버 없이 링크만 오가고, 링크에는 이름 같은 개인 정보가 없습니다. 기록은 이 기기(localStorage 'abm.duel')에만.
+    const DUEL_KEY = 'abm.duel';
+    const duelValid = (s) => !!s && s.v === 1 && Array.isArray(s.list) && s.list.every((d) => d && typeof d.s === 'string'
+      && typeof d.m === 'string' && typeof d.w === 'string' && typeof d.k === 'string');
+    function duelLoad() {
+      try { const s = JSON.parse(localStorage.getItem(DUEL_KEY)); return duelValid(s) ? s : { v: 1, list: [] }; } catch (e) { return { v: 1, list: [] }; }
+    }
+    function duelSave(s) {
+      try { localStorage.setItem(DUEL_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+    }
+    // 보낼 링크의 물음표 뒤: 내 예측 하나(AI, 주, 보기)
+    const duelParams = (p) => new URLSearchParams({ vs: p.m, vw: p.w, vk: p.k }).toString();
+    // 친구가 고른 시장: 그 주를 고르던 때와 같은 데이터로 다시 만든 시장(다음 주보다 뒤의 주는 다음 주 시장에서 골랐음)
+    const duelMarket = (q, mi, T) => market(q, mi, Math.min(T, NEXT));
+    // 링크의 값 → { s, m, mi, w, T, k, n, px, o } 또는 null (모르는 AI, 날짜 꼴이 아님, 그 시장에 없는 보기)
+    function duelFrom(params, slug) {
+      const m = params.get('vs'), w = params.get('vw'), k = params.get('vk');
+      if (!m || !w || !k || !/^\d{4}-\d{2}-\d{2}$/.test(w)) return null;
+      const q = BY_SLUG.get(slug);
+      const mi = models.findIndex((x) => x.id === m);
+      const T = weekIndex(w);
+      if (!q || mi < 0 || T < 1) return null;
+      const mk = duelMarket(q, mi, T);
+      const o = mk && mk.opts.find((x) => x.k === k);
+      if (!o) return null;
+      return { s: slug, m, mi, w, T, k, n: o.name, px: o.px, o: mk.opts.filter((x) => x.k !== OTHER).map((x) => x.k) };
+    }
+    const duelOf = (s, slug, modelId, wk) => s.list.find((d) => d.s === slug && d.m === modelId && d.w === wk) || null;
+    // 친구의 답을 적어 둠 (같은 시장은 하나, 나중 것으로 바꿈)
+    function duelAdd(d) {
+      const s = duelLoad();
+      const rec = { s: d.s, m: d.m, w: d.w, k: d.k, n: d.n, px: d.px, o: d.o, at: new Date().toISOString() };
+      const old = duelOf(s, d.s, d.m, d.w);
+      if (old) Object.assign(old, rec); else s.list.push(rec);
+      s.list = s.list.slice(-50);
+      return duelSave(s) ? rec : null;
+    }
+    // 내기 하나의 결과: 그 주 데이터가 들어왔으면 친구와 내 답이 맞았는지까지
+    // → { d, q, mi, T, mine, state: 'wait' | 'done' | 'void', friend, me (내가 안 골랐으면 null), first, who }
+    //   who: 'me' 나만 맞힘, 'friend' 친구만, 'both' 둘 다, 'none' 둘 다 틀림, 'solo' 나는 안 골랐음
+    function duelResult(d, picks = load()) {
+      const q = BY_SLUG.get(d.s);
+      const mi = models.findIndex((x) => x.id === d.m);
+      const T = weekIndex(d.w);
+      const mine = pickOf(picks, d.s, d.m, d.w);
+      const base = { d, q, mi, T, mine, friend: false, me: null, first: null, who: null };
+      if (!q || mi < 0 || T < 0) return { ...base, state: 'void' };
+      if (T > LAST) return { ...base, state: 'wait' };
+      const rf = settle(q, mi, T, Array.isArray(d.o) ? d.o : []);
+      if (!rf) return { ...base, state: 'void' };
+      const rm = mine ? settle(q, mi, T, mine.o) : null;
+      const friend = !!rf.pay[d.k];
+      const me = mine ? !!(rm && rm.pay[mine.k]) : null;
+      const who = me == null ? 'solo' : me && friend ? 'both' : me ? 'me' : friend ? 'friend' : 'none';
+      return { ...base, state: 'done', friend, me, first: rf.first, who };
+    }
+    const duels = () => { const picks = load(); return duelLoad().list.map((d) => duelResult(d, picks)); };
+
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
       firstAt, market, settle, strip, outName, said, featured, churn, churnSpan, streaks, calibration,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
+      duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,
       modelIndex: (id) => models.findIndex((x) => x.id === id),
     };
   }
 
-  return { create, KEY, PAY, STATS_KEY };
+  return { create, KEY, PAY, STATS_KEY, DUEL_KEY: 'abm.duel' };
 });

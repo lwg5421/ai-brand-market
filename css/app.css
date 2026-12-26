@@ -1705,6 +1705,14 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-row .answer-who { margin: 0; }
 .pd-mine { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); }
 .pd-mine-empty { margin: 12px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.55; }
+/* 친구와 내기: 친구가 고른 보기에 '친구', 그 시장 보기 위에 한 줄 (AI 초록은 AI 데이터에만 쓰므로 먹색 테두리) */
+.pd-friend { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--ink-2); border-radius: 999px; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; white-space: nowrap; }
+.pd-vs { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.55; }
+.pd-vs strong { font-weight: 700; }
+.pd-vs-state { color: var(--ink-2); }
+.pd-row { scroll-margin-top: 72px; }
+.rv-vs { color: var(--ink-2); }
+.rv-vs strong { color: var(--ink); }
 /* 첫 화면 아래쪽 묶음의 머리 ('브랜드 주식'): 흰 칸이 아니라 회색 바탕 위 제목으로 앞의 예측과 나눔 */
 .part { padding: 26px 20px 12px; }
 .part-title { margin: 0; font-size: var(--fs-2xl); font-weight: 800; line-height: 1.25; letter-spacing: -0.03em; }
