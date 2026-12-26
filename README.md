@@ -37,15 +37,13 @@
 12~17  --rise: #d9303a; --fall: #2c64e3; --ai: #087a67;
 71     .app { padding-bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom)); }
 76     .sec { background: var(--surface); padding: 22px 20px; margin-bottom: 10px; }
-1692   .pd-opt { min-height: 46px; border: 1px solid var(--line); border-radius: var(--r-sm); }
-1693   .pd-opt::before { width: var(--p, 0%); background: var(--press); }
 ```
 
-회색 바탕에 흰 칸을 폭 가득 쌓고, 보기는 값만큼 옅은 막대를 깐 호가창 모양입니다.
+이 서비스에 맞춰 정한 것: 회색 바탕에 흰 칸을 폭 가득 쌓고, 보기는 값만큼 옅은 막대를 깐 호가창 모양(`css/app.css` 1693행 `.pd-opt::before`), 상승 빨강·하락 파랑은 국내 증시 관례, AI가 한 답과 측정은 민트(375행 `.ask`·1689행 `.pd-hist`), 값은 자리 맞춤 숫자(60행 `tabular-nums`). 첫 화면은 한 줄 소개 → 질문 → AI → 지난 6주 답 → 보기 4개 순서이고, 390×844에서 보기 4개가 아래 탭 위에 들어갑니다.
 
 ## GenRank.com 연결과 안정성
 
-- **API와 키:** `tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(주별 첫 답 → 보기·값·정산), `/questions/results`(답 문장), `/categories/{key}/history`(순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부르고, 응답은 `tools/cache/`에 ETag와 두어 304면 다시 씁니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다.
+- **API와 키:** `tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(주별 첫 답 → 보기·값·정산), `/questions/results`(답 문장), `/categories/{key}/history`(순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부르고, 응답은 `tools/cache/`에 ETag와 두어 304면 다시 쓰고, `npm run refresh`는 288행 `--if-new`로 `/runs`의 완료된 최신 주가 가진 데이터보다 새로울 때만 받아 사이트를 다시 만듭니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다.
 - **근거 링크:** 데이터 옆 근거 줄(`js/views.js` 202행 `srcLine`)의 HTML. 첫 화면 HTML에 40개 넘게, 종목·해 보기·월요일 결과 창에도 있고 `tests/e2e_check.py`가 셉니다.
   ```html
   <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
@@ -57,10 +55,6 @@
   /q/music-trot-best-general-2/   "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 | AI 브랜드 증시
   ```
 - **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 `js/app.js` 27행 `role="alert"`, 8초 넘게 안 오면 `tools/build_site.mjs` 83행 `SLOW_NOTE`, 검색 결과가 없으면 `js/views.js` 471행 `search-empty`, 결과가 늦으면 1045행 `isStale()`·1314행 `pdClosed`가 화면에 알립니다. `tests/e2e_check.py`가 데이터 파일을 막고, 8초 붙잡고, 결과가 한 주 늦은 날로 시계를 돌려 세 경우의 문구를 확인합니다.
-- **새 측정 주만 받기:** `npm run refresh`는 `tools/fetch_genrank.mjs` 288행 `--if-new`로 `/runs`에서 완료된 최신 주를 보고, 가진 데이터보다 새로울 때만 받은 뒤 사이트를 다시 만듭니다.
-  ```js
-  if (!latest || (before && latest <= before.asOf)) {   // latest = /runs의 완료된 최신 주
-  ```
 
 ## 순위표에는 안 보이는 사실 3가지 (12월 20일 주)
 
