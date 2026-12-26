@@ -1244,6 +1244,22 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .div-tag { color: var(--ai); }
 .reveal-div { margin: -12px 0 20px; color: var(--ink-2); }
 .reveal-div strong { color: var(--ink); font-weight: 800; }
+/* 월요일 결과 창: 정산된 예측(실제 첫 번째 답)과 바로 할 일 */
+.rv-pd { margin: 4px 0 18px; text-align: left; }
+.rv-pd-head { margin: 0 0 12px; text-align: center; font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.01em; }
+.rv-pd-head strong { color: var(--ink); }
+.rv-pd-head .up { color: var(--rise-ink); }
+.rv-pd-head .down { color: var(--fall); }
+.rv-pd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rv-pd-list li { display: grid; gap: 3px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.rv-q { color: var(--ink-2); }
+.rv-q strong, .rv-a strong { color: var(--ink); font-weight: 700; }
+.rv-res { color: var(--ink-3); font-weight: 700; }
+.rv-res.up { color: var(--rise-ink); }
+.rv-res.down { color: var(--fall); }
+.rv-note { margin: 8px 0 0; text-align: center; color: var(--ink-3); font-size: var(--fs-xs); line-height: 1.5; }
+.reveal-acts { display: grid; gap: 8px; }
+.reveal-acts .rv-close { justify-self: center; }
 .sheet.tour-sheet { display: flex; flex-direction: column; height: min(660px, 92dvh); overflow: hidden; padding-top: 8px; }
 .sheet.tour-sheet > .sheet-grip { flex: none; }
 .tour { display: flex; flex: 1; flex-direction: column; min-height: 0; }

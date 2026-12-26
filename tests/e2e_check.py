@@ -147,10 +147,11 @@ print("정적 페이지 (자바스크립트 없이 받은 HTML)")
 home_html, cat_html = raw(""), raw(f"c/{CAT}/")
 stock_rel = re.search(r'href="\.\./\.\./(c/[^"/]+/[^"/]+/)"', cat_html).group(1)
 stock_html = raw(stock_rel)
-heads = [head_of(h) for h in (home_html, cat_html, stock_html)]
-check(all(all(h.values()) for h in heads), "첫 화면·업종·종목 페이지마다 제목·설명·공유 그림·대표 주소가 있음")
-check(len({h["title"] for h in heads}) == 3 and len({h["desc"] for h in heads}) == 3, "페이지마다 제목과 설명이 다름")
-check(len({h["image"] for h in heads}) == 3, "페이지마다 공유 그림 주소가 다름")
+q_html = raw(f"q/{urllib.parse.quote(Q['slug'])}/") if Q else ""
+heads = [head_of(h) for h in (home_html, cat_html, stock_html, q_html) if h]
+check(len(heads) == 4 and all(all(h.values()) for h in heads), "첫 화면·업종·종목·질문 페이지마다 제목·설명·공유 그림·대표 주소가 있음")
+check(len({h["title"] for h in heads}) == len(heads) and len({h["desc"] for h in heads}) == len(heads), "페이지마다 제목과 설명이 다름")
+check(len({h["image"] for h in heads}) == len(heads) and len({h["canonical"] for h in heads}) == len(heads), "페이지마다 공유 그림 주소와 대표 주소가 다름")
 check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "업종 페이지 HTML에 업종 이름과 종목 목록이 들어 있음")
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
@@ -747,15 +748,29 @@ with sync_playwright() as p:
             page.evaluate("s => localStorage.setItem('abm.predict', s)", json.dumps(_store, ensure_ascii=False))
             page.reload()
             page.wait_for_function("document.documentElement.dataset.ready === '1'")
-            page.wait_for_timeout(200)
+            page.wait_for_selector(".sheet .rv-pd")
             _gain = 10000 // len(_act) - 3000
-            check("정산" in page.inner_text("#toast") and "1개 맞힘" in page.inner_text("#toast") and f"{_gain:,}원" in page.inner_text("#toast"),
-                  f"지난주에 걸어 둔 예측을 실제 답으로 정산해 알려 줌: {page.inner_text('#toast')}")
+            _rv = " ".join(page.inner_text(".sheet .reveal").split())
+            check("1개 중 1개 맞혔어요" in _rv and f"+{_gain:,}원" in _rv,
+                  f"지난주에 걸어 둔 예측을 실제 답으로 정산해 월요일 결과 창에 보여 줌: {_rv[:70]}")
+            _real_names = [_name(_q, k) for k in _act]
+            _ra = " ".join(page.inner_text(".sheet .rv-a").split())
+            check("실제 첫 번째 답" in _ra and all(n in _ra for n in _real_names),
+                  f"결과 창에 그 AI가 실제로 첫 번째로 한 답: {_ra}")
+            check(page.locator('.sheet [data-rv="next"]').count() == 1 and page.locator('.sheet [data-rv="share"]').count() == 1,
+                  "결과 창에 바로 할 일: '다음 주 AI의 답 고르기'와 '결과 공유하기'")
             check("맞힘" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 정산 결과(맞힘)가 보임")
-            page.reload()
+            page.screenshot(path=str(OUT / "16_월요일_예측결과창.png"))
+            page.click('.sheet [data-rv="next"]')
+            page.wait_for_url("**/q/**")
             page.wait_for_function("document.documentElement.dataset.ready === '1'")
             page.wait_for_timeout(200)
-            check("정산" not in (page.inner_text("#toast") if page.locator("#toast.show").count() else ""), "정산 알림은 한 번만")
+            check(f"/q/{_q['slug']}/" in page.url and page.locator("#predict .pd-opt").count() >= 2 and page.locator(".sheet .reveal").count() == 0,
+                  f"'다음 주 AI의 답 고르기'를 누르면 그 질문 페이지의 다음 주 보기로 감 ({page.url.split('/q/')[-1]})")
+            page.goto(URL)
+            page.wait_for_function("document.documentElement.dataset.ready === '1'")
+            page.wait_for_timeout(200)
+            check(page.locator(".sheet .reveal").count() == 0, "정산 결과 창은 한 번만")
         check(not errors, "오류 없음" + ("" if not errors else f": {errors[:3]}"))
         ctx.close()
         # 일요일: 다음 주는 측정하는 중이라 그다음 주에 겁니다(값은 가진 데이터로 매긴 그대로). 결과가 한 주 넘게 늦으면 멈춥니다.
@@ -846,10 +861,11 @@ with sync_playwright() as p:
     _won = lambda v: f"{round(v):,}원"
     check(_won(_dv["sum"]) in page.inner_text(".reveal-div"), f"월요일 결과 창에 'AI 첫 답 배당 {_won(_dv['sum'])}을 현금으로 받았어요'")
     page.screenshot(path=str(OUT / "15_배당_결과창.png"))
+    check(page.locator('.sheet [data-rv="next"]').count() == 1, "월요일 결과 창에 바로 할 일 '다음 주 AI의 답 고르기'")
     _sv = page.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1')).live")
     check([[d["week"], d["amount"]] for d in _sv.get("div", [])] == _dv["paid"] and _sv.get("divWeek") == _dv["last"] and abs(_sv["cash"] - _dv["cash"]) < 1e-6,
           f"받은 배당이 기록에 남고 현금에 들어감 ({', '.join(f'{w} {a:,}원' for w, a in _dv['paid'])})")
-    page.click("[data-action=close-sheet]")
+    page.click(".sheet .reveal-acts [data-action=close-sheet]")
     page.goto(URL + "#/me")
     page.wait_for_selector("text=거래 내역")
     check(page.locator(".div-tag").count() == len(_dv["paid"]) and f"받은 배당 {_won(_dv['sum'])} 포함" in page.inner_text("#app"),

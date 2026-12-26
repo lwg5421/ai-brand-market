@@ -1717,12 +1717,15 @@
     ${V.footer()}${V.tabbar('wallet')}`;
   }
 
-  /* ---------- 월요일 개장: 지난번에 본 뒤 새 결과가 나왔으면 보여 줍니다 ---------- */
+  /* ---------- 월요일 결과: 지난번에 본 뒤 새 측정 결과가 나왔으면 한 창에 보여 줍니다 ---------- */
+  // 브랜드 주식(수익률, AI 첫 답 배당)과 정산된 예측(AI가 실제로 첫 번째로 한 답)을 함께 보여 주고,
+  // 바로 할 일(같은 질문의 다음 주 답 고르기, 결과 공유)로 잇습니다.
 
-  function maybeReveal() {
-    if (!S || !S.live || !S.seenWeek) return;
+  // 브랜드 주식 결과: 보여 줄 것이 없으면 ''
+  function revealStock() {
+    if (!S || !S.live || !S.seenWeek) return '';
     const prevW = M.weeks.indexOf(S.seenWeek);
-    if (prevW < 0 || prevW >= LAST) { S.seenWeek = M.weeks[LAST]; save(); return; }
+    if (prevW < 0 || prevW >= LAST) { S.seenWeek = M.weeks[LAST]; save(); return ''; }
     // 그사이 받은 AI 첫 답 배당은 이미 현금에 들어 있어서, 지난번 자산에서는 빼고 셈합니다.
     // 서버판은 서버가 기록을 읽을 때 배당을 주므로(아직 받기 전일 수 있음), 같은 규칙으로 받은 뒤의 모습을 보여 줍니다.
     const pf = serverPlay() ? E.payDividends(M, S.live, LAST).state : S.live;
@@ -1731,16 +1734,85 @@
     const after = pfValue(pf, LAST);
     S.seenWeek = M.weeks[LAST];
     save();
-    if (!Object.keys(pf.pos).length) return;
+    if (!Object.keys(pf.pos).length) return '';
     const r = after / before - 1;
     const idx = indexReturn(prevW, LAST);
+    return `<p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
+        <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
+        ${got > 0 ? `<p class="reveal-div">AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}`;
+  }
+
+  // 새 결과로 정산된 예측: 없으면 null. 한 번 보여 준 예측은 다시 보여 주지 않습니다(ann).
+  function revealPredict() {
+    if (!PD) return null;
+    const list = PD.mine().filter((x) => x.state !== 'wait' && !x.pick.ann);
+    if (!list.length) return null;
+    const s = PD.load();
+    for (const x of list) { const p = PD.pickOf(s, x.pick.s, x.pick.m, x.pick.w); if (p) p.ann = 1; }
+    PD.save(s);
+    const win = list.filter((x) => x.state === 'win').length;
+    const pnl = list.reduce((a, x) => a + x.pnl, 0);
+    const row = (x) => {
+      const who = x.mi >= 0 ? V.aiName(x.mi) : x.pick.m;
+      // 실제 첫 번째 답의 이름. 상위 10개 밖이라 기록에 이름이 없으면 답변 원문의 첫 브랜드로 (해 보기와 같은 규칙)
+      const on = x.q && x.mi >= 0 ? PD.outName(x.q, x.mi, x.T) : null;
+      const names = (x.first || []).map((n) => (n === '다른 답' ? on || '보기에 없는 브랜드' : n));
+      const said = x.q && x.mi >= 0 && x.state !== 'void' ? PD.said(x.q, x.mi, x.T) : null;
+      const res = x.state === 'void' ? '이 주에는 측정이 없어 산 값을 돌려받았어요'
+        : `${x.state === 'win' ? '맞혔어요' : '틀렸어요'} <strong class="num">${x.pnl > 0 ? '+' : ''}${won(x.pnl)}</strong>`;
+      return `<li>
+          <span class="rv-q">${x.q ? `‘${esc(x.q.text)}’ ` : ''}<strong>${esc(who)}</strong></span>
+          <span class="rv-a">고른 답 ${esc(x.pick.n)} ${won(x.pick.px)}${names.length ? ` → 실제 첫 번째 답 <strong>${esc(names.join('·'))}</strong>` : ''}</span>
+          ${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}
+          <span class="rv-res ${x.state === 'win' ? 'up' : x.state === 'lose' ? 'down' : ''}">${res}</span>
+        </li>`;
+    };
+    const first = list.find((x) => x.q) || null;
+    return {
+      html: `<section class="rv-pd" aria-label="지난 예측 결과">
+          <p class="rv-pd-head">지난 예측 ${list.length}개 중 <strong>${win}개</strong> 맞혔어요 <strong class="num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
+          <ul class="rv-pd-list">${list.slice(0, 3).map(row).join('')}</ul>
+          ${list.length > 3 ? `<p class="rv-note">나머지 ${list.length - 3}개는 첫 화면 '내 예측'에 있어요.</p>` : ''}
+          <p class="rv-note">GenRank.com이 다시 물은 AI의 실제 첫 번째 답으로 정산했어요.</p>
+        </section>`,
+      // 바로 할 일: 같은 질문의 다음 주 시장 (그 질문 페이지의 보기)
+      next: first ? link.question(first.q.slug) + '#predict' : null,
+      shareText: `지난주 AI의 첫 번째 답 ${list.length}개 중 ${win}개를 맞혔어요. 다음 주 AI는 누구를 먼저 말할까요? (AI 브랜드 증시, 출처: GenRank.com)`,
+    };
+  }
+
+  function mondayResults() {
+    const stock = revealStock();
+    const pd = revealPredict();
+    if (!stock && !pd) return;
+    const next = PD && V.pdTarget() != null ? (pd && pd.next) || link.home() + '#predict' : null;
+    const go = (href) => {
+      closeSheet();
+      const u = new URL(href, location.href);
+      const sec = u.pathname === location.pathname ? document.getElementById('predict') : null;
+      if (!sec) { location.href = u.href; return; }
+      sec.scrollIntoView({ block: 'start' });
+      const f = sec.querySelector('.pd-opt:not([disabled])');
+      if (f) f.focus({ preventScroll: true });
+    };
     openSheet(`<div class="reveal">
         <p class="reveal-week" id="sheet-title">${esc(weekDate(M.weeks[LAST]))} 측정 결과가 나왔어요</p>
-        <p class="reveal-num ${sign(r)} num" data-count="${r}">${esc(pct(r, 2))}</p>
-        <p class="reveal-sub">내 자산 ${won(after)}. AI 지수는 ${esc(pct(idx, 2))}.</p>
-        ${got > 0 ? `<p class="reveal-div">AI 첫 답 배당 <strong class="num">${won(got)}</strong>을 현금으로 받았어요</p>` : ''}
+        ${stock}${pd ? pd.html : ''}
       </div>
-      <button class="btn block" data-action="close-sheet">확인</button>`, (sheet) => countUp(sheet.querySelector('[data-count]')));
+      <div class="reveal-acts">
+        ${next ? '<button class="btn block" type="button" data-rv="next">다음 주 AI의 답 고르기</button>' : ''}
+        ${pd ? '<button class="btn block soft" type="button" data-rv="share">결과 공유하기</button>' : ''}
+        <button class="${next ? 'link-btn small rv-close' : 'btn block'}" type="button" data-action="close-sheet">${next ? '닫기' : '확인'}</button>
+      </div>`, (sheet) => {
+      const c = sheet.querySelector('[data-count]');
+      if (c) countUp(c);
+      sheet.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-rv]');
+        if (!b) return;
+        if (b.dataset.rv === 'next') go(next);
+        else if (b.dataset.rv === 'share' && pd) share(pd.shareText);
+      });
+    });
   }
 
   /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js): 이 기기에만 저장, 1,000만 원 자산과 따로 ---------- */
@@ -1815,19 +1887,6 @@
     const url = /^https?:/.test(location.protocol) ? new URL(link.question(x.q.slug), location.href).href : '';
     share(`‘${x.q.text}’ 다음 주 ${who}의 첫 번째 답은? 저는 ${x.pick.n}에 ${won(x.pick.px)} 걸었어요(맞으면 1만 원, 가상 돈).${more} 정산은 GenRank.com이 다시 물어본 실제 답으로 해요. (AI 브랜드 증시)`, url);
   }
-  // 새 결과로 정산된 예측이 있으면 한 번 알려 줍니다
-  function announcePredict() {
-    if (!PD) return;
-    const list = PD.mine().filter((x) => x.state !== 'wait' && !x.pick.ann);
-    if (!list.length) return;
-    const s = PD.load();
-    for (const x of list) { const p = PD.pickOf(s, x.pick.s, x.pick.m, x.pick.w); if (p) p.ann = 1; }
-    PD.save(s);
-    const win = list.filter((x) => x.state === 'win').length;
-    const pnl = list.reduce((a, x) => a + x.pnl, 0);
-    toast(`지난 예측 ${list.length}개를 정산했어요: ${win}개 맞힘, ${pnl > 0 ? '+' : ''}${won(pnl)}`, 4200);
-  }
-
   // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
   function addCalendar(el) {
     if (!PD) return;
@@ -3062,8 +3121,7 @@
   else if (location.hash.startsWith('#pair=')) handlePairHash();
   else {
     render();
-    maybeReveal();
-    announcePredict();
+    mondayResults(); // 월요일: 브랜드 주식 결과와 정산된 예측을 한 창에
   }
   if (SERVER && S) syncFromServer();
   if (S) runLocalOrders(); // 서버가 없는 판: 닫혀 있던 동안 체결될 주문(예약은 새 결과가 나온 뒤)
