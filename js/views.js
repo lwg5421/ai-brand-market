@@ -1408,6 +1408,23 @@
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
       </section>`;
     }
+    // 질문 화면 AI마다 버릇 한 줄: 모든 질문·모든 주에서 첫 번째 답이 지난주와 달라진 비율(PD.churnSpan, 시황의 'AI마다 따로 센 비율'과 같은 셈)과
+    // 답이 30쌍 이상인 AI끼리의 순서 (비율이 같으면 같은 순서). 30쌍이 안 되는 AI는 줄을 넣지 않습니다.
+    let HABIT = null;
+    function pdHabit(mi) {
+      if (!HABIT) {
+        const all = DATA.models.map((_, i) => PD.churnSpan(1, LAST, i));
+        const ok = all.filter((c) => c.n >= 30);
+        const cmp = (a, b) => a.ch * b.n - b.ch * a.n; // 비율 견주기 (나누지 않고)
+        HABIT = all.map((c) => {
+          if (c.n < 30) return '';
+          const rank = 1 + ok.filter((o) => cmp(o, c) > 0).length, low = !ok.some((o) => cmp(o, c) < 0);
+          const where = ok.length < 2 || (rank === 1 && low) ? '' : `, AI ${ok.length}곳 중 ${rank === 1 ? '가장 자주' : low ? '가장 드물게' : `${rank}번째로 자주`} 바꿔요`;
+          return `<p class="pd-habit">${esc(`첫 답을 바꾸는 비율 ${Math.round(c.share * 100)}%${where}`)}</p>`;
+        });
+      }
+      return HABIT[mi] || '';
+    }
     // 질문 화면: AI마다 다음 주 첫 번째 답 고르기
     function questionPredict(q, gSrc) {
       const pq = PD && PD.bySlug.get(q.slug);
@@ -1428,6 +1445,7 @@
         <div data-slot="pd-mine"></div>
         ${mks.slice().sort((a, b) => Math.max(...a.opts.map((o) => o.px)) - Math.max(...b.opts.map((o) => o.px))).map((mk) => `<div class="pd-row">
           <h3 class="answer-who">${esc(aiName(mk.mi))}</h3>
+          ${pdHabit(mk.mi)}
           ${pdHist(mk)}
           ${pdOpts(mk, { closed })}
         </div>`).join('')}

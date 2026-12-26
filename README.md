@@ -48,7 +48,7 @@
   ```html
   <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
   ```
-- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명은 `js/views.js` 2159행 `meta`, `og:image`는 `tools/build_site.mjs` 160행 `og/c/`·181행 `og/c/${s.cat}`·200행 `og/q/`가 정합니다.
+- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명은 `js/views.js` 2177행 `meta`, `og:image`는 `tools/build_site.mjs` 160행 `og/c/`·181행 `og/c/${s.cat}`·200행 `og/q/`가 정합니다.
   ```text
   /c/people-sports/               운동선수 및 스포츠 인물, 다음 주 AI의 첫 번째 답 맞히기 | AI 브랜드 증시
   /c/people-sports/마이클-조던/   마이클 조던 시세 27,800원, AI 첫 답 7번 | 운동선수 및 스포츠 인물 | AI 브랜드 증시

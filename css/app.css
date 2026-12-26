@@ -1759,3 +1759,5 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 }
 .pd-vs-q { display: block; margin-bottom: 2px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
 .pd-vs:focus { outline: none; }
+/* 질문 화면 AI마다 버릇 한 줄 (첫 답을 바꾸는 비율과 AI끼리 순서): AI 이름 바로 아래 작은 회색 글씨 */
+.pd-habit { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
