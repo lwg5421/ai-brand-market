@@ -1360,7 +1360,7 @@
         ${pdHist(mk)}
         <p class="pd-note pd-lead">${closed ? esc(closed) : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
         ${pdOpts(mk, { closed })}
-        <p class="pd-note">값은 이 AI가 최근 몇 주(최대 8주) 첫 번째로 말한 답을 바탕으로 이 게임이 매긴 가격이고, 정산은 GenRank.com이 다시 물은 실제 답으로 해요.${esc(pdLag())}</p>
+        <p class="pd-note">값은 이 AI의 최근 첫 번째 답으로 이 게임이 매긴 가격이고, 정산은 GenRank.com이 다시 물은 실제 답으로 해요.${esc(pdLag())}</p>
         <div data-slot="pd-mine">${predictMine([])}</div>
         <div class="pd-actions">
           <button class="btn small soft" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">지난주 답으로 먼저 해 보기</button>
@@ -1563,7 +1563,7 @@
           ${src(`순위·점수 출처 GenRank.com, ${esc(measured(LAST))}. 값은 이 게임의 시세예요.`)}
         </div>`;
       })() : '';
-      steps.push(`<h2 id="sheet-title" tabindex="-1">AI가 자주 추천할수록<br>값이 높아요</h2>
+      steps.push(`<h2 id="sheet-title" tabindex="-1">AI 답에 자주 나올수록<br>값이 높아요</h2>
         <p class="tour-sub">GenRank가 매주 AI ${N_AI}곳에 업종마다 같은 질문을 해요. 답에 자주 나온 브랜드일수록 AI 점유율이 크고, 이 게임의 값도 높아요.</p>
         <div class="tour-visual">${top}</div>`);
 
@@ -1582,7 +1582,7 @@
       }
 
       if (!opts.review) steps.push(`<h2 tabindex="-1">닉네임을 정해 주세요</h2>
-        <p class="tour-sub">가상 돈 1,000만 원을 받아요. 다음 주에 AI가 더 자주 추천할 브랜드를 골라 담고, 내 수익률이 AI 지수(상장 종목 평균)보다 높으면 이겨요.</p>
+        <p class="tour-sub">가상 돈 1,000만 원을 받아요. 다음 주에 AI가 더 자주 말할 브랜드를 골라 담고, 내 수익률이 AI 지수(상장 종목 평균)보다 높으면 이겨요.</p>
         <form data-form="start" id="start-form" novalidate>
           <div class="field">
             <label for="nick">닉네임</label>

@@ -2759,8 +2759,8 @@
         shareWithCard({
           kicker: stale ? `${S.nick}님의 이번 주 픽` : `${S.nick}님의 첫 결과가 나오는 날`,
           big: 0, bigText: stale ? `${picks.length}종목` : weekDate(next.toISOString().slice(0, 10)), bigColor: 'ink',
-          money: stale ? V.nextResultText() : '그날 아침, 고른 브랜드를 AI가 더 추천했는지 나와요.',
-          title: 'AI가 더 추천할 브랜드를 골랐어요',
+          money: stale ? V.nextResultText() : '그날 아침, AI가 고른 브랜드를 더 자주 말했는지 나와요.',
+          title: 'AI가 더 자주 말할 브랜드를 골랐어요',
           bars: [],
           holdTitle: `고른 종목 ${picks.length}개`,
           holdings: picks.slice(0, 3).map((h) => ({ name: h.s.name, sub: M.catByKey.get(h.s.cat).name, value: 0, text: h.s.ranks[LAST] != null ? `GenRank ${h.s.ranks[LAST]}위` : '' })),
