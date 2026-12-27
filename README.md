@@ -86,7 +86,7 @@
 
 - **한 번 바뀐 AI의 첫 답은 다음 주에 셋으로 갈린다:** 3주 연속 같은 답은 다음 주에도 85%(2,216번 중 1,886번) 그대로지만, 지난주에 바뀐 답 2,740번은 원래 답 31%, 바뀐 답 37%, 또 다른 답 32%였습니다. 보기 값에도 그대로 나타나, 오래 같은 답은 비싸고 막 바뀐 답은 쌉니다.
 - **AI의 첫 번째 답은 매주 41% 바뀐다:** 1,080쌍 중 439쌍(8주 동안 주마다 38~41%, AI마다 36~41%). 예: Naver AI Tab의 ‘역대 레전드 트로트 가수’ 첫 답은 이난영 → 남진 → 이미자 → 나훈아 → 남진 → 나훈아.
-- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번. 업종 1위가 첫 번째인 답은 1,063개 중 188개(18%)뿐이라, 배당도 마이클 조던 1주 58원, Messi 0원입니다. 종목 목록 줄마다 'AI 첫 답 N번'이 값 옆에 붙어 이 차이가 바로 보입니다.
+- **1위가 AI의 첫 번째 답은 아니다:** 운동선수 1위 Lionel Messi는 AI 답 24개에서 첫 번째 0번, 마이클 조던은 7번. 업종 1위가 첫 번째인 답은 1,063개 중 188개(18%)뿐이라, 배당도 마이클 조던 1주 58원, Lionel Messi 0원입니다. 종목 목록 줄마다 'AI 첫 답 N번'이 값 옆에 붙어 이 차이가 바로 보입니다.
 
 출처: [GenRank.com](https://www.genrank.com). 시세, 수익률, 예측 값은 GenRank.com이 공개한 숫자로 이 게임이 계산한 값이며, GenRank.com의 발표나 제휴·보증이 아닙니다. 가상 돈으로만 하는 무료 게임입니다.
 
@@ -112,7 +112,7 @@
 
 ## 페이지마다 제목·설명·공유 그림
 
-`tools/build_site.mjs`가 업종·종목·질문 페이지 1,010개를 내용이 든 HTML로 따로 만들고, 페이지마다 `<title>`, `description`, `og:image`(1200×630, 페이지마다 그림)를 넣습니다. `sitemap.xml`에 1,011개, noindex·robots 차단 없음.
+`tools/build_site.mjs`가 업종·종목·질문 페이지 1,010개를 내용이 든 HTML로 따로 만들고, 페이지마다 `<title>`, `description`, `og:image`(1200×630, 페이지마다 그림)를 넣습니다. `sitemap.xml`에 1,012개, noindex·robots 차단 없음.
 
 | 주소 | `<title>` | `og:image` |
 | --- | --- | --- |
@@ -217,6 +217,7 @@ python tests/practice_check.py   # 지난 7주 연습
 python tests/trade_check.py      # 사기 창 금액과 실제 체결, 평단가, 주문
 python tests/panel_check.py      # 화면 폭 15가지에서 배치
 python tests/mobile_check.py     # 휴대폰 360·390·430px: 넘침, 누르는 곳 44px, 글자 크기, 명암비, 화면 밀림, 흔한 AI 디자인 개수, 첫 화면 배치 그림(README와 대조)
+python tests/readme_check.py     # README가 가리키는 코드 줄·페이지 제목과 데이터 숫자(tools/readme_numbers.mjs로 다시 셈)가 실제와 같은지
 ```
 
 그 밖의 명령: `node tools/simulate.js`(공정한 시장 검사 → docs/밸런스_결과.md), `node tools/deploy_pages.mjs`(GitHub Pages에 올리기). 나머지 시험과 서버판 명령은 [docs/구조.md](docs/%EA%B5%AC%EC%A1%B0.md)에 있습니다.

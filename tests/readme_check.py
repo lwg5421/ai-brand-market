@@ -10,8 +10,13 @@
   5. ```html 칸: 만든 페이지 어딘가에 글자 그대로 있음
   6. ```text 칸의 '통과  이름': tests/ 의 점검 이름과 같음
   7. '첫 화면 HTML에 N개(넘게)': 만든 첫 화면(_site/index.html)의 GenRank.com 링크 수와 같음(넘음)
+  8. 데이터 숫자: node tools/readme_numbers.mjs 가 지금 데이터로 쓴 문장과 README에서 같은 모양인 문장이 모두 같음
+     (새 주 데이터를 받은 뒤 돌리면 고칠 문장과 새 문장이 나옴)
+  9. '업종·종목·질문 N개', '`sitemap.xml`에 N개': 만든 _site의 페이지 수, sitemap 주소 수와 같음
+ 10. 표의 '| [`/주소/`](…) | 제목 |': 만든 페이지 <title>과 같음
 """
 import html
+import json
 import pathlib
 import re
 import subprocess
@@ -133,6 +138,31 @@ home = (SITE / 'index.html').read_text(encoding='utf-8')
 for m in re.finditer(r'첫 화면 HTML에 ([\d,]+)개( 넘게)?', '\n'.join(text_lines)):
     want, got = int(m.group(1).replace(',', '')), len(re.findall(r'href="https://www\.genrank\.com/', home))
     check(got > want if m.group(2) else got == want, f'첫 화면 HTML의 GenRank.com 링크 {want}개{m.group(2) or ""}', f'실제 {got}개')
+
+# 8. 데이터 숫자: tools/readme_numbers.mjs 가 지금 데이터로 쓴 문장과, README에서 같은 모양인 문장이 모두 같음
+nums = json.loads(subprocess.run(['node', str(ROOT / 'tools' / 'readme_numbers.mjs'), '--json'], check=True,
+                                 capture_output=True, encoding='utf-8').stdout)
+for f in nums:
+    found = [m.group(0) for m in re.finditer(f['shape'], readme)]
+    bad = [x for x in found if x != f['want']]
+    why = 'README에 이 모양의 문장이 없음' if not found else f'README: {bad[0]}' if bad else ''
+    check(found and not bad, f'README 숫자 {f["label"]}' + (f' ({len(found)}곳)' if len(found) > 1 else ''),
+          f'{why} → 지금 데이터: {f["want"]}')
+
+# 9. 페이지 수: '업종·종목·질문 (페이지) N개'와 '`sitemap.xml`에 N개'가 만든 _site와 같음
+n_pages = sum(len(list(SITE.glob(g))) for g in ('c/*/index.html', 'c/*/*/index.html', 'q/*/index.html'))
+n_map = len(re.findall(r'<loc>', (SITE / 'sitemap.xml').read_text(encoding='utf-8')))
+for m in re.finditer(r'업종·종목·질문 (?:페이지 )?([\d,]+)개', readme):
+    check(int(m.group(1).replace(',', '')) == n_pages, f'업종·종목·질문 페이지 {m.group(1)}개', f'만든 페이지 {n_pages:,}개')
+for m in re.finditer(r'`sitemap\.xml`에 ([\d,]+)개', readme):
+    check(int(m.group(1).replace(',', '')) == n_map, f'sitemap.xml 주소 {m.group(1)}개', f'만든 sitemap.xml {n_map:,}개')
+
+# 10. 표의 '| [`/주소/`](…) | 제목 |': 만든 페이지 <title>과 같음
+for m in re.finditer(r'^\| \[`(/[^`]*)`\]\([^)]*\) \| (.+?) \| ', readme, re.M):
+    page = SITE / m.group(1).strip('/') / 'index.html'
+    got = re.search(r'<title>(.*?)</title>', page.read_text(encoding='utf-8'), re.S) if page.is_file() else None
+    got = html.unescape(got.group(1)).strip() if got else None
+    check(got == m.group(2).replace('\\|', '|').strip(), f'표 {m.group(1)} 제목', f'실제: {got}')
 
 check(refs > 0, f'README가 가리키는 코드 줄 {refs}곳을 찾음', '하나도 못 찾음')
 fails = results.count(False)
