@@ -161,6 +161,7 @@
       cat: (key) => dir(`c/${encodeURIComponent(key)}/`),
       stock: (s) => dir(`c/${encodeURIComponent(s.cat)}/${encodeURIComponent(slugOf(s))}/`),
       question: (slug) => dir(`q/${encodeURIComponent(slug)}/`),
+      vix: () => dir('vix/'),
       start: (next) => dir('') + (next ? `?next=${encodeURIComponent(next)}` : '') + '#start',
       // 연습: 첫 화면 안에서 #/practice, 연습 중인 업종·종목은 #/practice/cat/업종, #/practice/stock/종목id
       practice: (sub) => dir('') + '#/practice' + (sub || ''),
@@ -169,6 +170,7 @@
         cat: (key) => `c/${key}/`,
         stock: (s) => `c/${s.cat}/${slugOf(s)}/`,
         question: (slug) => `q/${slug}/`,
+        vix: () => 'vix/',
       },
     };
     // 연습 중에는 업종·종목도 연습 화면 안에서 엽니다(그 주의 시세로).
@@ -1374,7 +1376,7 @@
     }
     /* ---------- AI 변덕 지수 ---------- */
     // 같은 질문을 같은 AI에게 매주 다시 물었을 때 첫 번째 답이 바뀐 (질문, AI) 쌍의 비율 × 100 (js/predict.js vixSeries).
-    // 첫 화면 소개 아래 한 줄(vixTicker)과, 예측 카드 바로 아래 지수 칸(vixPanel): 주간 흐름, AI별·업종별 지수, 다음 주 지수 선물.
+    // 첫 화면 로고 줄의 한 줄(vixTicker, 누르면 지수 페이지), 예측 카드 바로 아래 지수 칸(vixPanel), 지수 페이지 /vix/(viewVix).
     const vixFmt = (v) => v.toFixed(1);
     const vixChg = (v, p) => (p == null ? '' : `<span class="vix-chg ${sign(v - p)} num">${arrow(v - p)}${Math.abs(v - p).toFixed(1)}</span>`);
     let VIX = null;
@@ -1386,39 +1388,112 @@
       const top = s.every((x) => x === now || x.v < now.v), low = s.every((x) => x === now || x.v > now.v);
       return (VIX = { s, now, prev, badge: top ? `${s.length}주 최고` : low ? `${s.length}주 최저` : '' });
     }
+    const vixAiRows = () => PD.vixByAi(LAST).sort((a, b) => b.v - a.v || a.mi - b.mi)
+      .map((x) => ({ name: esc(aiName(x.mi)), v: x.v, chg: vixChg(x.v, x.prev) }));
+    const vixCatName = (k) => (M.catByKey.get(k) || {}).name || k;
+    const vixCats = () => PD.vixByCat(LAST).sort((a, b) => b.v - a.v || a.cat.localeCompare(b.cat));
+    const vixCatRow = (x) => ({ name: `<a href="${esc(link.cat(x.cat))}">${esc(vixCatName(x.cat))}</a>`, v: x.v });
+    // 막대 목록: 이름과 값이 한 줄, 그 아래 0~100 막대(값은 글자로도 있어 막대는 읽지 않게 둠). all이 있으면 그 자리에 세로 줄(전체 지수)
+    function vixBars(rows, all) {
+      return `<ol class="vix-bars"${all != null ? ` style="--all:${all}%"` : ''}>${rows.map((r) => `<li><span class="vb-name">${r.name}</span><span class="vb-val"><b class="num">${r.text || vixFmt(r.v)}</b>${r.chg || ''}</span><span class="vb-bar" aria-hidden="true"><i style="width:${+Math.max(0, Math.min(100, r.w != null ? r.w : r.v)).toFixed(1)}%"></i></span></li>`).join('')}</ol>`;
+    }
+    const vixKey = (v) => `<p class="vix-key"><span class="vk-line" aria-hidden="true"></span>세로 줄은 AI ${N_AI}곳을 모두 센 지수 ${vixFmt(v)}</p>`;
+    // 지수, 지난주와의 차이, 뜻 한 줄, 주간 흐름
+    function vixHead(d) {
+      return `<p class="vix-now"><strong class="num">${vixFmt(d.now.v)}</strong>${vixChg(d.now.v, d.prev.v)}<span class="stock-when">지난주 ${vixFmt(d.prev.v)}에서</span>${d.badge ? `<span class="vt-badge">${esc(d.badge)}</span>` : ''}</p>
+        <p class="vix-def">같은 질문을 같은 AI에게 다시 물은 ${num(d.now.n)}쌍 가운데 ${num(d.now.ch)}쌍의 첫 번째 답이 지난주와 달라졌어요. 코스피처럼 매주 매기는, AI가 마음을 바꾼 정도예요.</p>
+        <div class="vix-chart">${chartSvg(d.s.map((x) => ({ label: weekDate(M.weeks[x.w]), v: x.v })), { id: 'vix', label: 'AI 변덕 지수 주간 흐름', fmt: vixFmt })}</div>`;
+    }
+    // 다음 주 지수 선물: 질문, 오른다/내린다 보기, 값의 근거와 정산일, 내 지수 선물 자리 (tag: 질문 제목의 단계)
+    function vixFutures(tag) {
+      const mk = PD.vixMarket(PD.NEXT);
+      if (!mk) return '';
+      const closed = pdClosed();
+      return `<${tag} class="vix-q">다음 주 AI 변덕 지수, ${vixFmt(mk.base)}보다 오를까?</${tag}>
+        <div class="pd-opts vix-opts" role="group" aria-label="다음 주 AI 변덕 지수 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="vix-pick" data-k="${o.k}" aria-pressed="false"${closed ? ' disabled' : ''} style="--p:${Math.round(o.px / 100)}%"><span class="pd-name">${esc(o.name)}</span><span class="pd-px">${won(o.px)}</span></button>`).join('')}</div>
+        <p class="pd-note">${closed ? esc(closed) : `지난 ${mk.past}주 가운데 지금보다 높았던 주가 ${mk.higher}번이라 ‘오른다’는 ${won(mk.opts[0].px)}이에요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
+        <div data-slot="vix-mine"></div>`;
+    }
     function vixTicker() {
       const d = vixData();
       if (!d) return '';
-      return `<p class="vix-tick" aria-label="AI 변덕 지수 ${vixFmt(d.now.v)}, 지난주 ${vixFmt(d.prev.v)}에서 ${d.now.v > d.prev.v ? '오름' : d.now.v < d.prev.v ? '내림' : '그대로'}"><span class="vt-name">AI 변덕 지수</span><strong class="num">${vixFmt(d.now.v)}</strong>${vixChg(d.now.v, d.prev.v)}</p>`;
+      return `<a class="vix-tick" href="${esc(link.vix())}" aria-label="AI 변덕 지수 ${vixFmt(d.now.v)}, 지난주 ${vixFmt(d.prev.v)}에서 ${d.now.v > d.prev.v ? '오름' : d.now.v < d.prev.v ? '내림' : '그대로'}. 지수 페이지 열기"><span class="vt-name">AI 변덕 지수</span><strong class="num">${vixFmt(d.now.v)}</strong>${vixChg(d.now.v, d.prev.v)}</a>`;
     }
     function vixPanel(ctx) {
       const d = vixData();
       if (!d || isPractice(ctx)) return '';
-      const { s, now, prev } = d;
-      const ai = PD.vixByAi(LAST).sort((a, b) => b.v - a.v || a.mi - b.mi);
-      const cats = PD.vixByCat(LAST).sort((a, b) => b.v - a.v || a.cat.localeCompare(b.cat));
-      const catName = (k) => (M.catByKey.get(k) || {}).name || k;
+      const cats = vixCats();
       const hi = cats.slice(0, 2), lo = cats.length >= 4 ? cats.slice(-2).reverse() : [];
-      const catRow = (list) => list.map((x) => `<a href="${esc(link.cat(x.cat))}">${esc(catName(x.cat))}</a> <b class="num">${vixFmt(x.v)}</b>`).join(' · ');
-      const mk = PD.vixMarket(PD.NEXT);
-      const closed = pdClosed();
-      const series = s.map((x) => ({ label: weekDate(M.weeks[x.w]), v: x.v }));
       return `<section class="sec vix" id="ai-vix" aria-labelledby="vix-title">
         <div class="week-head"><h2 class="sec-title" id="vix-title">AI 변덕 지수${info('vix')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
-        <p class="vix-now"><strong class="num">${vixFmt(now.v)}</strong>${vixChg(now.v, prev.v)}<span class="stock-when">지난주 ${vixFmt(prev.v)}에서</span>${d.badge ? `<span class="vt-badge">${esc(d.badge)}</span>` : ''}</p>
-        <p class="vix-def">같은 질문을 같은 AI에게 다시 물은 ${num(now.n)}쌍 가운데 ${num(now.ch)}쌍의 첫 번째 답이 지난주와 달라졌어요. 코스피처럼 매주 매기는, AI가 마음을 바꾼 정도예요.</p>
-        <div class="vix-chart">${chartSvg(series, { id: 'vix', label: 'AI 변덕 지수 주간 흐름', fmt: vixFmt })}</div>
-        <dl class="vix-rows">
-          <div><dt>AI별</dt><dd>${ai.map((x) => `${esc(aiName(x.mi))} <b class="num">${vixFmt(x.v)}</b>`).join(' · ')}</dd></div>
-          ${hi.length ? `<div><dt>가장 자주 바뀐 업종</dt><dd>${catRow(hi)}</dd></div>` : ''}
-          ${lo.length ? `<div><dt>가장 덜 바뀐 업종</dt><dd>${catRow(lo)}</dd></div>` : ''}
-        </dl>
-        ${mk ? `<h3 class="vix-q">다음 주 AI 변덕 지수, ${vixFmt(mk.base)}보다 오를까?</h3>
-        <div class="pd-opts vix-opts" role="group" aria-label="다음 주 AI 변덕 지수 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="vix-pick" data-k="${o.k}" aria-pressed="false"${closed ? ' disabled' : ''} style="--p:${Math.round(o.px / 100)}%"><span class="pd-name">${esc(o.name)}</span><span class="pd-px">${won(o.px)}</span></button>`).join('')}</div>
-        <p class="pd-note">${closed ? esc(closed) : `지난 ${mk.past}주 가운데 지금보다 높았던 주가 ${mk.higher}번이라 ‘오른다’는 ${won(mk.opts[0].px)}이에요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
-        <div data-slot="vix-mine"></div>` : ''}
-        ${srcLine(ctx, 'GenRank.com 근거', hi.concat(lo).map((x) => [genrank.cat(x.cat), `${catName(x.cat)} 질문`]).concat([[genrank.home, '모든 업종']]))}
+        ${vixHead(d)}
+        <h3 class="vix-sub">AI별</h3>${vixBars(vixAiRows(), d.now.v)}${vixKey(d.now.v)}
+        ${hi.length ? `<h3 class="vix-sub">가장 자주 바뀐 업종</h3>${vixBars(hi.map(vixCatRow), d.now.v)}` : ''}
+        ${lo.length ? `<h3 class="vix-sub">가장 덜 바뀐 업종</h3>${vixBars(lo.map(vixCatRow), d.now.v)}` : ''}
+        ${vixFutures('h3')}
+        <a class="btn block soft vix-more" href="${esc(link.vix())}">업종 ${cats.length}곳과 질문별로 보기</a>
+        ${srcLine(ctx, 'GenRank.com 근거', hi.concat(lo).map((x) => [genrank.cat(x.cat), `${vixCatName(x.cat)} 질문`]).concat([[genrank.home, '모든 업종']]))}
       </section>`;
+    }
+    // 예로 들 질문: 첫 번째 답이 바뀐 AI 가운데 이름이 겹치는 답(‘폭설 (미스터리 영화)’→‘폭설’ 등)으로 바뀐 곳이 없는 질문
+    const vixClean = (q) => !Array.from({ length: N_AI }, (_, mi) => PD.nameShift(q, mi, LAST)).some(Boolean);
+    // 지수 페이지(/vix/): 지수와 흐름, 선물, AI별, 업종별 전부, 질문마다 첫 번째 답을 바꾼 AI 수, 매기는 법
+    function viewVix(ctx) {
+      const top = topbar('AI 변덕 지수', link.home(), [{ href: link.home(), label: '시장' }], '', { plain: true });
+      const d = vixData();
+      if (!d) return `${top}${sampleNotice()}<section class="sec"><p class="empty">지수를 매길 측정 결과가 아직 모자라요. 결과가 더 들어오면 보여 드려요.</p></section>${footer()}${tabbar('market')}`;
+      const cats = vixCats();
+      const qs = PD.vixByQuestion(LAST).filter((x) => x.n === N_AI);
+      const hist = Array.from({ length: N_AI + 1 }, (_, k) => qs.filter((x) => x.ch === k).length);
+      const hmax = Math.max(1, ...hist);
+      // AI 5곳 이상이 바꾼 질문을 업종마다 하나씩, 5개까지
+      const flips = [];
+      for (const x of qs) {
+        if (flips.length < 5 && x.ch >= N_AI - 1 && vixClean(x.q) && !flips.some((f) => f.q.cat === x.q.cat)) flips.push(x);
+      }
+      const shifts = PD.vixNameShifts(LAST);
+      const histRows = hist.map((n, k) => ({ k, n })).reverse().map(({ k, n }) => ({
+        name: k === N_AI ? `${k}곳 모두 바꿈` : k === 0 ? '한 곳도 안 바꿈' : `${k}곳이 바꿈`, text: `${num(n)}개`, w: (n / hmax) * 100,
+      }));
+      const qLink = (q) => `<a href="${esc(link.question(q.slug))}">‘${esc(q.text)}’</a>`;
+      const main = `<section class="sec vix" id="ai-vix" aria-labelledby="vix-title">
+          <div class="week-head"><h1 class="vix-h1" id="vix-title">AI 변덕 지수${info('vix')}</h1><span class="week-date">${esc(measured(LAST))}</span></div>
+          ${vixHead(d)}
+          ${vixFutures('h2')}
+        </section>
+        <section class="sec">
+          <h2 class="sec-title">AI별</h2>
+          ${vixBars(vixAiRows(), d.now.v)}${vixKey(d.now.v)}
+        </section>
+        <section class="sec">
+          <h2 class="sec-title">업종별 ${cats.length}곳</h2>
+          ${vixBars(cats.map(vixCatRow), d.now.v)}
+          <p class="small muted vix-note">질문이 적은 업종은 두 주 모두 잰 쌍이 24개 넘을 때만 매겨요. 업종 이름을 누르면 그 업종의 다음 주 시장으로 가요.</p>
+        </section>
+        <section class="sec">
+          <h2 class="sec-title">질문마다 첫 번째 답을 바꾼 AI 수</h2>
+          <p class="vix-def">AI ${N_AI}곳을 두 주 모두 잰 질문 ${num(qs.length)}개 가운데 ${num(hist[0])}개는 한 곳도 첫 번째 답을 바꾸지 않았고, ${num(hist[N_AI])}개는 ${N_AI}곳이 모두 바꿨어요.</p>
+          ${vixBars(histRows)}
+          ${flips.length ? `<h3 class="vix-sub">여러 AI가 한꺼번에 답을 바꾼 질문</h3>
+          <ul class="plain vix-qs">${flips.map((x) => `<li>${qLink(x.q)} <span class="muted">${esc(vixCatName(x.q.cat))}, AI ${N_AI}곳 중 ${x.ch}곳이 바꿈</span></li>`).join('')}</ul>
+          <p class="small muted vix-note">업종마다 하나씩 골랐고, 이름이 겹치는 답으로 바뀐 AI가 있는 질문은 뺐어요.</p>` : ''}
+        </section>`;
+      const side = `<section class="sec">
+          <h2 class="sec-title">이렇게 매겨요</h2>
+          <ul class="plain vix-how">
+            <li>GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 두 주 모두 잰 (질문, AI) 쌍마다 첫 번째로 말한 브랜드를 지난주와 견줘요.</li>
+            <li>겹치는 브랜드가 하나도 없으면 바뀐 쌍이에요. 상위 10개 밖의 답끼리는 같은 브랜드인지 몰라 같다고 세요.</li>
+            ${shifts.n && shifts.ex ? `<li>GenRank.com 목록에서 다른 항목이면 이름이 비슷해도 다른 답으로 세요. ${esc(weekDate(M.weeks[LAST]))} 주에 바뀐 ${num(d.now.ch)}쌍 가운데 ${num(shifts.n)}쌍은 이름이 겹치는 답으로 바뀌었어요(예: ‘${esc(shifts.ex[0])}’ → ‘${esc(shifts.ex[1])}’).</li>` : ''}
+            <li>지수는 바뀐 쌍을 두 주 모두 잰 쌍으로 나눠 100을 곱한 값이에요. 쌍이 30개보다 적은 주는 매기지 않아요.</li>
+            <li>지수 선물의 ‘오른다’ 값은 지난 주들 가운데 그때 지수보다 높았던 주의 비율이에요(같은 주는 절반, 위아래로 1주씩 더해 0%와 100%를 피함).</li>
+          </ul>
+          ${srcLine(ctx, 'GenRank.com 근거', cats.slice(0, 2).concat(cats.slice(-2)).map((x) => [genrank.cat(x.cat), `${vixCatName(x.cat)} 질문`])
+            .concat(flips.slice(0, 2).map((x) => [genrank.question(x.q.slug), `‘${x.q.text}’`])).concat([[genrank.home, '모든 업종']]))}
+        </section>
+        <section class="sec">
+          <a class="btn block soft" href="${esc(link.home())}">다음 주 AI의 답 맞히러 가기</a>
+        </section>`;
+      return `${top}${sampleNotice()}${cols(main, side)}${footer()}${tabbar('market')}`;
     }
     // 내 지수 선물: 정산 전이면 정산일, 정산되면 실제 지수와 손익 (PD.vixMine)
     function vixMine(list) {
@@ -2228,6 +2303,15 @@
     function meta(kind, id) {
       const site = 'AI 브랜드 증시';
       const wk = measured(LAST);
+      if (kind === 'vix') {
+        const d = vixData();
+        if (!d) return { title: `AI 변덕 지수 | ${site}`, description: `같은 질문을 같은 AI에게 다시 물었을 때 첫 번째 답이 바뀐 정도를 매주 매긴 지수. ${SRC}` };
+        const top = PD.vixByAi(LAST).sort((x, y) => y.v - x.v || x.mi - y.mi)[0];
+        return {
+          title: `AI 변덕 지수 ${vixFmt(d.now.v)}, 이번 주 AI가 첫 번째 답을 바꾼 정도 | ${site}`,
+          description: `같은 질문을 같은 AI에게 다시 물은 ${num(d.now.n)}쌍 가운데 ${num(d.now.ch)}쌍의 첫 번째 답이 지난주와 달라졌어요(지난주 ${vixFmt(d.prev.v)}). 가장 자주 바꾼 AI는 ${aiName(top.mi)} ${vixFmt(top.v)}. 업종별 지수와 다음 주 지수 선물. ${wk}, ${SRC}`,
+        };
+      }
       if (kind === 'cat') {
         const c = M.catByKey.get(id);
         const top = M.ranking(id, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop);
@@ -2286,7 +2370,7 @@
       countText, SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
       practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport,
       // 다음 주 AI의 답 맞히기
-      PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, pdTrend, predictHero, questionPredict, predictMine, vixMine, vixPanel, vixData, firstPairs, countText,
+      PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, pdTrend, predictHero, questionPredict, predictMine, vixMine, vixPanel, vixData, viewVix, firstPairs, countText,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,

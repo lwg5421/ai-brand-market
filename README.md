@@ -4,7 +4,7 @@
 
 **브랜드 주식은 AI의 첫 번째 답으로 배당을 받습니다.** 가상 돈 1,000만 원으로 사는 브랜드 주식은 값이 AI 답에 나온 비율로 움직이고, AI가 그 브랜드를 첫 번째로 말한 횟수만큼 배당이 나옵니다(1번마다 1주 값의 0.03%, 치지직은 24번 중 17번이라 1주당 491원). 다음 주 답 맞히기는 그 배당을 정할 첫 답의 선물 시장입니다.
 
-**AI가 마음을 바꾸는 정도는 'AI 변덕 지수'로 사고팝니다.** 같은 질문을 같은 AI에게 다시 물어 첫 번째 답이 바뀐 비율을 코스피처럼 매주 매깁니다. 12월 20일 주 40.6(1,080쌍 중 439쌍, ▲2.0, 8주 최고), AI별 GPT-6 Luna 47.2 ~ Gemini 3.5 Flash-Lite 37.8, 업종별 엔터테인먼트 이벤트 66.7 ~ 스포츠 조직 13.3. 첫 화면 로고 옆에 뜨고, '다음 주 지수가 오를까'를 오른다 1,100원·내린다 8,900원에 삽니다(`js/predict.js` 283행 `vixSeries`·304행 `vixMarket`, `js/views.js` 1394행 `vixPanel`).
+**AI가 마음을 바꾸는 정도는 'AI 변덕 지수'로 사고팝니다.** 같은 질문을 같은 AI에게 다시 물어 첫 번째 답이 바뀐 비율을 코스피처럼 매주 매깁니다. 12월 20일 주 40.6(1,080쌍 중 439쌍, ▲2.0, 8주 최고), AI별 GPT-6 Luna 47.2 ~ Gemini 3.5 Flash-Lite 37.8, 업종별 엔터테인먼트 이벤트 66.7 ~ 스포츠 조직 13.3. 첫 화면 로고 옆에 뜨고 누르면 지수 페이지(/vix/)에서 업종 30곳 막대와 질문마다 답을 바꾼 AI 수를 봅니다. '다음 주 지수가 오를까'는 오른다 1,100원·내린다 8,900원에 삽니다(`js/predict.js` 283행 `vixSeries`·355행 `vixMarket`, `js/views.js` 1422행 `vixPanel`·1441행 `viewVix`).
 
 **바로 해 보기: https://lwg5421.github.io/ai-brand-market/** (가입·설치 없음)
 
@@ -19,20 +19,58 @@
 | 시장 지수 | 주가 평균 | 없음 | AI가 첫 답을 바꾼 비율 'AI 변덕 지수'와 그 선물 |
 | 친구와 | 수익률 비교 | 점수 비교 | 다른 답을 걸고 AI의 실제 답으로 승부 |
 
-**순위표에 안 보이는 사실(12월 20일 주, 질문 181개 × AI 6곳):** 막 바뀐 첫 답은 다음 주에 원래 답 31%·그대로 37%·또 다른 답 32%로 갈리고(`js/predict.js` 235행 `streaks`), 업종 1위가 첫 답인 답은 18%뿐입니다(`js/views.js` 1070행 `reportFacts`). 첫 답이 바뀐 비율은 8주 동안 주마다 38~41%, AI마다 36~41%이고, 질문 페이지는 AI 줄마다 그 AI의 비율과 6곳 중 순서를 붙입니다(1463행 `pdHabit`).
+**순위표에 안 보이는 사실(12월 20일 주, 질문 181개 × AI 6곳):** 막 바뀐 첫 답은 다음 주에 원래 답 31%·그대로 37%·또 다른 답 32%로 갈리고(`js/predict.js` 235행 `streaks`), 업종 1위가 첫 답인 답은 18%뿐입니다(`js/views.js` 1072행 `reportFacts`). 첫 답이 바뀐 비율은 8주 동안 주마다 38~41%, AI마다 36~41%이고, 질문 페이지는 AI 줄마다 그 AI의 비율과 6곳 중 순서를 붙입니다(1538행 `pdHabit`).
 
 **누가, 언제 여나:** 주식 앱을 매일 여는 직장인이 토요일 밤에 다음 주 AI의 답과 종목을 고르고 '친구와 내기'로 보냅니다. 월요일 아침 출근길에 열면 결과 창이 예측마다 「실제 첫 번째 답 나훈아, 지난주 남진에서 바뀜」과 그 AI가 한 문장, 배당의 근거를 보여 주고 다음 주 고르기로 잇습니다(`js/app.js` `revealStock`·`revealPredict`). 평일에는 날마다 누구나 같은 '오늘의 5문제'를 풉니다(2135행 `seeded`).
 
-## 화면: 실제 브라우저로 잰 값과 CSS
+## 휴대폰 첫 화면: 브라우저로 잰 배치
 
-<p><img src="docs/img/home.png" width="200" alt="390px 첫 화면: 로고 옆 AI 변덕 지수, 다음 주 답 보기 4개"> <img src="docs/img/vix.png" width="200" alt="AI 변덕 지수 칸: 8주 그래프, AI별·업종별 지수, 지수 선물"></p>
-
-`tests/mobile_check.py`가 360·390·430px에서 재어 적는 줄과 `css/app.css` 줄(앞은 행 번호):
+`tests/mobile_check.py`가 390×844에서 잰 위치로 그린 그림과 360·390·430px 요약입니다(이 README와 한 줄이라도 다르면 그 시험이 실패).
 
 ```text
-390×844 첫 화면 배치: 제목 54~137px(34px 굵기 800), 예측 칸 266px부터(안쪽 22px·20px), 질문 338~409px, AI 421~444px(17px), 지난 답 454~500px, 보기 4개 564~766px(한 줄 46px, 사이 6px, 15px), 아래 탭 780~844px
+390×844 첫 화면 배치 (y 위치 px, 잰 값)
+   18~40  로고 | AI 변덕 지수 40.6 ▲2.0
+  54~137  제목 2줄 34px 굵기 800: 다음 주 AI의 답을 미리 사는 증시
+ 149~228  소개 3줄 17px
+    266~  ┌ 예측 칸 (안쪽 22px·20px)
+ 288~326  │ 다음 주 AI의 답 맞히기 | 12월 27일 주
+ 338~409  │ 질문(민트 바탕) ‘역대 레전드 트로트 가수 누구야?’
+ 421~444  │ 다음 주 Naver AI Tab의 첫 번째 답은? 17px
+ 454~500  │ 지난 6주 첫 답: 이난영 남진 이미자 나훈아 남진 나훈아
+ 512~552  │ 안내 2줄 13px
+ 564~610  │ [나훈아   ██████░░░░░░░░░░  3,700원]
+ 616~662  │ [남진     ████░░░░░░░░░░░░  2,300원]
+ 668~714  │ [이미자   ███░░░░░░░░░░░░░  2,100원]
+ 720~766  │ [다른 답  ███░░░░░░░░░░░░░  1,900원]
+          │ 보기 높이 46px, 사이 6px, 글자 15px
+ 780~844  아래 탭: 시장 | 내 자산
+요약: 페이지 5종 × 폭 3가지, 누르는 곳 414개의 가장 작은 변 44px, 가장 작은 글자 11px(12px 미만 57곳), 가장 낮은 명암비 4.56:1, CLS 최대 0.000
+```
+
+## GenRank.com 연결과 안정성
+
+- **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 `js/app.js` 27행 `role="alert"`, 8초 넘게 안 오면 `tools/build_site.mjs` 83행 `SLOW_NOTE`, 검색 결과가 없으면 `js/views.js` 474행 `search-empty`, 결과가 늦으면 1047행 `isStale()`·1301행 `pdClosed`가 화면에 알립니다. `tests/e2e_check.py`가 데이터 파일을 막고, 8초 붙잡고, 결과가 한 주 늦은 날로 시계를 돌려 세 경우의 문구를 확인합니다.
+- **근거 링크:** 데이터 옆 근거 줄(`js/views.js` 205행 `srcLine`)의 HTML. 첫 화면 HTML에 40개 넘게, 종목·오늘의 5문제·월요일 결과 창에도 있고 `tests/e2e_check.py`가 셉니다.
+  ```html
+  <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
+  ```
+- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개와 지수 페이지를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명은 `js/views.js` 2303행 `meta`, `og:image`는 `tools/build_site.mjs` 177행 `og/c/`·198행 `og/c/${s.cat}`·217행 `og/q/`가 정합니다.
+  ```text
+  /c/people-sports/               운동선수 및 스포츠 인물, 다음 주 AI의 첫 번째 답 맞히기 | AI 브랜드 증시
+  /c/people-sports/마이클-조던/   마이클 조던 시세 27,800원, AI 첫 답 7번 | 운동선수 및 스포츠 인물 | AI 브랜드 증시
+  /q/music-trot-best-general-2/   "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 | AI 브랜드 증시
+  /vix/                           AI 변덕 지수 40.6, 이번 주 AI가 첫 번째 답을 바꾼 정도 | AI 브랜드 증시
+  ```
+- **API와 키:** `tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(주별 첫 답 → 보기·값·정산), `/questions/results`(답 문장), `/categories/{key}/history`(순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부르고, 응답은 `tools/cache/`에 ETag와 두어 304면 다시 쓰고, `npm run refresh`는 288행 `--if-new`로 `/runs`의 완료된 최신 주가 가진 데이터보다 새로울 때만 받아 사이트를 다시 만듭니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다. 직접 실행은 `node tools/build_site.mjs && python -m http.server 8000 -d _site` 뒤 http://localhost:8000 (데이터가 저장소에 있어 키 없이 됨).
+
+## 화면 디자인과 CSS
+
+<p><img src="docs/img/home.png" width="200" alt="390px 첫 화면: 로고 옆 AI 변덕 지수, 다음 주 답 보기 4개"> <img src="docs/img/vix.png" width="200" alt="AI 변덕 지수 칸: 8주 그래프, AI별·업종별 막대, 지수 선물"></p>
+
+`tests/mobile_check.py`가 센 흔한 AI 디자인과 `css/app.css` 줄(앞은 행 번호):
+
+```text
 디자인: 유리 효과 0곳, 색 있는 그라데이션 0곳(무채색 페이드 cta-bar), 두꺼운 한쪽 색 띠 0곳, 화면 이모지 0개, 카드·숫자 상자 격자 0곳, 글꼴 Pretendard Variable
-요약: 페이지 4종 × 폭 3가지, 누르는 곳 384개의 가장 작은 변 44px, 가장 작은 글자 11px(12px 미만 48곳), 가장 낮은 명암비 4.56:1, CLS 최대 0.000
 ```
 
 ```css
@@ -41,21 +79,6 @@
 ```
 
 이 서비스에 맞춰 정한 것: 회색 바탕에 흰 칸을 폭 가득 쌓고, 보기는 값만큼 옅은 막대를 깐 호가창 모양(`css/app.css` 1684행 `.pd-opt::before`), 상승 빨강·하락 파랑은 국내 증시 관례, AI가 한 답과 측정은 민트(375행 `.ask`·1675행 `.pd-hist`), 값은 자리 맞춤 숫자(60행 `tabular-nums`).
-
-## GenRank.com 연결과 안정성
-
-- **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 `js/app.js` 27행 `role="alert"`, 8초 넘게 안 오면 `tools/build_site.mjs` 83행 `SLOW_NOTE`, 검색 결과가 없으면 `js/views.js` 472행 `search-empty`, 결과가 늦으면 1045행 `isStale()`·1299행 `pdClosed`가 화면에 알립니다. `tests/e2e_check.py`가 데이터 파일을 막고, 8초 붙잡고, 결과가 한 주 늦은 날로 시계를 돌려 세 경우의 문구를 확인합니다.
-- **근거 링크:** 데이터 옆 근거 줄(`js/views.js` 203행 `srcLine`)의 HTML. 첫 화면 HTML에 40개 넘게, 종목·오늘의 5문제·월요일 결과 창에도 있고 `tests/e2e_check.py`가 셉니다.
-  ```html
-  <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
-  ```
-- **주소마다 다른 제목:** `tools/build_site.mjs`가 업종·종목·질문 1,010개를 내용이 든 HTML로 따로 만들고(`sitemap.xml`), 제목·설명은 `js/views.js` 2228행 `meta`, `og:image`는 `tools/build_site.mjs` 160행 `og/c/`·181행 `og/c/${s.cat}`·200행 `og/q/`가 정합니다.
-  ```text
-  /c/people-sports/               운동선수 및 스포츠 인물, 다음 주 AI의 첫 번째 답 맞히기 | AI 브랜드 증시
-  /c/people-sports/마이클-조던/   마이클 조던 시세 27,800원, AI 첫 답 7번 | 운동선수 및 스포츠 인물 | AI 브랜드 증시
-  /q/music-trot-best-general-2/   "역대 레전드 트로트 가수 누구야?" AI 6곳의 답 | AI 브랜드 증시
-  ```
-- **API와 키:** `tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(주별 첫 답 → 보기·값·정산), `/questions/results`(답 문장), `/categories/{key}/history`(순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부르고, 응답은 `tools/cache/`에 ETag와 두어 304면 다시 쓰고, `npm run refresh`는 288행 `--if-new`로 `/runs`의 완료된 최신 주가 가진 데이터보다 새로울 때만 받아 사이트를 다시 만듭니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다. 직접 실행은 `node tools/build_site.mjs && python -m http.server 8000 -d _site` 뒤 http://localhost:8000 (데이터가 저장소에 있어 키 없이 됨).
 
 ## 순위표에는 안 보이는 사실 3가지 (12월 20일 주)
 
@@ -114,7 +137,7 @@
 - 정산: 다음 측정에서 그 AI가 첫 번째로 말한 브랜드를 고른 사람이 1만 원. 함께 1번째면 나눠 받고, 보기 밖 브랜드면 '다른 답'이 맞고, 그 AI를 재지 않은 주면 돌려받습니다. 월요일에 열면 결과 창이 예측마다 실제 첫 번째 답과 지난주 답에서 바뀌었는지, 그 AI가 한 문장을 먼저, 맞힘·손익을 그 아래에 보여 주고 [다음 주 AI의 답 고르기]로 같은 질문의 다음 주 보기에 잇습니다.
 - 값이 맞는지 검사: 지난 6주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 15%, 3,000원대 35%, 5,000원대 53%, 7,000원대 78%, 9,000원대 92%였습니다(보기 20,143개). 첫 화면에도 이 검사 결과를 적었습니다.
 - 일요일(측정일)과 새 결과를 받기 전 월요일에는 그다음 주에 겁니다(값은 가진 데이터로 매긴 그대로). 결과가 한 주 넘게 늦을 때만 멈춥니다. 예측은 이 기기에만 두고 1,000만 원 자산과 따로 셉니다. 고른 뒤 '월요일 아침 알림 넣기'를 누르면 정산일 오전 8시 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다.
-- AI 변덕 지수 선물: '다음 주 지수가 지금보다 오를까'. '오른다' 값은 지난 주들 가운데 그때 지수보다 높았던 주의 비율(같은 주는 절반, 위아래로 1주씩 더해 0%·100%를 피함)이고 100원 단위, '내린다'와 더하면 1만 원입니다. 다음 측정 지수가 기준보다 높으면 '오른다', 낮으면 '내린다'가 1만 원, 같으면 돌려받습니다(`js/predict.js` 304행 `vixMarket`, 343행 `vixMine`).
+- AI 변덕 지수 선물: '다음 주 지수가 지금보다 오를까'. '오른다' 값은 지난 주들 가운데 그때 지수보다 높았던 주의 비율(같은 주는 절반, 위아래로 1주씩 더해 0%·100%를 피함)이고 100원 단위, '내린다'와 더하면 1만 원입니다. 다음 측정 지수가 기준보다 높으면 '오른다', 낮으면 '내린다'가 1만 원, 같으면 돌려받습니다(`js/predict.js` 355행 `vixMarket`, 394행 `vixMine`). 지수는 GenRank.com 목록에서 다른 항목이면 다른 답으로 세므로, 12월 20일 주에 바뀐 439쌍 가운데 20쌍은 '폭설 (미스터리 영화)' → '폭설'처럼 이름이 겹치는 답이었습니다. 지수 페이지는 이 수를 적고, 예로 드는 질문에서는 이런 질문을 뺍니다(331행 `nameShift`).
 - 오늘의 5문제(지난주 시장): 12월 13일 주까지의 답만 보고 12월 20일 주 답을 고르면, 실제 답(있으면 그 AI가 한 문장도)을 바로 보여 줍니다. 문제는 한국 시간 0시마다 날짜로 섞어 새로 뽑아 같은 날에는 누구나 같고(`js/app.js` 2135행 `seeded`), 하루 한 번(닫았다 열면 풀던 곳부터), 이어 푼 날 수(2126행 `dailyStreak`)와 답을 감춘 맞힌 칸(■□)을 공유합니다. 질문 페이지 181개 가운데 180개에 AI 6곳의 다음 주 시장이(새 질문 1개는 같은 AI를 3번 재면 열림), 업종 페이지마다 그 업종 질문 하나의 시장이 있습니다(예: [트로트 가수 질문](https://lwg5421.github.io/ai-brand-market/q/music-trot-best-general-2/#predict)).
 
 ## 이 증시에만 있는 것
@@ -193,7 +216,7 @@ python tests/e2e_check.py        # 처음 온 사람의 흐름(바로 예측, �
 python tests/practice_check.py   # 지난 7주 연습
 python tests/trade_check.py      # 사기 창 금액과 실제 체결, 평단가, 주문
 python tests/panel_check.py      # 화면 폭 15가지에서 배치
-python tests/mobile_check.py     # 휴대폰 360·390·430px: 넘침, 누르는 곳 44px, 글자 크기, 명암비, 화면 밀림, 흔한 AI 디자인 개수, 첫 화면 배치
+python tests/mobile_check.py     # 휴대폰 360·390·430px: 넘침, 누르는 곳 44px, 글자 크기, 명암비, 화면 밀림, 흔한 AI 디자인 개수, 첫 화면 배치 그림(README와 대조)
 ```
 
 그 밖의 명령: `node tools/simulate.js`(공정한 시장 검사 → docs/밸런스_결과.md), `node tools/deploy_pages.mjs`(GitHub Pages에 올리기). 나머지 시험과 서버판 명령은 [docs/구조.md](docs/%EA%B5%AC%EC%A1%B0.md)에 있습니다.

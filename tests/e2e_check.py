@@ -310,8 +310,13 @@ if _QF:
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)
         if _n >= 30:
             _vai.append((_names[_m], _v1(_c, _n)))
-    check(len(_vai) >= 2 and all(f'{html_lib.escape(nm)} <b class="num">{_vf(v)}</b>' in _vx for nm, v in _vai),
-          f"지수 칸의 AI별 지수가 데이터와 같음 ({', '.join(f'{nm} {_vf(v)}' for nm, v in _vai[:3])} …)")
+    # 막대 목록: 이름, 값, 0~100 막대(길이 = 값), 세로 줄 = AI 6곳을 모두 센 지수
+    _g = lambda v: f"{v:g}"
+    _vbars = lambda h: re.findall(r'<li><span class="vb-name">(.*?)</span><span class="vb-val"><b class="num">([^<]+)</b>.*?<i style="width:([\d.]+)%"></i></span></li>', h)
+    _air = [(nm, val, wd) for nm, val, wd in _vbars(_vx) if '<a ' not in nm]
+    check(len(_vai) >= 2 and sorted((html_lib.unescape(nm), val) for nm, val, _ in _air) == sorted((nm, _vf(v)) for nm, v in _vai)
+          and all(abs(float(wd) - float(val)) < 0.05 for _, val, wd in _air) and f'<ol class="vix-bars" style="--all:{_g(_vnow[1])}%">' in _vx,
+          f"지수 칸의 AI별 막대가 데이터와 같음 ({', '.join(f'{nm} {_vf(v)}' for nm, v in _vai[:3])} …, 막대 길이 = 값, 세로 줄 = {_vf(_vnow[1])})")
     _cname = {c["key"]: c["name"] for c in DATA["categories"]}
     _vcl = []
     for _ck in sorted({q["cat"] for q in _QF}):
@@ -320,14 +325,76 @@ if _QF:
             _vcl.append((_v1(_c, _n), _ck))
     _vcl.sort(key=lambda x: (-x[0], x[1]))
     _vext = _vcl[:2] + list(reversed(_vcl[-2:]))
-    check(all(f'{html_lib.escape(_cname[k])}</a> <b class="num">{_vf(v)}</b>' in _vx for v, k in _vext),
-          f"지수 칸의 가장 자주·덜 바뀐 업종이 데이터와 같음 ({', '.join(f'{_cname[k]} {_vf(v)}' for v, k in _vext)})")
+    _catr = lambda h: [(k, val) for k, val in re.findall(r'<span class="vb-name"><a href="(?:\./|\.\./)c/([^/"]+)/">[^<]+</a></span><span class="vb-val"><b class="num">([\d.]+)</b>', h)]
+    check(_catr(_vx) == [(k, _vf(v)) for v, k in _vext],
+          f"지수 칸의 가장 자주·덜 바뀐 업종 막대가 데이터와 같음 ({', '.join(f'{_cname[k]} {_vf(v)}' for v, k in _vext)}, 누르면 그 업종)")
+    check('<a class="vix-tick" href="./vix/"' in home_html and f'<a class="btn block soft vix-more" href="./vix/">업종 {len(_vcl)}곳과 질문별로 보기</a>' in _vx,
+          f"첫 화면 로고 줄의 지수와 지수 칸의 [업종 {len(_vcl)}곳과 질문별로 보기]가 지수 페이지(/vix/)로 감")
     _vpast = [v for _, v, _, _ in _vs[:-1]]
     _vhg = sum(1 for v in _vpast if v > _vnow[1])
     _vsm = sum(1 for v in _vpast if v == _vnow[1])
     _vup = min(9900, max(100, int(10000 * ((_vhg + 0.5 * _vsm + 1) / (len(_vpast) + 2)) / 100 + 0.5) * 100))
     check(f'오른다</span><span class="pd-px">{_vup:,}원</span>' in _vx and f'내린다</span><span class="pd-px">{10000 - _vup:,}원</span>' in _vx,
           f"지수 선물 값: 지난 {len(_vpast)}주 가운데 지금보다 높았던 주 {_vhg}번 → 오른다 {_vup:,}원, 내린다 {10000 - _vup:,}원")
+    # 지수 페이지(/vix/): 제목에 지금 지수, 업종 전부의 막대(값·링크), 질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으로 바뀐 쌍
+    vix_html = raw("vix/")
+    _vtitle = f"AI 변덕 지수 {_vf(_vnow[1])}, 이번 주 AI가 첫 번째 답을 바꾼 정도 | AI 브랜드 증시"
+    check(head_of(vix_html)["title"] == _vtitle and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in vix_html, f"지수 페이지 제목과 숫자: {_vtitle}")
+    _vxc = vix_html[vix_html.find(f'업종별 {len(_vcl)}곳</h2>'):]
+    _vxc = _vxc[:_vxc.find('</section>')]
+    check(f'업종별 {len(_vcl)}곳</h2>' in vix_html and _catr(_vxc) == [(k, _vf(v)) for v, k in _vcl],
+          f"지수 페이지의 업종 {len(_vcl)}곳 막대가 데이터와 같고 순서대로 (첫째 {_cname[_vcl[0][1]]} {_vf(_vcl[0][0])}, 끝 {_cname[_vcl[-1][1]]} {_vf(_vcl[-1][0])})")
+    _N = len(_models)
+    _qch = []
+    for q in _QF:
+        _pr = [(_keys(q, q["first"]["m"][mi][_last - 1]), _keys(q, q["first"]["m"][mi][_last])) for mi in range(_N)]
+        if all(a is not None and b is not None for a, b in _pr):
+            _qch.append((q, sum(0 if a & b else 1 for a, b in _pr)))
+    _hist = [sum(1 for _, c in _qch if c == k) for k in range(_N + 1)]
+    _hrow = lambda k: f'{"%d곳 모두 바꿈" % k if k == _N else "한 곳도 안 바꿈" if k == 0 else "%d곳이 바꿈" % k}</span><span class="vb-val"><b class="num">{_hist[k]:,}개</b>'
+    check(f"AI {_N}곳을 두 주 모두 잰 질문 {len(_qch):,}개 가운데 {_hist[0]:,}개는 한 곳도 첫 번째 답을 바꾸지 않았고, {_hist[_N]:,}개는 {_N}곳이 모두 바꿨어요." in vix_html
+          and all(_hrow(k) in vix_html for k in range(_N + 1)),
+          f"지수 페이지: 질문 {len(_qch)}개마다 첫 번째 답을 바꾼 AI 수가 데이터와 같음 (0곳 {_hist[0]}개 … {_N}곳 {_hist[_N]}개)")
+    # 이름이 겹치는 답: 괄호를 뺀 이름이 서로를 포함하거나 같은 곳의 옛 이름(SOOP·아프리카TV). 마지막 주의 '다른 답'은 답 문장의 이름으로
+    _bare = lambda x: re.sub(r"\s+", "", re.sub(r"\([^)]*\)", "", x)).lower()
+    def _same(x, y):
+        s, t = _bare(x), _bare(y)
+        return bool(s) and bool(t) and (s in t or t in s or any(s in pr and t in pr for pr in [("soop", "아프리카tv")]))
+    def _out_name(q, mi, w):
+        if w != _last or q["first"]["m"][mi][w] != -1:
+            return None
+        a = next((x for x in q.get("answers") or [] if x.get("model") == _models[mi]), None)
+        b = a and (a.get("brands") or [None])[0]
+        if not b or b.get("rank") != 1:
+            return None
+        n = _bare(b["name"])
+        if not n or any(_bare(e.get("name") or "") and (_bare(e.get("name") or "") in n or n in _bare(e.get("name") or "")) for e in q["first"]["e"]):
+            return None
+        return b["name"]
+    def _names_at(q, mi, w):
+        k = _keys(q, q["first"]["m"][mi][w])
+        if k is None:
+            return []
+        on = _out_name(q, mi, w)
+        return [on] if on else [_name(q, x) for x in k if x != "x"]
+    def _shift(q, mi):
+        a, b = _keys(q, q["first"]["m"][mi][_last - 1]), _keys(q, q["first"]["m"][mi][_last])
+        if a is None or b is None or a & b:
+            return None
+        return next(((x, y) for x in _names_at(q, mi, _last - 1) for y in _names_at(q, mi, _last) if _same(x, y)), None)
+    _sh = [s for q in _QF for mi in range(_N) for s in [_shift(q, mi)] if s]
+    check(_sh and f"{_vnow[3]:,}쌍 가운데 {len(_sh):,}쌍은 이름이 겹치는 답으로 바뀌었어요" in vix_html,
+          f"지수 페이지: 바뀐 {_vnow[3]:,}쌍 가운데 이름이 겹치는 답으로 바뀐 {len(_sh)}쌍을 적음 (예: {_sh[0][0] if _sh else '-'} → {_sh[0][1] if _sh else '-'})")
+    # 예로 드는 질문: AI 6곳 중 5곳 이상이 바꾼 질문을 바꾼 수 순서로, 업종마다 하나씩 5개까지, 이름이 겹치는 답으로 바뀐 AI가 있으면 뺌
+    _ord = sorted(_qch, key=lambda x: (-x[1], x[0]["slug"]))
+    _ex = []
+    for q, c in _ord:
+        if len(_ex) < 5 and c >= _N - 1 and not any(_shift(q, mi) for mi in range(_N)) and all(x["cat"] != q["cat"] for x in _ex):
+            _ex.append(q)
+    _vqs = vix_html[vix_html.find('여러 AI가 한꺼번에 답을 바꾼 질문'):]
+    _vqs = _vqs[:_vqs.find('</ul>')]
+    check(_ex and re.findall(r'<a href="\.\./q/([^/"]+)/">', _vqs) == [x["slug"] for x in _ex],
+          f"지수 페이지의 예로 든 질문 {len(_ex)}개: AI {_N - 1}곳 이상이 바꾸고 이름이 겹치는 답이 없는 질문을 업종마다 하나씩 ({', '.join(x['text'][:12] for x in _ex[:2])} …)")
     # 첫 화면 '다음 주 답이 갈리는 질문': 업종이 서로 다른 질문 몇 개, 누르면 그 질문 페이지의 AI 6곳 시장으로
     _more = home_html[home_html.find('id="pd-more-title"'):]
     _more = _more[:_more.find('</section>')]
@@ -994,6 +1061,18 @@ with sync_playwright() as p:
               "다시 열어도 고른 쪽이 눌려 있고 '내 지수 선물'에 정산일이 보임")
         _p5.click('#ai-vix [data-k="down"]')
         check(json.loads(_p5.evaluate("localStorage.getItem('abm.vix')"))["picks"] == [], "같은 쪽을 다시 누르면 지수 선물을 취소")
+        _verr = []
+        _p5.on("pageerror", lambda x: _verr.append(str(x)))
+        _p5.on("console", lambda m: _verr.append(m.text) if m.type == "error" else None)
+        _p5.goto(URL + "vix/")
+        _p5.wait_for_function("document.documentElement.dataset.ready === '1'")
+        _p5.click('#ai-vix [data-action="vix-pick"][data-k="up"]')
+        _vup2 = (json.loads(_p5.evaluate("localStorage.getItem('abm.vix')") or "{}").get("picks") or [{}])[0]
+        check(_vup2.get("k") == "up" and _vup2.get("px") == _vup and _p5.get_attribute('#ai-vix [data-k="up"]', "aria-pressed") == "true"
+              and "정산" in _p5.inner_text('#ai-vix [data-slot="vix-mine"]') and _p5.locator("h1").count() == 1,
+              f"지수 페이지에서도 '오른다'를 {_vup:,}원에 고르면 이 기기에 남고 '내 지수 선물'에 보임")
+        _p5.click('#ai-vix [data-k="up"]')
+        check(json.loads(_p5.evaluate("localStorage.getItem('abm.vix')"))["picks"] == [] and not _verr, f"지수 페이지에서 다시 누르면 취소, 화면 오류 {len(_verr)}개")
         if _vnow[1] != _vprev[1] and len(_vs) >= 3 and _vs[-2][1] != _vs[-3][1]:
             _right = "up" if _vnow[1] > _vprev[1] else "down"
             _wrong = "down" if _vs[-2][1] > _vs[-3][1] else "up"

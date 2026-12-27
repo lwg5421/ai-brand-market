@@ -1940,7 +1940,7 @@
     afterVix();
   }
   function afterVix() {
-    if (!PD || !app.querySelector('#ai-vix')) return;
+    if (!PD || !app.querySelector('[data-action="vix-pick"]')) return;
     const T = V.pdTarget();
     const cur = T == null ? null : PD.vixPickOf(T);
     app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(!!cur && cur.k === b.dataset.k)));
@@ -2444,6 +2444,8 @@
       hasCta = true;
     } else if (PAGE.kind === 'question') {
       html = V.viewQuestion(PAGE.slug);
+    } else if (PAGE.kind === 'vix') {
+      html = V.viewVix(S ? liveCtx() : guestLive());
     } else if (redirectOld(parts)) {
       return;
     } else if (parts[0] === 'rank' && SERVER) {

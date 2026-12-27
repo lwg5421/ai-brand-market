@@ -335,3 +335,21 @@ test('지수 선물 고르기·바꾸기·취소, 지난 주는 그 주 지수�
     ['2026-12-06', 'void', 33.3, 6000, 0],
   ]);
 });
+
+test('질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으로 바뀐 쌍(지수에는 세고 예로 드는 질문에서는 뺌)', () => {
+  const P = setupVix();
+  const qs = P.vixByQuestion(8, 3);
+  assert.deepEqual(qs.slice(0, 6).map((x) => [x.q.slug, x.ch, x.n]), [0, 1, 2, 3, 4, 5].map((i) => [`v${i}`, 3, 3]));
+  assert.deepEqual([3, 2, 1, 0].map((c) => qs.filter((x) => x.ch === c).length), [6, 4, 10, 10]);
+  assert.deepEqual(P.vixByQuestion(8), [], '기본값은 AI 4곳 넘게 잰 질문만');
+  const E2 = [{ id: 'c1:x', name: '폭설 (미스터리 영화)' }, { id: 'c1:y', name: '폭설' }, { name: '청어' }, { name: 'SOOP' }, { name: '아프리카TV' }];
+  const q = { slug: 'q1', cat: 'c1', text: '질문 하나', answers: [], first: { e: E2, m: [[0, 0, 0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0, 0, 2], [3, 3, 3, 3, 3, 3, 3, 3, 4]] } };
+  const M = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const Q = Predict.create({ DATA: { models: MODELS, questions: [q] }, M });
+  assert.deepEqual(Q.nameShift(q, 0, 8), ['폭설 (미스터리 영화)', '폭설'], '괄호를 빼면 같은 이름');
+  assert.equal(Q.nameShift(q, 1, 8), null, '다른 답으로 바뀐 것');
+  assert.deepEqual(Q.nameShift(q, 2, 8), ['SOOP', '아프리카TV'], '같은 곳의 옛 이름과 새 이름');
+  assert.equal(Q.nameShift(q, 0, 7), null, '바뀌지 않은 주');
+  assert.deepEqual(Q.vixNameShifts(8), { n: 2, ex: ['폭설 (미스터리 영화)', '폭설'] });
+  assert.equal(Q.churn(8).ch, 3, '지수에는 세 쌍 모두 바뀐 것으로 셈');
+});

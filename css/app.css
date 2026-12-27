@@ -1773,9 +1773,27 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .vt-badge { padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; align-self: center; }
 .vix-def { margin: 8px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.55; }
 .vix-chart { margin: 14px 0 0; }
-.vix-rows { display: grid; gap: 8px; margin: 14px 0 0; font-size: var(--fs-sm); }
-.vix-rows > div { display: grid; grid-template-columns: 8.5em 1fr; gap: 8px; }
-.vix-rows dt { color: var(--ink-3); font-weight: 600; }
-.vix-rows dd { margin: 0; color: var(--ink); line-height: 1.55; }
-.vix-rows b { font-weight: 700; }
+/* 지수 막대 목록: 이름과 값이 한 줄, 아래에 0~100 막대(AI 측정이라 민트). 세로 줄은 AI 6곳을 모두 센 지수 */
+.vix-sub { margin: 20px 0 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ink-2); }
+.vix-bars { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 12px; }
+.vix-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 5px 10px; }
+.vb-name { min-width: 0; font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
+.vb-val { font-size: var(--fs-sm); white-space: nowrap; text-align: right; }
+.vb-val b { font-weight: 700; }
+.vb-val .vix-chg { margin-left: 6px; font-size: var(--fs-xs); }
+.vb-bar { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: var(--bg); }
+.vb-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ai); }
+.vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
+.vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }
+.vix-more { margin-top: 18px; }
+a.vix-tick { position: relative; text-decoration: none; }
+a.vix-tick::after { content: ''; position: absolute; inset: -12px -8px; }
+.vix-h1 { margin: 0; font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; }
+.vix-qs { margin: 10px 0 0; gap: 0; }
+.vix-note { margin: 12px 0 0; }
+.vix-qs li { padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); line-height: 1.55; }
+.vix-qs li:first-child { border-top: 0; }
+.vix-qs .muted { display: block; font-size: var(--fs-xs); }
+.vix-how li { font-size: var(--fs-sm); line-height: 1.6; color: var(--ink-2); }
 .vix-q { margin: 22px 0 0; font-size: var(--fs-md); font-weight: 700; }

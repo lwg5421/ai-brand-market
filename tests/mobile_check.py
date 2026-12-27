@@ -9,11 +9,15 @@
 4) 글자 명암비: 작은 글씨 4.5:1, 큰 글씨(24px 이상, 굵게 18.66px 이상) 3:1 이상
 5) 화면 밀림(CLS) 0.01 미만
 6) 그림마다 설명(alt)
-7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감. 칸마다 위치(px)와 글자 크기를 적어 냄
+7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감. 칸마다 잰 위치(px)와 글자 크기로 배치 그림을 그려 내고,
+   README.md의 그림·디자인·요약 줄이 이번에 잰 값과 같은지 봄 (다르면 실패)
 8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0,
    카드·숫자 상자 격자(테두리나 바탕이 있는 칸 4개 이상이 2줄×2칸 이상) 0. 한 줄 띠(지난 답 주별 칸, 요일)는 시간 순서라 격자로 세지 않음
+시계는 데이터의 마지막 측정 주 다음 화요일 낮 12시로 고정합니다(tests/e2e_check.py와 같음). 요일마다 바뀌는 안내 문구 때문에
+배치가 달라지지 않게 하려는 것입니다.
 필요: pip install playwright
 """
+import datetime
 import functools
 import http.server
 import json
@@ -22,6 +26,7 @@ import re
 import subprocess
 import sys
 import threading
+import unicodedata
 import urllib.parse
 
 from playwright.sync_api import sync_playwright
@@ -52,7 +57,14 @@ slug = str(top.get('slug') or top['id'].split(':', 1)[1])
 PAGES = [('첫 화면', '/'), ('업종', f'/c/{urllib.parse.quote(CAT)}/'), ('종목', f'/c/{urllib.parse.quote(CAT)}/{urllib.parse.quote(slug)}/')]
 if Q:
     PAGES.append(('질문', f'/q/{urllib.parse.quote(Q["slug"])}/'))
+if (ROOT / '_site' / 'vix' / 'index.html').exists():
+    PAGES.append(('지수', '/vix/'))
 SIZES = [(360, 780), (390, 844), (430, 932)]
+LAST_WEEK = datetime.date.fromisoformat(DATA['weeks'][-1])
+TUESDAY = (LAST_WEEK + datetime.timedelta(days=2)).isoformat() + 'T12:00:00+09:00'
+FIXED_NOW = ("""(() => { const fixed = Date.parse(%s); const R = Date;
+  class D extends R { constructor(...a) { super(...(a.length ? a : [fixed])); } static now() { return fixed; } }
+  window.Date = D; })();""" % json.dumps(TUESDAY))
 
 CLS_INIT = ("window.__cls = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; })"
             ".observe({ type: 'layout-shift', buffered: true }); } catch (e) {}")
@@ -64,7 +76,7 @@ PROBE = r"""() => {
   const size = (e) => { const r = e.getBoundingClientRect(); let w = r.width, h = r.height; const a = getComputedStyle(e, '::after');
     if (a.content !== 'none' && a.position === 'absolute') { const v = (x) => parseFloat(x) || 0; w = Math.max(w, w - v(a.left) - v(a.right)); h = Math.max(h, h - v(a.top) - v(a.bottom)); }
     return [Math.round(w), Math.round(h)]; };
-  const taps = [...document.querySelectorAll('button, a.btn, a.row, .tabbar a, a.icon-btn, [role="button"], input:not([type="hidden"]), select, summary')].filter(shown)
+  const taps = [...document.querySelectorAll('button, a.btn, a.row, .tabbar a, a.icon-btn, a.vix-tick, [role="button"], input:not([type="hidden"]), select, summary')].filter(shown)
     .map((e) => { const [w, h] = size(e); return { what: (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 18), w, h }; });
   const lum = (c) => { const m = c.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
@@ -111,18 +123,60 @@ DESIGN = r"""() => {
   const emoji = (document.body.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu) || []).length;
   return { glass, stripe, emoji, grads, cardGrid, font: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() };
 }"""
-# 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 안쪽 여백
+# 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 줄 수, 안쪽 여백, 보이는 글자, 보기 막대의 폭
 LAYOUT = r"""() => {
-  const y = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
-  const st = (sel, p) => { const e = document.querySelector(sel); return e ? getComputedStyle(e)[p] : null; };
+  const q = (s) => document.querySelector(s);
+  const y = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+  const st = (s, p) => { const e = q(s); return e ? getComputedStyle(e)[p] : null; };
+  const txt = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
+  const lines = (e) => (e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : 0);
+  const tick = q('.intro-top .vix-tick');
+  const ask = q('.predict .pd-ask');
   const o = [...document.querySelectorAll('.predict .pd-opt')];
   const ob = o.map((e) => e.getBoundingClientRect());
-  return { h1: y('.intro h1'), h1Font: st('.intro h1', 'fontSize'), h1Weight: st('.intro h1', 'fontWeight'),
-    card: y('.predict'), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')], ask: y('.predict .pd-ask'), who: y('.predict .pd-who'),
-    whoFont: st('.predict .pd-who', 'fontSize'), hist: y('.predict .pd-hist'),
-    opts: ob.length ? [Math.round(ob[0].top), Math.round(ob[ob.length - 1].bottom)] : null, optH: ob.length ? Math.round(ob[0].height) : null,
-    gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'), tab: y('.tabbar') };
+  return { top: y(q('.intro-top')), tick: tick ? [...tick.children].map(txt).join(' ') : '',
+    h1: y(q('.intro h1')), h1Text: txt(q('.intro h1')), h1Lines: lines(q('.intro h1')), h1Font: st('.intro h1', 'fontSize'), h1Weight: st('.intro h1', 'fontWeight'),
+    lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'),
+    card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
+    title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
+    ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
+    who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
+    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li > span')].map(txt),
+    note: y(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), px: txt(e.querySelector('.pd-px')),
+      p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
+    optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
+    tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
 }"""
+
+
+def cols(s):
+    """고정폭 글꼴에서 차지하는 칸 수 (한글은 2칸)"""
+    return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
+
+
+def drawing(L, w, h, cells=16):
+    """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들)"""
+    sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
+    out = [f'{w}×{h} 첫 화면 배치 (y 위치 px, 잰 값)']
+    row = lambda y, t: out.append(f'{y:>8}  {t}')
+    row(sp(L['top']), f"로고 | {L['tick']}")
+    row(sp(L['h1']), f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}")
+    row(sp(L['lead']), f"소개 {L['leadLines']}줄 {L['leadFont']}")
+    row(f"{L['card'][0]}~", f"┌ 예측 칸 (안쪽 {L['pad'][0]}·{L['pad'][1]})")
+    row(sp(L['title']), f"│ {L['titleText']} | {L['week']}")
+    row(sp(L['ask']), f"│ 질문(민트 바탕) {L['askText']}")
+    row(sp(L['who']), f"│ {L['whoText']} {L['whoFont']}")
+    row(sp(L['hist']), f"│ 지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}")
+    row(sp(L['note']), f"│ 안내 {L['noteLines']}줄 {L['noteFont']}")
+    nw = max([cols(o['name']) for o in L['opts']] or [0])
+    for o in L['opts']:
+        n = max(0, min(cells, round(o['p'] * cells)))
+        row(sp(o['y']), f"│ [{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]")
+    row('', f"│ 보기 높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}")
+    row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
+    return out
+
 
 results = []
 
@@ -140,6 +194,7 @@ with sync_playwright() as p:
     for w, h in SIZES:
         print(f'\n{w}×{h}')
         ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul')
+        ctx.add_init_script(FIXED_NOW)
         ctx.add_init_script(CLS_INIT)
         pg = ctx.new_page()
         errors = []
@@ -180,15 +235,17 @@ with sync_playwright() as p:
     browser.close()
 server.shutdown()
 
-print(f"\n요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개의 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
-      f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
-if layout:
-    L = layout
-    span = lambda v: f'{v[0]}~{v[1]}px' if v else '-'
-    print(f"390×844 첫 화면 배치: 제목 {span(L['h1'])}({L['h1Font']} 굵기 {L['h1Weight']}), 예측 칸 {L['card'][0] if L['card'] else '-'}px부터(안쪽 {L['pad'][0]}·{L['pad'][1]}), "
-          f"질문 {span(L['ask'])}, AI {span(L['who'])}({L['whoFont']}), 지난 답 {span(L['hist'])}, 보기 4개 {span(L['opts'])}(한 줄 {L['optH']}px, 사이 {L['gap']}px, {L['optFont']}), "
-          f"아래 탭 {span(L['tab'])}")
-print(f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
-      f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
+sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개의 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
+            f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
+design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
+               f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
+draw = drawing(layout, 390, 844) if layout else []
+print()
+for ln in draw + [design_line, sum_line]:
+    print(ln)
+# README.md의 '화면' 칸에 같은 줄이 그대로 있는지 (그림은 줄마다, 앞뒤 공백 그대로)
+readme = (ROOT / 'README.md').read_text(encoding='utf-8').splitlines()
+missing = [ln for ln in draw + [design_line, sum_line] if ln not in readme]
+check(f'README.md의 첫 화면 배치 그림({len(draw)}줄)·디자인·요약 줄이 이번에 잰 값과 같음', bool(draw) and not missing, '; '.join(missing[:3]))
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)

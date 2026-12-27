@@ -299,6 +299,57 @@
         return { cat, v: vixOf(c, min), n: c.n, ch: c.ch };
       }).filter((x) => x.v != null);
     }
+    // 그 주에 첫 번째 답을 바꾼 AI가 많은 질문: [{ q, n, ch }] (두 주 모두 잰 AI가 minN곳 이상인 질문만, 바꾼 비율·수 순)
+    function vixByQuestion(W = LAST, minN = 4) {
+      const out = [];
+      for (const q of QS) {
+        let n = 0, ch = 0;
+        for (let mi = 0; mi < models.length; mi++) {
+          const x = firstAt(q, mi, W - 1), y = firstAt(q, mi, W);
+          if (!x || !y) continue;
+          n++;
+          if (!x.some((k) => y.includes(k))) ch++;
+        }
+        if (n >= minN) out.push({ q, n, ch });
+      }
+      return out.sort((a, b) => b.ch / b.n - a.ch / a.n || b.ch - a.ch || (a.q.slug < b.q.slug ? -1 : a.q.slug > b.q.slug ? 1 : 0));
+    }
+    // 이름이 겹치는 답: 괄호를 뺀 이름이 서로를 포함하거나(예: '폭설'과 '폭설 (미스터리 영화)') 같은 곳의 옛 이름(SOOP과 아프리카TV).
+    // GenRank.com 목록에서 다른 항목이라 지수는 바뀐 것으로 세지만, 예로 드는 질문에서는 뺍니다.
+    const ALIAS = [['soop', '아프리카tv']];
+    const sameName = (x, y) => {
+      const s = bare(x), t = bare(y);
+      return !!s && !!t && (s.includes(t) || t.includes(s) || ALIAS.some((p) => p.includes(s) && p.includes(t)));
+    };
+    const namesAt = (q, mi, w) => {
+      const f = firstAt(q, mi, w);
+      if (!f) return [];
+      const on = outName(q, mi, w);
+      return on ? [on] : f.filter((k) => k !== OTHER).map((k) => nameOf(q, k));
+    };
+    // 그 주(W) 그 AI의 첫 번째 답이 바뀌었는데 지난주 답과 이름이 겹치면 [지난주 이름, 이번 주 이름], 아니면 null
+    function nameShift(q, mi, W = LAST) {
+      const a = firstAt(q, mi, W - 1), b = firstAt(q, mi, W);
+      if (!a || !b || a.some((k) => b.includes(k))) return null;
+      for (const x of namesAt(q, mi, W - 1)) for (const y of namesAt(q, mi, W)) if (sameName(x, y)) return [x, y];
+      return null;
+    }
+    // 그 주 바뀐 쌍 가운데 이름이 겹치는 답으로 바뀐 쌍 수와 가장 많이 나온 예
+    function vixNameShifts(W = LAST) {
+      let n = 0;
+      const seen = new Map();
+      for (const q of QS) {
+        for (let mi = 0; mi < models.length; mi++) {
+          const p = nameShift(q, mi, W);
+          if (!p) continue;
+          n++;
+          const k = p.join('\u0000');
+          seen.set(k, { pair: p, c: (seen.has(k) ? seen.get(k).c : 0) + 1 });
+        }
+      }
+      const top = [...seen.values()].sort((a, b) => b.c - a.c)[0];
+      return { n, ex: top ? top.pair : null };
+    }
     // 지수 선물: 다음 측정의 지수가 지금 지수(마지막 측정 주)보다 높을까.
     // '오른다'의 값 = 지난 주들의 지수 가운데 지금보다 높았던 비율(같으면 반, 1을 더하고 2로 나눠 0이나 1이 되지 않게).
     function vixMarket(T = NEXT) {
@@ -489,7 +540,7 @@
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
       firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration,
-      vixOf, vixSeries, vixByAi, vixByCat, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
+      vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,
       modelIndex: (id) => models.findIndex((x) => x.id === id),

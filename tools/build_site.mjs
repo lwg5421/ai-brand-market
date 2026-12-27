@@ -154,6 +154,23 @@ const priceSeries = (s) => V0.priceSeries(s, LAST).slice(-12).map((p) => p.v);
 // 첫 화면
 page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), meta: V0.meta('home'), og: 'og.png' });
 
+// AI 변덕 지수 (측정 주가 모자라면 만들지 않음)
+const VX = V0.vixData();
+if (VX) {
+  const rel = V0.link.paths.vix();
+  page({
+    rel, depth: 1, kind: 'vix', og: 'og/vix.png',
+    body: V(1).viewVix(V(1).guestCtx()),
+    meta: V0.meta('vix'),
+    crumbs: [['AI 브랜드 증시', ''], ['AI 변덕 지수', rel]],
+  });
+  ogList.push({
+    file: 'og/vix.png', kind: 'AI 변덕 지수', title: `AI 변덕 지수 ${VX.now.v.toFixed(1)} (지난주 ${VX.prev.v.toFixed(1)})`,
+    sub: `같은 질문을 같은 AI에게 다시 물은 ${VX.now.n.toLocaleString('ko-KR')}쌍 가운데 ${VX.now.ch.toLocaleString('ko-KR')}쌍의 첫 번째 답이 바뀌었어요`, week: V0.measured(LAST),
+    rows: V0.PD.vixByAi(LAST).sort((a, b) => b.v - a.v || a.mi - b.mi).slice(0, 4).map((x) => ({ name: V0.aiName(x.mi), note: x.v.toFixed(1) })),
+  });
+}
+
 // 업종
 for (const c of DATA.categories) {
   const rel = V0.link.paths.cat(c.key);
