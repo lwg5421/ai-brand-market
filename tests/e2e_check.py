@@ -156,8 +156,9 @@ check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "�
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
-check("오늘의 5문제 풀기" in home_html and "날마다 0시에 새로 뽑아요" in home_html and "누구나 같은 문제" in home_html,
-      "첫 화면 HTML에 '오늘의 5문제 풀기'와 한 줄 설명(날마다 0시에 새로, 같은 날엔 누구나 같은 문제)")
+check("오늘의 5문제 풀기" in home_html, "첫 화면 HTML에 '오늘의 5문제 풀기' 버튼")
+check("값은 이 AI의 최근 첫 번째 답으로" not in home_html.split('id="predict"')[1].split("</section>")[0],
+      "첫 화면 예측 카드에는 값 설명 줄을 두지 않음(ⓘ에), 보기·발견 한 줄·고른 뒤 할 일만")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
 check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
 def _sec_links(h, sec_id):
@@ -231,7 +232,7 @@ if _QF:
             _ch += 0 if _a & _b else 1
     _t1 = f"{_n:,}쌍 가운데 {_ch:,}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요"
     check(_t1 in home_html and f"달라진 것이 {int(_ch / _n * 100 + 0.5)}%" in home_html, f"시황 숫자가 데이터와 같음: {_t1}")
-    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="report-title"')]
+    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="ai-vix"' if 'id="ai-vix"' in home_html else 'id="report-title"')]
     _px = [int(x.replace(",", "")) for x in re.findall(r'class="pd-px">([\d,]+)원', _pd)]
     check(len(_px) >= 3 and sum(_px) == 10000, f"첫 화면 'AI의 답 맞히기' 보기 {len(_px)}개, 값을 모두 더하면 1만 원 ({sum(_px):,}원)")
     _hq = next((q for q in _QF if f"‘{html_lib.escape(q['text'], quote=True)}’" in _pd), None)
@@ -276,6 +277,57 @@ if _QF:
     _ap = [int(c / n * 100 + 0.5) for n, c in _ai.values() if n >= 30]
     _tr = f"주마다 세어도 {_rng(_wk)}, AI {len(_ap)}곳을 따로 세어도 {_rng(_ap)}예요"
     check(_tr in home_html, f"시황 카드의 주별·AI별 범위가 데이터와 같음: {_tr}")
+    # AI 변덕 지수: 주마다 첫 번째 답이 바뀐 (질문, AI) 쌍의 비율 × 100, 소수 한 자리(0.5는 올림), 쌍 30개부터 (js/predict.js vixSeries)
+    def _v1(c, n):
+        return int((c / n) * 1000 + 0.5) / 10
+    def _vpairs(w, keep):
+        n = c = 0
+        for q in _QF:
+            for mi in range(len(_models)):
+                if not keep(q, mi):
+                    continue
+                a, b = _keys(q, q["first"]["m"][mi][w - 1]), _keys(q, q["first"]["m"][mi][w])
+                if a is None or b is None:
+                    continue
+                n += 1
+                c += 0 if a & b else 1
+        return n, c
+    _vs = []
+    for _w in range(1, _last + 1):
+        _n, _c = _vpairs(_w, lambda q, mi: True)
+        if _n >= 30:
+            _vs.append((_w, _v1(_c, _n), _n, _c))
+    _vf = lambda v: f"{v:.1f}"
+    _vnow, _vprev = _vs[-1], _vs[-2]
+    check(f'aria-label="AI 변덕 지수 {_vf(_vnow[1])}, 지난주 {_vf(_vprev[1])}에서' in home_html,
+          f"첫 화면 로고 줄에 AI 변덕 지수 {_vf(_vnow[1])} (지난주 {_vf(_vprev[1])}에서, 데이터와 같음)")
+    _vx = home_html[home_html.find('id="ai-vix"'):]
+    _vx = _vx[:_vx.find("</section>")]
+    check('id="ai-vix"' in home_html and home_html.find('id="ai-vix"') < home_html.find('id="report-title"') and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in _vx,
+          f"예측 카드 아래 지수 칸: 다시 물은 {_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍의 첫 번째 답이 바뀜")
+    _vai = []
+    for _mi, _m in enumerate(_models):
+        _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)
+        if _n >= 30:
+            _vai.append((_names[_m], _v1(_c, _n)))
+    check(len(_vai) >= 2 and all(f'{html_lib.escape(nm)} <b class="num">{_vf(v)}</b>' in _vx for nm, v in _vai),
+          f"지수 칸의 AI별 지수가 데이터와 같음 ({', '.join(f'{nm} {_vf(v)}' for nm, v in _vai[:3])} …)")
+    _cname = {c["key"]: c["name"] for c in DATA["categories"]}
+    _vcl = []
+    for _ck in sorted({q["cat"] for q in _QF}):
+        _n, _c = _vpairs(_last, lambda q, mi, _ck=_ck: q["cat"] == _ck)
+        if _n >= 24:
+            _vcl.append((_v1(_c, _n), _ck))
+    _vcl.sort(key=lambda x: (-x[0], x[1]))
+    _vext = _vcl[:2] + list(reversed(_vcl[-2:]))
+    check(all(f'{html_lib.escape(_cname[k])}</a> <b class="num">{_vf(v)}</b>' in _vx for v, k in _vext),
+          f"지수 칸의 가장 자주·덜 바뀐 업종이 데이터와 같음 ({', '.join(f'{_cname[k]} {_vf(v)}' for v, k in _vext)})")
+    _vpast = [v for _, v, _, _ in _vs[:-1]]
+    _vhg = sum(1 for v in _vpast if v > _vnow[1])
+    _vsm = sum(1 for v in _vpast if v == _vnow[1])
+    _vup = min(9900, max(100, int(10000 * ((_vhg + 0.5 * _vsm + 1) / (len(_vpast) + 2)) / 100 + 0.5) * 100))
+    check(f'오른다</span><span class="pd-px">{_vup:,}원</span>' in _vx and f'내린다</span><span class="pd-px">{10000 - _vup:,}원</span>' in _vx,
+          f"지수 선물 값: 지난 {len(_vpast)}주 가운데 지금보다 높았던 주 {_vhg}번 → 오른다 {_vup:,}원, 내린다 {10000 - _vup:,}원")
     # 첫 화면 '다음 주 답이 갈리는 질문': 업종이 서로 다른 질문 몇 개, 누르면 그 질문 페이지의 AI 6곳 시장으로
     _more = home_html[home_html.find('id="pd-more-title"'):]
     _more = _more[:_more.find('</section>')]
@@ -925,6 +977,36 @@ with sync_playwright() as p:
         _gap = _p4.evaluate("(() => { const t = document.querySelector('#predict .sec-title'); const b = document.querySelector('.topbar'); return t.getBoundingClientRect().top - b.getBoundingClientRect().bottom; })()")
         check(_gap >= 0, f"질문 페이지를 #predict로 열면 제목이 위 고정 바에 가려지지 않음 ({_gap:.0f}px)")
         _c4.close()
+        # AI 변덕 지수 선물: 고르면 이 기기에 남고(다시 열어도), 같은 쪽을 다시 누르면 취소, 지난 주에 걸어 둔 것은 그 주 지수로 정산
+        _c5 = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+        _c5.add_init_script(TUESDAY)
+        _p5 = _c5.new_page()
+        _p5.goto(URL)
+        _p5.wait_for_function("document.documentElement.dataset.ready === '1'")
+        _p5.click('#ai-vix [data-action="vix-pick"][data-k="down"]')
+        _vst = json.loads(_p5.evaluate("localStorage.getItem('abm.vix')") or "{}")
+        _vpk = (_vst.get("picks") or [{}])[0]
+        check(_vpk.get("k") == "down" and _vpk.get("px") == 10000 - _vup and abs(_vpk.get("base", -1) - _vnow[1]) < 1e-9,
+              f"지수 선물 '내린다'를 고르면 값 {10000 - _vup:,}원과 기준 지수 {_vf(_vnow[1])}가 이 기기에 남음")
+        _p5.reload()
+        _p5.wait_for_function("document.documentElement.dataset.ready === '1'")
+        check(_p5.get_attribute('#ai-vix [data-k="down"]', "aria-pressed") == "true" and "정산" in _p5.inner_text('#ai-vix [data-slot="vix-mine"]'),
+              "다시 열어도 고른 쪽이 눌려 있고 '내 지수 선물'에 정산일이 보임")
+        _p5.click('#ai-vix [data-k="down"]')
+        check(json.loads(_p5.evaluate("localStorage.getItem('abm.vix')"))["picks"] == [], "같은 쪽을 다시 누르면 지수 선물을 취소")
+        if _vnow[1] != _vprev[1] and len(_vs) >= 3 and _vs[-2][1] != _vs[-3][1]:
+            _right = "up" if _vnow[1] > _vprev[1] else "down"
+            _wrong = "down" if _vs[-2][1] > _vs[-3][1] else "up"
+            _seed = {"v": 1, "picks": [
+                {"w": DATA["weeks"][_vnow[0]], "k": _right, "px": 5000, "base": _vprev[1], "at": "2026-12-14T00:00:00Z"},
+                {"w": DATA["weeks"][_vs[-2][0]], "k": _wrong, "px": 3000, "base": _vs[-3][1], "at": "2026-12-07T00:00:00Z"}]}
+            _p5.evaluate(f"localStorage.setItem('abm.vix', {json.dumps(json.dumps(_seed))})")
+            _p5.reload()
+            _p5.wait_for_function("document.documentElement.dataset.ready === '1'")
+            _vm = _p5.inner_text('#ai-vix [data-slot="vix-mine"]')
+            check(f"맞힘 +5,000원 (실제 {_vf(_vnow[1])})" in _vm and f"틀림 -3,000원 (실제 {_vf(_vs[-2][1])})" in _vm and "정산 2개 +2,000원" in _vm,
+                  f"지난 주들에 걸어 둔 지수 선물은 그 주 지수로 정산 (맞힘 +5,000원·틀림 -3,000원, 실제 {_vf(_vnow[1])}·{_vf(_vs[-2][1])})")
+        _c5.close()
         # 정산: 지난주(데이터의 마지막 주)에 걸어 둔 예측이 있으면 새 결과로 정산해 한 번 알려 줌
         _q = _hq or _QF[0]
         _mi = _hm if _hm is not None else 0

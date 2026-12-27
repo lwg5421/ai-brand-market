@@ -1191,17 +1191,8 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .rep-more { margin: 14px 0 6px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 700; }
 .rep-rows li > small:first-child { color: var(--ink-3); font-size: var(--fs-sm); }
 .rep-rows .rep-ev { padding-left: 14px; }
-/* 시황 '첫 번째 답이 바뀐 비율': 주마다 막대 (0~50% 눈금, 40% 기준선). 이번 주만 AI 민트, 나머지는 옅은 회색 */
 .pd-incl { margin-left: 4px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-3); }
 .pd-more-row { grid-template-columns: 1fr auto; }
-.cbars { margin: 22px 0 4px; }
-.cb-plot { position: relative; display: flex; align-items: flex-end; gap: 6px; height: 72px; border-bottom: 1px solid var(--line); }
-.cb-col { position: relative; flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; }
-.cb-bar { display: block; width: 100%; border-radius: 4px 4px 0 0; background: #c9ced8; }
-.cb-col.is-now .cb-bar { background: var(--ai); }
-.cb-col b { position: absolute; left: 50%; transform: translateX(-50%); font-size: var(--fs-xs); font-weight: 700; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; background: var(--surface); padding: 0 2px; border-radius: 4px; }
-.cb-ref { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--ink-3); pointer-events: none; z-index: 1; }
-.cb-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
 /* 사실마다 바로 할 일: 그 종목 사기, 견줄 종목 보기 */
 .rep-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
@@ -1768,3 +1759,23 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-habit { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }
 /* 주소의 #predict 같은 칸으로 바로 열 때 휴대폰 위 고정 바(52px)에 제목이 가려지지 않게 */
 .sec[id] { scroll-margin-top: 64px; }
+
+/* AI 변덕 지수: 로고 줄 오른쪽의 시세 한 줄(누르는 곳 아님), 예측 카드 아래 지수 칸 (큰 숫자, 주간 흐름, AI별·업종별, 다음 주 선물) */
+.intro-top { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 14px; }
+.intro .intro-top .intro-brand { margin: 0; }
+.vix-tick { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.intro .vix-tick { font-size: var(--fs-sm); line-height: 1.3; }
+.vix-tick strong { color: var(--ink); font-size: var(--fs-md); font-weight: 800; }
+.vix-chg { font-weight: 700; }
+.vix-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0 0; }
+.vix-now strong { font-size: 40px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
+.vix-now .vix-chg { font-size: var(--fs-lg); }
+.vt-badge { padding: 2px 8px; border-radius: 999px; background: var(--bg); color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; align-self: center; }
+.vix-def { margin: 8px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.55; }
+.vix-chart { margin: 14px 0 0; }
+.vix-rows { display: grid; gap: 8px; margin: 14px 0 0; font-size: var(--fs-sm); }
+.vix-rows > div { display: grid; grid-template-columns: 8.5em 1fr; gap: 8px; }
+.vix-rows dt { color: var(--ink-3); font-weight: 600; }
+.vix-rows dd { margin: 0; color: var(--ink); line-height: 1.55; }
+.vix-rows b { font-weight: 700; }
+.vix-q { margin: 22px 0 0; font-size: var(--fs-md); font-weight: 700; }

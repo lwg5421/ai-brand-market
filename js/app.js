@@ -1921,6 +1921,31 @@
     }
     afterPredict();
   }
+  // AI 변덕 지수 선물: 다음 측정의 지수가 지금 지수보다 오를지 내릴지 (이 기기에만, PD.vixChoose). 같은 쪽을 다시 누르면 취소.
+  function pickVix(el) {
+    if (!PD || el.disabled) return;
+    const T = V.pdTarget();
+    if (T == null) { toast(V.pdClosed()); return; }
+    if (T !== wasTarget) { wasTarget = T; render(); toast('고르는 주가 바뀌었어요. 새 보기에서 다시 골라 주세요.'); return; }
+    const k = el.dataset.k;
+    const cur = PD.vixPickOf(T);
+    if (cur && cur.k === k) {
+      PD.vixCancel(T);
+      toast('지수 선물을 취소했어요');
+    } else {
+      const p = PD.vixChoose(k, T);
+      if (!p) { toast(STORAGE_MSG); return; }
+      toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
+    }
+    afterVix();
+  }
+  function afterVix() {
+    if (!PD || !app.querySelector('#ai-vix')) return;
+    const T = V.pdTarget();
+    const cur = T == null ? null : PD.vixPickOf(T);
+    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(!!cur && cur.k === b.dataset.k)));
+    app.querySelectorAll('[data-slot="vix-mine"]').forEach((slot) => { slot.innerHTML = V.vixMine(PD.vixMine()); });
+  }
   // '다음 주 AI의 답 맞히기'의 지난 답(주별 칸)은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
   // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가고, 질문 페이지의 AI 6곳 줄도 두 줄로 접히지 않게 합니다.
   function fitHist(root) {
@@ -1963,6 +1988,7 @@
     });
     markDuels(s, wk);
     markDaily();
+    afterVix();
     const slots = app.querySelectorAll('[data-slot="pd-mine"]');
     if (!slots.length) return;
     const all = PD.mine();
@@ -3027,6 +3053,7 @@
     } else if (a === 'order-cancel') cancelOrder(el.dataset.oid, el);
     else if (a === 'quick-buy') quickBuy(el);
     else if (a === 'pick') pickAnswer(el);
+    else if (a === 'vix-pick') pickVix(el);
     else if (a === 'pd-try') openPredictTry(el);
     else if (a === 'pd-cal') addCalendar(el);
     else if (a === 'pd-share') sharePredict();

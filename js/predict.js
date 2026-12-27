@@ -206,11 +206,11 @@
 
     // 첫 번째 답이 지난주와 바뀐 비율: 두 주 모두 잰 (질문, AI) 쌍 가운데 겹치는 답이 하나도 없는 쌍.
     // 상위 10개 밖의 답끼리는 같은 브랜드인지 몰라 '같다'로 셉니다(바뀐 수를 적게 셈).
-    function churn(W, only = -1) {
+    function churnWhere(W, keep) {
       let n = 0, ch = 0;
       for (const q of QS) {
         for (let mi = 0; mi < models.length; mi++) {
-          if (only >= 0 && mi !== only) continue;
+          if (!keep(q, mi)) continue;
           const a = firstAt(q, mi, W - 1), b = firstAt(q, mi, W);
           if (!a || !b) continue;
           n++;
@@ -219,6 +219,7 @@
       }
       return { n, ch, share: n ? ch / n : 0 };
     }
+    function churn(W, only = -1) { return churnWhere(W, (q, mi) => only < 0 || mi === only); }
     // 여러 주에 걸친 바뀐 비율: 주마다 쌍을 모두 더해서 (only: 그 AI만)
     function churnSpan(from, to, only = -1) {
       let n = 0, ch = 0;
@@ -271,6 +272,84 @@
       }
       CAL = { bins, weeks };
       return CAL;
+    }
+
+    /* ---------- AI 변덕 지수 ---------- */
+    // 그 주에 첫 번째 답이 지난주와 하나도 겹치지 않은 (질문, AI) 쌍의 비율 × 100, 소수 한 자리 (churn()과 같은 셈).
+    // 40.6이면 다시 물은 쌍 1,000개 가운데 406개의 첫 번째 답이 바뀐 것. 쌍이 VIX_MIN보다 적으면 매기지 않습니다.
+    const VIX_MIN = 30;
+    const vixOf = (c, min = VIX_MIN) => (c && c.n >= min ? Math.round(c.share * 1000) / 10 : null);
+    // 주마다 지수: [{ w, v, n, ch }] (1주부터 to까지, 쌍이 모자란 주는 뺌)
+    function vixSeries(to = LAST, only = -1) {
+      const out = [];
+      for (let w = 1; w <= to; w++) { const c = churn(w, only); const v = vixOf(c); if (v != null) out.push({ w, v, n: c.n, ch: c.ch }); }
+      return out;
+    }
+    // 그 주의 AI별 지수와 지난주 지수: [{ mi, v, prev, n, ch }]
+    function vixByAi(W = LAST) {
+      return models.map((m, mi) => {
+        const c = churn(W, mi);
+        return { mi, v: vixOf(c), prev: W >= 2 ? vixOf(churn(W - 1, mi)) : null, n: c.n, ch: c.ch };
+      }).filter((x) => x.v != null);
+    }
+    // 그 주의 업종별 지수 (업종마다 질문이 적어 쌍 24개부터): [{ cat, v, n, ch }]
+    function vixByCat(W = LAST, min = 24) {
+      return [...new Set(QS.map((q) => q.cat))].map((cat) => {
+        const c = churnWhere(W, (q) => q.cat === cat);
+        return { cat, v: vixOf(c, min), n: c.n, ch: c.ch };
+      }).filter((x) => x.v != null);
+    }
+    // 지수 선물: 다음 측정의 지수가 지금 지수(마지막 측정 주)보다 높을까.
+    // '오른다'의 값 = 지난 주들의 지수 가운데 지금보다 높았던 비율(같으면 반, 1을 더하고 2로 나눠 0이나 1이 되지 않게).
+    function vixMarket(T = NEXT) {
+      const s = vixSeries(LAST);
+      if (s.length < 4 || s[s.length - 1].w !== LAST) return null;
+      const now = s[s.length - 1].v;
+      const past = s.slice(0, -1).map((x) => x.v);
+      const higher = past.filter((v) => v > now).length, same = past.filter((v) => v === now).length;
+      const p = (higher + 0.5 * same + 1) / (past.length + 2);
+      const up = Math.min(PAY - STEP, Math.max(STEP, Math.round((PAY * p) / STEP) * STEP));
+      return { T, base: now, past: past.length, higher, same, opts: [{ k: 'up', name: '오른다', px: up }, { k: 'down', name: '내린다', px: PAY - up }] };
+    }
+    const VIX_KEY = 'abm.vix';
+    const vixOk = (p) => !!p && typeof p.w === 'string' && (p.k === 'up' || p.k === 'down') && Number.isFinite(p.px) && Number.isFinite(p.base);
+    function vixLoad() {
+      try { const s = JSON.parse(localStorage.getItem(VIX_KEY)); return s && s.v === 1 && Array.isArray(s.picks) ? { v: 1, picks: s.picks.filter(vixOk) } : { v: 1, picks: [] }; } catch (e) { return { v: 1, picks: [] }; }
+    }
+    function vixSave(s) {
+      try { localStorage.setItem(VIX_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+    }
+    // 고르기(목표 주마다 한 번, 다시 고르면 바꿈). 정산 기준은 고른 때의 지수(base).
+    function vixChoose(k, T = NEXT) {
+      const mk = vixMarket(T);
+      const o = mk && mk.opts.find((x) => x.k === k);
+      if (!o || T < NEXT) return null;
+      const s = vixLoad();
+      const wk = weekOf(T);
+      const pick = { w: wk, k, px: o.px, base: mk.base, at: new Date().toISOString() };
+      const old = s.picks.find((p) => p.w === wk);
+      if (old) Object.assign(old, pick); else s.picks.push(pick);
+      return vixSave(s) ? pick : null;
+    }
+    const vixPickOf = (T) => vixLoad().picks.find((p) => p.w === weekOf(T)) || null;
+    function vixCancel(T = NEXT) {
+      const s = vixLoad();
+      const before = s.picks.length;
+      s.picks = s.picks.filter((p) => p.w !== weekOf(T));
+      return before !== s.picks.length && vixSave(s);
+    }
+    // 내 지수 선물과 결과 → [{ pick, T, state: 'wait' | 'win' | 'lose' | 'void', v, got, pnl }]
+    // 그 주 지수가 기준보다 높으면 '오른다', 낮으면 '내린다'가 1만 원. 같거나 그 주를 못 매기면 산 값을 돌려받음.
+    function vixMine() {
+      return vixLoad().picks.map((p) => {
+        const T = weekIndex(p.w);
+        if (T > LAST) return { pick: p, T, state: 'wait', v: null, got: 0, pnl: 0 };
+        const v = T >= 1 ? vixOf(churn(T)) : null;
+        const side = v == null ? null : v > p.base ? 'up' : v < p.base ? 'down' : null;
+        if (!side) return { pick: p, T, state: 'void', v, got: p.px, pnl: 0 };
+        const got = side === p.k ? PAY : 0;
+        return { pick: p, T, state: got ? 'win' : 'lose', v, got, pnl: got - p.px };
+      }).sort((a, b) => (b.pick.at || '').localeCompare(a.pick.at || ''));
     }
 
     /* ---------- 내 예측 (이 기기에만) ---------- */
@@ -409,12 +488,13 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, outName, said, featured, churn, churnSpan, streaks, calibration,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration,
+      vixOf, vixSeries, vixByAi, vixByCat, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,
       modelIndex: (id) => models.findIndex((x) => x.id === id),
     };
   }
 
-  return { create, KEY, PAY, STATS_KEY, DUEL_KEY: 'abm.duel' };
+  return { create, KEY, PAY, STATS_KEY, DUEL_KEY: 'abm.duel', VIX_KEY: 'abm.vix' };
 });

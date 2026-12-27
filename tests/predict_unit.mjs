@@ -266,3 +266,72 @@ test('친구와 내기: 링크 값을 검사하고, 다음 결과로 누가 맞�
   assert.ok(d2 && d2.T === P2.LAST);
   assert.equal(P2.duelResult(d2).friend, true);
 });
+
+// AI 변덕 지수: 질문 30개 × AI 3곳 = 쌍 90개. 질문 0~14는 업종 c1, 15~29는 c2.
+// 주 1~7은 질문 번호가 K[w]보다 작은 쌍이 모두 바뀌고, 주 8은 AI마다 [20, 10, 6]개 질문이 바뀜.
+function setupVix() {
+  const K = [0, 12, 9, 15, 6, 12, 10, 9];
+  const W8 = [20, 10, 6];
+  const questions = [];
+  for (let qi = 0; qi < 30; qi++) {
+    const rows = [0, 1, 2].map((mi) => {
+      const r = [0];
+      for (let w = 1; w < WEEKS.length; w++) {
+        const flip = w === 8 ? qi < W8[mi] : qi < K[w];
+        r.push(flip ? 1 - r[w - 1] : r[w - 1]);
+      }
+      return r;
+    });
+    questions.push({ slug: `v${qi}`, cat: qi < 15 ? 'c1' : 'c2', text: `질문 ${qi}`, answers: [], first: { e: E, m: rows } });
+  }
+  const M = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종 1' }], ['c2', { key: 'c2', kind: 'core', name: '업종 2' }]]) };
+  return Predict.create({ DATA: { models: MODELS, questions }, M });
+}
+
+test('AI 변덕 지수: 주마다 바뀐 쌍 비율 × 100(소수 한 자리), AI별·업종별, 쌍이 모자라면 매기지 않음', () => {
+  const P = setupVix();
+  assert.deepEqual(P.vixSeries().map((x) => x.v), [40, 30, 50, 20, 40, 33.3, 30, 40]);
+  assert.deepEqual(P.vixSeries().at(-1), { w: 8, v: 40, n: 90, ch: 36 });
+  assert.deepEqual(P.vixByAi(8).map((x) => [x.mi, x.v, x.prev, x.n]), [[0, 66.7, 30, 30], [1, 33.3, 30, 30], [2, 20, 30, 30]]);
+  assert.deepEqual(P.vixByCat(8).map((x) => [x.cat, x.v, x.n, x.ch]), [['c1', 68.9, 45, 31], ['c2', 11.1, 45, 5]]);
+  assert.equal(P.vixOf({ n: 29, ch: 10, share: 10 / 29 }), null, '쌍 30개보다 적으면 매기지 않음');
+  const { P: one } = setup([steady, steady, steady]);
+  assert.deepEqual(one.vixSeries(), [], '질문 하나(쌍 3개)로는 지수를 매기지 않음');
+  assert.equal(one.vixMarket(), null, '지수가 없으면 선물도 열지 않음');
+});
+
+test('지수 선물 값: 지난 주들 가운데 지금보다 높았던 비율(같으면 반, 1을 더하고 2로 나눔), 100원 단위, 더하면 1만 원', () => {
+  const P = setupVix();
+  const mk = P.vixMarket();
+  // 지금 40, 지난 7주 [40, 30, 50, 20, 40, 33.3, 30]: 높았던 주 1, 같은 주 2 → (1 + 1 + 1) / 9 = 0.333 → 3,300원
+  assert.equal(mk.base, 40);
+  assert.deepEqual([mk.past, mk.higher, mk.same], [7, 1, 2]);
+  assert.deepEqual(mk.opts.map((o) => [o.k, o.px]), [['up', 3300], ['down', 6700]]);
+});
+
+test('지수 선물 고르기·바꾸기·취소, 지난 주는 그 주 지수로 정산(같으면 돌려받음)', () => {
+  store.clear();
+  const P = setupVix();
+  assert.equal(P.vixChoose('up', P.LAST), null, '이미 측정한 주는 고를 수 없음');
+  assert.equal(P.vixChoose('up').px, 3300);
+  assert.equal(P.vixChoose('down').px, 6700, '다시 고르면 바꿈');
+  assert.equal(P.vixLoad().picks.length, 1);
+  assert.equal(P.vixPickOf(P.NEXT).base, 40);
+  assert.equal(P.vixMine()[0].state, 'wait');
+  assert.ok(P.vixCancel());
+  assert.equal(P.vixLoad().picks.length, 0);
+  // 지난 주들에 걸어 둔 것: 12월 20일 주 40 > 기준 30(오른다 맞힘), 12월 13일 주 30 < 33.3(오른다 틀림), 12월 6일 주 33.3 = 33.3(돌려받음)
+  P.vixSave({ v: 1, picks: [
+    { w: '2026-12-20', k: 'up', px: 4000, base: 30, at: '2026-12-15T00:00:00Z' },
+    { w: '2026-12-13', k: 'up', px: 2500, base: 33.3, at: '2026-12-08T00:00:00Z' },
+    { w: '2026-12-06', k: 'down', px: 6000, base: 33.3, at: '2026-12-01T00:00:00Z' },
+    { w: '2026-12-27', k: 'oops', px: 1, base: 1 },
+  ] });
+  const r = P.vixMine();
+  assert.equal(r.length, 3, '모양이 틀린 기록은 버림');
+  assert.deepEqual(r.map((x) => [x.pick.w, x.state, x.v, x.got, x.pnl]), [
+    ['2026-12-20', 'win', 40, 10000, 6000],
+    ['2026-12-13', 'lose', 30, 0, -2500],
+    ['2026-12-06', 'void', 33.3, 6000, 0],
+  ]);
+});

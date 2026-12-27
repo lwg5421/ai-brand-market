@@ -295,7 +295,7 @@ with sync_playwright() as p:
     # 업종·질문 화면에서도 링크가 맞는지
     pg.goto(base + '/')
     ready(pg)
-    cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
+    cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].filter(a => !a.closest('#ai-vix')).map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
     qh = None
     for h in [cat] + [x[0] for x in bought] + hrefs[:10]:
         pg.goto(h)
@@ -360,7 +360,7 @@ with sync_playwright() as p:
         # 미리보기 가짜 거래는 70%가 업종 1~3위 종목에 몰림 → 업종 1·2위를 사고 시계를 10분 돌려 값이 움직이는지 봄
         pg.goto(base + '/')
         ready(pg)
-        cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
+        cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].filter(a => !a.closest('#ai-vix')).map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
         pg.goto(cat)
         ready(pg)
         hot = buy_some(pg, stock_hrefs(pg)[:4], 2)

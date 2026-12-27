@@ -79,7 +79,7 @@ def stock_links(pg, n):
     pg.goto(base + '/' + PV)
     ready(pg)
     settle(pg)
-    cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
+    cat = pg.evaluate(r"""() => [...document.querySelectorAll('#app a')].filter(a => !a.closest('#ai-vix')).map(a => a.href).find(h => /\/c\/[^/]+\/$/.test(new URL(h).pathname))""")
     pg.goto(cat)
     ready(pg)
     return pg.evaluate(r"""() => [...new Set([...document.querySelectorAll('#app a.row')].map(a => a.href).filter(h => /\/c\/[^/]+\/[^/]+\/$/.test(new URL(h).pathname)))]""")[:n]
