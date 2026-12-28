@@ -170,5 +170,21 @@ add('연습 주 수 (서버판 표)', String.raw`지난 \d+주 연습`, `지난 
 add('연습 시작 주', String.raw`\d+월 \d+일 주로 돌아가`, `${ps} 주로 돌아가`);
 add("종목 화면 '샀다면' 주", String.raw`\d+월 \d+일 주에 샀다면`, `${ps} 주에 샀다면`);
 
+// AI끼리 옮는 답 (PD.spread): 지난주 다른 AI 몇 곳이 먼저 말했는지로 나눈 다음 주 비율, 첫 화면 '이번 주 옮겨 갈 답'의 첫째
+const sp = PD.spread();
+const sb = sp.bins.filter((b) => b.n >= 50);
+if (sb.length >= 3) {
+  const sr = (b) => Math.round((b.win / b.n) * 100);
+  const top = sb[sb.length - 1];
+  const mid = sb.slice(1, -1).reverse();
+  add('옮는 답 (첫 문단)', String.raw`지난주 다른 AI \d+곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 \d+%가 첫 번째로 말했습니다\. \d+곳이면 \d+%(?:, \d+곳 \d+%)*, 아무도 말하지 않았으면 \d+%입니다\(GenRank\.com 기록 \d+번의 주간 비교, \(질문, AI, 브랜드\) [\d,]+건`,
+    `지난주 다른 AI ${top.k}곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 ${sr(top)}%가 첫 번째로 말했습니다. ${mid.map((b, i) => `${b.k}곳${i ? '' : '이면'} ${sr(b)}%`).join(', ')}, 아무도 말하지 않았으면 ${sr(sb[0])}%입니다(GenRank.com 기록 ${sp.weeks}번의 주간 비교, (질문, AI, 브랜드) ${num(sp.n)}건`);
+  add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
+  for (const b of sp.bins) add(`옮는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);
+  const ex = V.spreadList(Math.min(3, top.k), 1)[0];
+  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`‘[^’]+’에 .+?만 아직 .+?, 다른 AI \d+곳은 .+?\. 다음 주 첫 답 .+? [\d,]+원에 바로 삽니다`,
+    `‘${ex.q.text}’에 ${V.aiName(ex.mi)}만 아직 ${ex.now.join('·')}, 다른 AI ${ex.k}곳은 ${ex.o.name}. 다음 주 첫 답 ${ex.o.name} ${won(ex.o.px)}에 바로 삽니다`);
+}
+
 if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(out));
 else for (const f of out) console.log(`${f.label}\n  ${f.want}`);

@@ -353,3 +353,29 @@ test('질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으�
   assert.deepEqual(Q.vixNameShifts(8), { n: 2, ex: ['폭설 (미스터리 영화)', '폭설'] });
   assert.equal(Q.churn(8).ch, 3, '지수에는 세 쌍 모두 바뀐 것으로 셈');
 });
+
+test('옮는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 다음 주 비율, 지금 옮겨 갈 보기', () => {
+  // 3주: A X→Y→Y, B Y→Y→Y, C Y→X→(재지 않음). 손으로 센 값은 아래 주석
+  const { P } = setup([[0, 1, 1], [1, 1, 1], [1, 0, null]], WEEKS.slice(0, 3));
+  const sp = P.spread();
+  // 1주: A(Y k2 맞음, Z·W k0), B(X k1, Z·W k0), C(X k1 맞음, Z·W k0) / 2주: A(X k1, Z·W k0), B(X k1, Z·W k0), C는 재지 않아 뺌
+  assert.deepEqual(sp.bins.map((b) => [b.k, b.n, b.win]), [[0, 10, 0], [1, 4, 1], [2, 1, 1]]);
+  assert.equal(sp.weeks, 2);
+  assert.equal(sp.n, 15);
+
+  // 9주: A는 늘 X, B·C는 늘 Y → 다음 주 A 시장의 Y는 다른 AI 2곳이 먼저 말한 보기
+  const { P: Q, q } = setup([steady, [1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1]]);
+  const s = Q.spreadOpt(Q.market(q, 0, Q.NEXT), 1);
+  assert.deepEqual(s && [s.o.name, s.k, s.from, s.now], ['Y', 2, [1, 2], ['X']]);
+  assert.equal(Q.spreadOpt(Q.market(q, 0, Q.NEXT), 3), null, '다른 AI가 3곳보다 적으면 없음');
+  const sb = Q.spreadOpt(Q.market(q, 1, Q.NEXT), 1);
+  assert.deepEqual(sb && [sb.o.name, sb.k, sb.from], ['X', 1, [0]]);
+  assert.deepEqual(Q.spreading(Q.NEXT, 2).map((x) => [x.mi, x.o.name, x.k]), [[0, 'Y', 2]]);
+
+  // 이름만 다른 같은 답('폭설 (미스터리 영화)'와 '폭설')은 옮는 답으로 치지 않음
+  const E2 = [{ id: 'c1:x', name: '폭설 (미스터리 영화)' }, { id: 'c1:y', name: '폭설' }];
+  const q2 = { slug: 'q2', cat: 'c1', text: '질문 둘', answers: [], first: { e: E2, m: [steady, [1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1]] } };
+  const M2 = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const R = Predict.create({ DATA: { models: MODELS, questions: [q2] }, M: M2 });
+  assert.equal(R.spreadOpt(R.market(q2, 0, R.NEXT), 1), null);
+});

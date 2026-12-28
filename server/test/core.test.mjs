@@ -5,9 +5,12 @@ import * as C from '../core.mjs';
 import * as D from '../gen/market.mjs';
 
 const g = C.makeGame(D);
-const TUE = new Date('2026-12-22T12:00:00+09:00'); // 최근 측정 주(12/20) 다음 화요일
-const SUN = new Date('2026-12-27T12:00:00+09:00');
-const LATE_MON = new Date('2026-12-28T12:00:00+09:00'); // 12/27 결과가 아직 안 들어온 월요일
+// 날짜는 데이터의 최근 측정 주(일요일)에서 셉니다 (새 주를 받아도 그대로 맞게)
+const at = (d) => { const t = new Date(`${g.weeks[g.LAST]}T12:00:00+09:00`); t.setUTCDate(t.getUTCDate() + d); return t; };
+const TUE = at(2); // 최근 측정 주 다음 화요일
+const SUN = at(7); // 다음 측정일(휴장)
+const LATE_MON = at(8); // 그 측정 결과가 아직 안 들어온 월요일
+const SUN0 = at(7).getTime() - 12 * 3600_000; // 이번 주 장이 끝나는 일요일 0시
 const firstListed = (w) => g.M.listed(w)[0];
 
 test('장: 평일은 열고, 일요일과 결과가 늦은 날은 닫음', () => {
@@ -294,7 +297,7 @@ test('데이터에 없는 주가 적힌 기록: 두 번 주지 않고, divWeek�
   pf = buyAt(pf, s, 2_000_000, w0);
   const paid = g.E.payDividends(g.M, pf, g.LAST).state;
   const newer = structuredClone(paid);
-  newer.divWeek = '2027-01-03'; // 더 새 데이터로 받은 기록
+  newer.divWeek = at(7).toISOString().slice(0, 10); // 더 새 데이터로 받은 기록 (최근 측정 주 다음 일요일)
   assert.equal(g.E.payDividends(g.M, newer, g.LAST).state, newer);
   const older = g.E.payDividends(g.M, paid, g.LAST - 1); // 예전 데이터로 연 화면
   assert.equal(older.paid.length, 0);
@@ -614,7 +617,7 @@ test('지정가 걸기: 수량·가격을 숫자로만 받고, 이번 주에 닿
   const ok = place(pf, { kind: 'limit', side: 'buy', id: s.id, qty: 3, px: Math.round(B * 0.97) });
   assert.equal(ok.ok, true);
   assert.equal(ok.order.week, WK);
-  assert.equal(ok.order.until, Date.parse('2026-12-27T00:00:00+09:00'), '이번 주 장이 끝나는 일요일 0시까지');
+  assert.equal(ok.order.until, SUN0, '이번 주 장이 끝나는 일요일 0시까지');
   assert.equal(ok.state.orders.length, 1);
   assert.equal(ok.state.cash, pf.cash, '현금은 그대로 두고 묶기만 함');
   for (const qty of [0, -1, 1.5, '3', 1e10, true, null]) assert.equal(place(pf, { kind: 'limit', side: 'buy', id: s.id, qty, px: B }).status, 400, `qty ${qty}`);
@@ -712,7 +715,7 @@ test('지정가는 이번 주 장이 끝나면(일요일 0시) 저절로 끝나�
   const B = g.M.price(s, g.LAST);
   const a = place(newPf(), { kind: 'limit', side: 'buy', id: s.id, qty: 5, px: Math.round(B * 0.95) }, TUE, 'e1');
   const b = place(a.state, { kind: 'next', side: 'buy', id: s.id, amount: 100_000 }, TUE, 'n1');
-  const end = Date.parse('2026-12-27T00:00:00+09:00');
+  const end = SUN0;
   assert.equal(C.expireOrders(g, b.state, end - 1), null);
   const x = C.expireOrders(g, b.state, end);
   assert.deepEqual(x.gone, ['e1'], '예약은 남음');

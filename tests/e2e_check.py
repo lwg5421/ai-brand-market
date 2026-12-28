@@ -232,7 +232,8 @@ if _QF:
             _ch += 0 if _a & _b else 1
     _t1 = f"{_n:,}쌍 가운데 {_ch:,}쌍은 첫 번째로 말한 브랜드가 지난주와 달라요"
     check(_t1 in home_html and f"달라진 것이 {int(_ch / _n * 100 + 0.5)}%" in home_html, f"시황 숫자가 데이터와 같음: {_t1}")
-    _pd = home_html[home_html.find('id="predict"'):home_html.find('id="ai-vix"' if 'id="ai-vix"' in home_html else 'id="report-title"')]
+    _pd_end = min([i for i in (home_html.find('id="spread"'), home_html.find('id="ai-vix"'), home_html.find('id="report-title"')) if i > home_html.find('id="predict"')] or [len(home_html)])
+    _pd = home_html[home_html.find('id="predict"'):_pd_end]
     _px = [int(x.replace(",", "")) for x in re.findall(r'class="pd-px">([\d,]+)원', _pd)]
     check(len(_px) >= 3 and sum(_px) == 10000, f"첫 화면 'AI의 답 맞히기' 보기 {len(_px)}개, 값을 모두 더하면 1만 원 ({sum(_px):,}원)")
     _hq = next((q for q in _QF if f"‘{html_lib.escape(q['text'], quote=True)}’" in _pd), None)
@@ -305,6 +306,53 @@ if _QF:
     _vx = _vx[:_vx.find("</section>")]
     check('id="ai-vix"' in home_html and home_html.find('id="ai-vix"') < home_html.find('id="report-title"') and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in _vx,
           f"예측 카드 아래 지수 칸: 다시 물은 {_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍의 첫 번째 답이 바뀜")
+    # AI끼리 옮는 답: 지난주 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다 다른 AI 몇 곳이 먼저 말했는지(k)로 나눠,
+    # 다음 주 이 AI가 그 브랜드를 첫 번째로 말한 비율을 데이터에서 따로 셉니다 (js/predict.js spread와 같은 셈)
+    def _at(q, mi, w):
+        _r = q["first"]["m"][mi] if mi < len(q["first"]["m"]) else None
+        return _keys(q, _r[w]) if _r is not None and 0 <= w < len(_r) else None
+    _sb = {}
+    for _w in range(1, _last + 1):
+        for _q in _QF:
+            for _mi in range(len(_models)):
+                _a, _b = _at(_q, _mi, _w - 1), _at(_q, _mi, _w)
+                if _a is None or _b is None:
+                    continue
+                _cnt = {}
+                for _j in range(len(_models)):
+                    if _j != _mi:
+                        for _k in (_at(_q, _j, _w - 1) or set()):
+                            if _k != "x":
+                                _cnt[_k] = _cnt.get(_k, 0) + 1
+                for _e in _q["first"]["e"]:
+                    _k = _e.get("id") or "n:" + _e["name"]
+                    if _k in _a:
+                        continue
+                    _t = _sb.setdefault(min(len(_models) - 1, _cnt.get(_k, 0)), [0, 0])
+                    _t[0] += 1
+                    _t[1] += 1 if _k in _b else 0
+    _sp = home_html[home_html.find('id="spread"'):]
+    _sp = _sp[:_sp.find("</section>")]
+    _sbins = [(k, n, w) for k, (n, w) in sorted(_sb.items()) if n >= 50]
+    _spc = lambda n, w: int(w / n * 100 + 0.5)
+    _slab = lambda k: "아무 AI도 안 말함" if k == 0 else f"다른 AI {k}곳" + (" 모두" if k == len(_models) - 1 else "")
+    _sgot = [(html_lib.unescape(a), int(b)) for a, b in re.findall(r'<span class="vb-name">([^<]*)</span><span class="vb-val"><b class="num">(\d+)%</b>', _sp)]
+    _swant = [(_slab(k), _spc(n, w)) for k, n, w in _sbins]
+    _stot = sum(n for n, _ in _sb.values())
+    check('id="spread"' in home_html and home_html.find('id="predict"') < home_html.find('id="spread"') < home_html.find('id="ai-vix"')
+          and _sgot == _swant and f"(질문, AI, 브랜드) {_stot:,}건" in _sp
+          and f'다음 주 <strong class="num">{_swant[-1][1]}%</strong>가 첫 번째로 말했어요' in _sp,
+          f"예측 카드 바로 아래 'AI끼리 옮는 답': 데이터에서 따로 센 비율과 같음 ({', '.join(f'{a} {b}%' for a, b in _swant)}, {_stot:,}건)")
+    _sbtn = re.findall(r'<button class="pd-opt sp-buy" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"', _sp)
+    _sok = True
+    for _slug, _m, _k in _sbtn:
+        _q = next((q for q in _QF if q["slug"] == _slug), None)
+        _mi = int(_m)
+        _k = html_lib.unescape(_k)
+        _prev = _at(_q, _mi, _last) if _q else None
+        _cnt = sum(1 for _j in range(len(_models)) if _j != _mi and _k in (_at(_q, _j, _last) or set())) if _q else 0
+        _sok = _sok and _prev is not None and _k not in _prev and _cnt >= 3 and f"다른 AI {_cnt}곳은 {_name(_q, _k)}" in html_lib.unescape(_sp)
+    check(len(_sbtn) >= 1 and _sok, f"'이번 주 옮겨 갈 답' {len(_sbtn)}개: 그 AI는 지난주 그 브랜드를 첫 번째로 말하지 않았고 다른 AI 3곳 이상은 말함 (데이터와 같음)")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)
@@ -911,6 +959,28 @@ with sync_playwright() as p:
         page.locator('.predict .pd-opt[aria-pressed="true"]').click()
         page.wait_for_timeout(150)
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 0 and "취소" in page.inner_text("#toast"), "같은 보기를 다시 누르면 취소")
+        # 'AI끼리 옮는 답'의 보기도 같은 예측: 누르면 그 질문·그 AI의 다음 주 첫 번째 답을 사고, 다시 누르면 취소
+        _sbuy = page.locator("#spread .sp-buy").first
+        if _sbuy.count():
+            _sq, _sm, _sk = _sbuy.get_attribute("data-q"), int(_sbuy.get_attribute("data-m")), _sbuy.get_attribute("data-k")
+            _sbuy.click()
+            page.wait_for_timeout(150)
+            _spk = [x for x in (json.loads(page.evaluate("localStorage.getItem('abm.predict')") or "{}").get("picks") or []) if x.get("s") == _sq]
+            check(_sbuy.get_attribute("aria-pressed") == "true" and "샀어요" in page.inner_text("#toast")
+                  and len(_spk) == 1 and _spk[0].get("m") == _models[_sm] and _spk[0].get("k") == _sk,
+                  f"'이번 주 옮겨 갈 답'의 보기를 누르면 그 AI의 다음 주 첫 번째 답을 삼 ({_names[_models[_sm]]}, {page.inner_text('#toast')[:40]})")
+            _sbuy.click()
+            page.wait_for_timeout(150)
+            check(_sbuy.get_attribute("aria-pressed") == "false" and "취소" in page.inner_text("#toast"), "옮겨 갈 답도 다시 누르면 취소")
+            page.evaluate("() => { window.__shared = null; Object.defineProperty(navigator, 'share', { configurable: true, value: (d) => { window.__shared = d; return Promise.resolve(); } }); }")
+            page.click('#spread [data-action="sp-share"]')
+            page.wait_for_timeout(150)
+            _ssh = page.evaluate("() => window.__shared") or {}
+            _stx = _ssh.get("text") or ""
+            check(_stx.startswith("AI 답은 옮는다:") and f"{_swant[-1][1]}%" in _stx and "GenRank.com" in _stx and (_ssh.get("url") or "").endswith("#spread"),
+                  f"'이 발견 공유하기'는 찾은 사실과 첫 화면 옮는 답 칸 주소를 보냄 ({_stx[:60]}… {(_ssh.get('url') or '')[-20:]})")
+            page.reload()  # 가짜 navigator.share를 걷어 냄 (아래 오늘의 5문제 공유는 복사로 확인)
+            page.wait_for_function("document.documentElement.dataset.ready === '1'")
         # 오늘의 5문제(지난주 시장): 화면의 실제 답이 데이터(그 주 그 AI의 첫 번째 답)와 같은지
         page.click('.predict [data-action="pd-try"]')
         page.wait_for_selector(".pdt-sheet")

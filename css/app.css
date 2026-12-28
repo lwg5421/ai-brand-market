@@ -1788,6 +1788,20 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .vb-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ai); }
 .vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
+/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 (점 6개 = AI 6곳, 채운 점은 그 브랜드를 먼저 말한 AI, 빈 점은 아직인 AI) */
+.sp-lead { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.sp-lead strong { color: var(--ai); font-weight: 800; }
+.sp-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.sp-list li { padding: 10px 0 14px; border-top: 1px solid var(--line); }
+.sp-list li:first-child { border-top: 0; }
+.sp-q { display: flex; align-items: center; min-height: 44px; color: var(--ink); font-size: var(--fs-md); font-weight: 700; text-decoration: none; word-break: keep-all; overflow-wrap: anywhere; }
+.sp-who { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.45; }
+.sp-who strong { color: var(--ink); font-weight: 700; }
+.sp-dots { flex: none; display: inline-flex; gap: 4px; }
+.sp-dots i { width: 10px; height: 10px; border-radius: 50%; background: #c9cdd5; }
+.sp-dots i.on { background: var(--ai); }
+.sp-dots i.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
+.sp-buy { width: 100%; }
 .vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-more { margin-top: 18px; }
 a.vix-tick { position: relative; text-decoration: none; }

@@ -274,6 +274,84 @@
       return CAL;
     }
 
+    /* ---------- 옮는 답 ---------- */
+    // 그 주에 이 AI 말고 다른 AI 몇 곳이 그 브랜드를 첫 번째로 말했는지: Map(열쇠 → AI 수), '다른 답'은 세지 않음
+    function othersSaid(q, mi, w) {
+      const cnt = new Map();
+      for (let j = 0; j < models.length; j++) {
+        if (j === mi) continue;
+        const f = firstAt(q, j, w);
+        if (f) for (const k of new Set(f)) if (k !== OTHER) cnt.set(k, (cnt.get(k) || 0) + 1);
+      }
+      return cnt;
+    }
+    // 다른 AI가 먼저 말한 답은 옮겨 오는지: 주 w-1에 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다
+    // 같은 주 다른 AI 몇 곳(k)이 그 브랜드를 첫 번째로 말했는지로 나눠, 주 w에 이 AI가 그 브랜드를 첫 번째로 말한 비율.
+    // 두 주 모두 이 AI를 잰 경우만 셉니다. → { bins: [{ k, n, win }] (k = 0 ~ AI 수-1), weeks, n }
+    let SPREAD = null;
+    function spread() {
+      if (SPREAD) return SPREAD;
+      const bins = Array.from({ length: Math.max(1, models.length) }, (_, k) => ({ k, n: 0, win: 0 }));
+      let weeks = 0;
+      for (let w = 1; w <= LAST; w++) {
+        let any = false;
+        for (const q of QS) {
+          for (let mi = 0; mi < models.length; mi++) {
+            const a = firstAt(q, mi, w - 1), b = firstAt(q, mi, w);
+            if (!a || !b) continue;
+            const cnt = othersSaid(q, mi, w - 1);
+            for (const e of q.first.e) {
+              const k = e.id || 'n:' + e.name;
+              if (a.includes(k)) continue;
+              const bin = bins[Math.min(bins.length - 1, cnt.get(k) || 0)];
+              bin.n++;
+              if (b.includes(k)) bin.win++;
+              any = true;
+            }
+          }
+        }
+        if (any) weeks++;
+      }
+      SPREAD = { bins, weeks, n: bins.reduce((a, x) => a + x.n, 0) };
+      return SPREAD;
+    }
+    // 시장 mk에서 옮겨 올 만한 보기: 바로 앞 주에 이 AI는 첫 번째로 말하지 않았는데 다른 AI가 가장 많이 말한 이름 있는 보기
+    // → { o, k, from: [다른 AI 번호], now: [이 AI의 그 주 첫 번째 답 이름] } 또는 null
+    // 이 AI의 그 주 답이 '다른 답'이거나, 이름만 다른 같은 답('토스'와 '토스뱅크')으로 보일 수 있으면 null
+    function spreadOpt(mk, min = 1) {
+      if (!mk) return null;
+      const W = mk.T - 1;
+      const a = firstAt(mk.q, mk.mi, W);
+      if (!a || a.includes(OTHER)) return null;
+      const cnt = othersSaid(mk.q, mk.mi, W);
+      let best = null;
+      for (const o of mk.opts) {
+        if (o.k === OTHER || a.includes(o.k)) continue;
+        const k = cnt.get(o.k) || 0;
+        if (k >= min && (!best || k > best.k)) best = { o, k };
+      }
+      if (!best) return null;
+      const now = a.map((k) => nameOf(mk.q, k));
+      const b = bare(best.o.name);
+      if (now.some((n) => bare(n).includes(b) || b.includes(bare(n)))) return null;
+      const from = [];
+      for (let j = 0; j < models.length; j++) if (j !== mk.mi && (firstAt(mk.q, j, W) || []).includes(best.o.k)) from.push(j);
+      return { o: best.o, k: best.k, from, now };
+    }
+    // 지금 옮겨 갈 답: 목표 주 T의 시장 가운데 다른 AI min곳 이상이 먼저 말한 보기가 있는 곳 (다른 AI 수가 많은 순, 같으면 값이 높은 순)
+    // → [{ mk, q, mi, o, k, from, now }]
+    function spreading(T = NEXT, min = 3) {
+      const out = [];
+      for (const q of QS) {
+        for (let mi = 0; mi < models.length; mi++) {
+          const mk = market(q, mi, T);
+          const s = spreadOpt(mk, min);
+          if (s) out.push({ mk, q, mi, ...s });
+        }
+      }
+      return out.sort((x, y) => y.k - x.k || y.o.px - x.o.px || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi);
+    }
+
     /* ---------- AI 변덕 지수 ---------- */
     // 그 주에 첫 번째 답이 지난주와 하나도 겹치지 않은 (질문, AI) 쌍의 비율 × 100, 소수 한 자리 (churn()과 같은 셈).
     // 40.6이면 다시 물은 쌍 1,000개 가운데 406개의 첫 번째 답이 바뀐 것. 쌍이 VIX_MIN보다 적으면 매기지 않습니다.
@@ -539,7 +617,7 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,

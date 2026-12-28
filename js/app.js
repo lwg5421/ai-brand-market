@@ -2068,6 +2068,13 @@
     if (u) u.search = PD.duelParams(x.pick);
     share(`‘${x.q.text}’ 다음 주 ${who}의 첫 번째 답은? 저는 ${x.pick.n}에 ${won(x.pick.px)} 걸었어요. 링크에서 다른 답을 골라 내기해요(가상 돈, 맞으면 1만 원). ${monOf(x.pick.w)} 월요일, GenRank.com이 다시 물어본 실제 답으로 판가름 나요.${more} (AI 브랜드 증시)`, u ? u.href : '');
   }
+  // 'AI끼리 옮는 답' 공유: 찾은 사실과 이번 주 옮겨 갈 답 하나, 첫 화면의 그 칸 주소
+  function shareSpread() {
+    const t = V.spreadShare();
+    if (!t) return;
+    const u = shareUrl();
+    share(t, u ? `${u.split('#')[0]}#spread` : '');
+  }
   // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
   function addCalendar(el) {
     if (!PD) return;
@@ -3059,6 +3066,7 @@
     else if (a === 'pd-try') openPredictTry(el);
     else if (a === 'pd-cal') addCalendar(el);
     else if (a === 'pd-share') sharePredict();
+    else if (a === 'sp-share') shareSpread();
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
