@@ -683,7 +683,11 @@ with sync_playwright() as p:
         c = br.new_context(viewport={'width': 390, 'height': 844}, locale='ko-KR', timezone_id='Asia/Seoul')
         pg = c.new_page()
         pg.on('pageerror', lambda e: errs.append(str(e)))
-        pg.clock.install(time=datetime.datetime(2026, 12, 27, 12, 0, 0, tzinfo=KST))
+        # 데이터 마지막 측정 주(일요일) 다음 일요일 낮 12시: 그 주 결과가 아직 없는 휴장일
+        _wk = re.findall(r'"weeks":\s*\[([^\]]*)\]', (ROOT / 'data' / 'market.js').read_text(encoding='utf-8'))[0]
+        _last = datetime.date.fromisoformat(re.findall(r'"(\d{4}-\d{2}-\d{2})"', _wk)[-1])
+        _sun = _last + datetime.timedelta(days=7)
+        pg.clock.install(time=datetime.datetime(_sun.year, _sun.month, _sun.day, 12, 0, 0, tzinfo=KST))
         start(pg, '일요일예약')
         hs = buyable_stocks(pg)
         pg.goto(hs[min(5, len(hs) - 1)])

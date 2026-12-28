@@ -916,7 +916,7 @@ with sync_playwright() as p:
         page.wait_for_selector(".pdt-sheet")
         _ok = True
         _said_ok = True
-        _first_say = False
+        _first_say = _first_real = False
         _said_link = False
         _pairs = []
         _all_real = set()
@@ -945,13 +945,30 @@ with sync_playwright() as p:
                 print("    실제 답 이름:", _qt, _who, _st, _real)
             if _i == 0:
                 _first_say = page.locator(".pdt-sheet .pdt-say").count() == 1 and bool(_real)
+                _first_real = bool(_real) and bool(_st) and "다른 답" not in _st
                 _said_link = page.locator('.pdt-sheet .pdt-said a[href*="genrank.com/ko-kr/q/"]').count() == 1
             if _i == 0:
                 page.screenshot(path=str(OUT / "11_지난주답_맞히기.png"))
             page.click('.pdt-sheet [data-pdt="next"]')
         check(_ok, "오늘의 5문제: 질문 5개 모두 '실제 답' 표시가 데이터의 그 주 첫 번째 답과 같음")
         check(_said_ok, "오늘의 5문제: 실제 답 칸에 '다른 답' 대신 실제 이름(보기 밖이면 그 이름이나 '보기에 없는 브랜드')")
-        check(_first_say, "오늘의 5문제의 첫 문제는 실제 답이 이름으로 보이고 그 AI가 한 문장이 있는 것")
+        # 첫 문제는 첫 화면 카드 질문의 다른 AI. 그 질문에 '실제 답이 보기에 있고 그 AI가 한 문장이 있는' AI가 없는 주에는
+        # js/app.js openPredictTry가 실제 답이 이름으로 보이는 것을 고르므로, 그때는 이름만 봅니다 (같은 코드로 셈)
+        _good_alt = subprocess.run(["node", "-e", r"""
+const fs=require('fs'),vm=require('vm'),path=require('path');const R=process.argv[1];
+const load=(f,n)=>{const c={window:{}};vm.runInNewContext(fs.readFileSync(path.join(R,f),'utf8'),c);return c.window[n];};
+const CFG0=require(path.join(R,'js/config.js')),E=require(path.join(R,'js/engine.js')),Vw=require(path.join(R,'js/views.js')),P=require(path.join(R,'js/predict.js'));
+const D=load('data/market.js','MARKET_DATA');const bp=path.join(R,'data/balance.js');const B=fs.existsSync(bp)?load('data/balance.js','BALANCE_BY_CAT'):null;
+const CFG=Object.assign({},CFG0,{gammaByCat:(B&&B.gamma)||{}});const M=E.createMarket(D,CFG);
+const PD=Vw.create({DATA:D,CFG,E,M,Predict:P,root:'./',server:false,prerender:true}).PD;
+const hm=PD.featured(PD.NEXT,1)[0];let ok=false;
+if(hm)for(let mi=0;mi<D.models.length;mi++){if(mi===hm.mi)continue;const mk=PD.market(hm.q,mi,PD.LAST);if(!mk)continue;
+const named=mk.opts.filter(o=>o.k!==PD.OTHER);const r=named.length>=2?PD.settle(hm.q,mi,PD.LAST,named.map(o=>o.k)):null;
+const s=PD.said(mk.q,mk.mi,mk.T);if(r&&!r.winners.includes(PD.OTHER)&&s&&s.say)ok=true;}
+console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", check=True).stdout.strip() == "1"
+        check(_first_say if _good_alt else _first_real,
+              "오늘의 5문제의 첫 문제는 실제 답이 이름으로 보이고 그 AI가 한 문장이 있는 것"
+              + ("" if _good_alt else " (이번 주 카드 질문에는 문장이 있는 다른 AI가 없어 이름만 확인)"))
         check(_said_link, "오늘의 5문제의 실제 답 칸 'GenRank.com 측정'이 그 질문의 GenRank.com 페이지 링크")
         if _hq is not None and _hm is not None:
             _card = (_hq["text"], _names[_models[_hm]])
