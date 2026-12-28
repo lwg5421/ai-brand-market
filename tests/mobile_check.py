@@ -5,7 +5,7 @@
 1) 가로 넘침 없음 (문서 폭 = 화면 폭)
 2) 누르는 곳(버튼, 탭, 보기, 종목 줄, 입력 칸)이 44×44px 이상. 모양은 작게 두고 보이지 않는 누름 영역(::after)을
    넓힌 곳은 그 영역까지 넣어 잽니다. 글 속 링크는 글자 크기를 따르므로 뺍니다 (WCAG 2.5.8의 예외와 같음).
-3) 글자 11px 이상
+3) 글자 12px 이상
 4) 글자 명암비: 작은 글씨 4.5:1, 큰 글씨(24px 이상, 굵게 18.66px 이상) 3:1 이상
 5) 화면 밀림(CLS) 0.01 미만
 6) 그림마다 설명(alt)
@@ -143,6 +143,7 @@ LAYOUT = r"""() => {
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
     hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li > span')].map(txt),
     note: y(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
+    why: y(q('.predict .pd-why')), whyLines: lines(q('.predict .pd-why')),
     opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
@@ -156,24 +157,35 @@ def cols(s):
 
 
 def drawing(L, w, h, cells=16):
-    """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들)"""
+    """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓습니다."""
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 배치 (y 위치 px, 잰 값)']
     row = lambda y, t: out.append(f'{y:>8}  {t}')
     row(sp(L['top']), f"로고 | {L['tick']}")
     row(sp(L['h1']), f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}")
-    row(sp(L['lead']), f"소개 {L['leadLines']}줄 {L['leadFont']}")
+    if L['lead']:
+        row(sp(L['lead']), f"소개 {L['leadLines']}줄 {L['leadFont']}")
     row(f"{L['card'][0]}~", f"┌ 예측 칸 (안쪽 {L['pad'][0]}·{L['pad'][1]})")
-    row(sp(L['title']), f"│ {L['titleText']} | {L['week']}")
-    row(sp(L['ask']), f"│ 질문(민트 바탕) {L['askText']}")
-    row(sp(L['who']), f"│ {L['whoText']} {L['whoFont']}")
-    row(sp(L['hist']), f"│ 지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}")
-    row(sp(L['note']), f"│ 안내 {L['noteLines']}줄 {L['noteFont']}")
     nw = max([cols(o['name']) for o in L['opts']] or [0])
+    opts = []
     for o in L['opts']:
         n = max(0, min(cells, round(o['p'] * cells)))
-        row(sp(o['y']), f"│ [{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]")
-    row('', f"│ 보기 높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}")
+        opts.append(f"│ [{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]")
+    items = [(L['title'], [f"│ {L['titleText']} | {L['week']}"]),
+             (L['ask'], [f"│ 질문(민트 바탕) {L['askText']}"]),
+             (L['who'], [f"│ {L['whoText']} {L['whoFont']}"]),
+             (L['note'], [f"│ 안내 {L['noteLines']}줄 {L['noteFont']}"]),
+             (L['hist'], [f"│ 지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}"]),
+             (L['why'], [f"│ 바뀐 비율 {L['whyLines']}줄"])]
+    if L['opts']:
+        items.append(([L['opts'][0]['y'][0], L['opts'][-1]['y'][1]], None))
+    for y, lines_ in sorted((x for x in items if x[0]), key=lambda x: x[0][0]):
+        if lines_ is None:
+            for o, t in zip(L['opts'], opts):
+                row(sp(o['y']), t)
+            row('', f"│ 보기 높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}")
+        else:
+            row(sp(y), lines_[0])
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
     return out
 
@@ -205,11 +217,11 @@ with sync_playwright() as p:
             pg.wait_for_timeout(700)
             r = pg.evaluate(PROBE)
             small = [t for t in r['taps'] if t['w'] < 44 or t['h'] < 44]
-            tiny = [t for t in r['text'] if t['size'] < 11]
+            tiny = [t for t in r['text'] if t['size'] < 12]
             dim = [t for t in r['text'] if t['ratio'] < t['need']]
             check(f'{name}: 가로 넘침 없음', r['over'] <= 0, f"{r['over']}px")
             check(f'{name}: 누르는 곳 {len(r["taps"])}개 모두 44×44px 이상', not small, str(small[:5]))
-            check(f'{name}: 글자 11px 이상', not tiny, str(tiny[:5]))
+            check(f'{name}: 글자 12px 이상', not tiny, str(tiny[:5]))
             check(f'{name}: 글자 명암비 기준 이상 (글자 {len(r["text"])}곳)', not dim, str(dim[:5]))
             check(f'{name}: 화면 밀림(CLS) {r["cls"]:.3f}', r['cls'] < 0.01)
             check(f'{name}: 그림마다 설명(alt)', r['noAlt'] == 0, str(r['noAlt']))
@@ -243,9 +255,9 @@ draw = drawing(layout, 390, 844) if layout else []
 print()
 for ln in draw + [design_line, sum_line]:
     print(ln)
-# README.md의 '화면' 칸에 같은 줄이 그대로 있는지 (그림은 줄마다, 앞뒤 공백 그대로)
-readme = (ROOT / 'README.md').read_text(encoding='utf-8').splitlines()
-missing = [ln for ln in draw + [design_line, sum_line] if ln not in readme]
+# README.md에 같은 줄이 그대로 있는지 (그림은 줄마다. 목록 안 코드 칸에 들여 쓴 줄도 있어 줄 앞뒤 공백은 빼고 견줌)
+readme = [ln.strip() for ln in (ROOT / 'README.md').read_text(encoding='utf-8').splitlines()]
+missing = [ln for ln in draw + [design_line, sum_line] if ln.strip() not in readme]
 check(f'README.md의 첫 화면 배치 그림({len(draw)}줄)·디자인·요약 줄이 이번에 잰 값과 같음', bool(draw) and not missing, '; '.join(missing[:3]))
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)

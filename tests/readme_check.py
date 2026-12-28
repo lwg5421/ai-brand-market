@@ -13,7 +13,9 @@
   8. 데이터 숫자: node tools/readme_numbers.mjs 가 지금 데이터로 쓴 문장과 README에서 같은 모양인 문장이 모두 같음
      (새 주 데이터를 받은 뒤 돌리면 고칠 문장과 새 문장이 나옴)
   9. '업종·종목·질문 N개', '`sitemap.xml`에 N개': 만든 _site의 페이지 수, sitemap 주소 수와 같음
- 10. 표의 '| [`/주소/`](…) | 제목 |': 만든 페이지 <title>과 같음
+ 10. 표의 '| [`/주소/`](…) | 제목 | `og:image` |': 만든 페이지 <title>, og:image와 같음. '`/주소/`의 description: …'은 그 페이지 설명과 같음
+ 11. '원문 페이지 링크 N개(업종 a, 질문 b, 브랜드 c)': 첫 화면의 GenRank.com 업종·질문·브랜드 링크 수. '`og:image`(N개)': 그린 공유 그림 수
+ 12. '빈 결과, 느린 응답, API 오류일 때 화면 글' 표의 글이 js/app.js, js/views.js, tools/build_site.mjs에 그대로 있음 ('…'은 그 자리에 들어가는 값)
 """
 import html
 import json
@@ -163,6 +165,38 @@ for m in re.finditer(r'^\| \[`(/[^`]*)`\]\([^)]*\) \| (.+?) \| ', readme, re.M):
     got = re.search(r'<title>(.*?)</title>', page.read_text(encoding='utf-8'), re.S) if page.is_file() else None
     got = html.unescape(got.group(1)).strip() if got else None
     check(got == m.group(2).replace('\\|', '|').strip(), f'표 {m.group(1)} 제목', f'실제: {got}')
+
+for m in re.finditer(r'^\| \[`(/[^`]*)`\]\([^)]*\) \| .+? \| `([^`]+)` \|$', readme, re.M):
+    page = SITE / m.group(1).strip('/') / 'index.html'
+    got = re.search(r'<meta property="og:image" content="[^"]*?/ai-brand-market/([^"]+)"', page.read_text(encoding='utf-8')) if page.is_file() else None
+    check(got and got.group(1) == m.group(2), f'표 {m.group(1)} og:image', f'실제: {got and got.group(1)}')
+for m in re.finditer(r'^`(/[^`]*)`의 description: (.+)$', readme, re.M):
+    page = SITE / m.group(1).strip('/') / 'index.html'
+    got = re.search(r'<meta name="description" content="([^"]*)"', page.read_text(encoding='utf-8')) if page.is_file() else None
+    got = html.unescape(got.group(1)).strip() if got else None
+    check(got == m.group(2).strip(), f'{m.group(1)} description', f'실제: {got}')
+
+# 11. 첫 화면의 원문 페이지 링크 수(업종·질문·브랜드)와 공유 그림 수
+for m in re.finditer(r'원문 페이지 링크 ([\d,]+)개\(업종 (\d+), 질문 (\d+), 브랜드 (\d+)\)', readme):
+    got = [len(re.findall(rf'href="https://www\.genrank\.com/ko-kr/{k}/', home)) for k in 'cqe']
+    want = [int(x.replace(',', '')) for x in m.groups()]
+    check(want == [sum(got)] + got, f'첫 화면 원문 페이지 링크 {m.group(0)}', f'실제 {sum(got)}개(업종 {got[0]}, 질문 {got[1]}, 브랜드 {got[2]})')
+og_n = len(json.loads((SITE / 'og-pages.json').read_text(encoding='utf-8'))['items'])
+for m in re.finditer(r'`og:image`\(([\d,]+)개\)', readme):
+    check(int(m.group(1).replace(',', '')) == og_n, f'공유 그림 {m.group(1)}개', f'만든 목록 {og_n:,}개')
+
+# 12. 화면 글 표: 글 조각이 코드에 그대로 있음 (앞의 '(…)' 설명은 빼고, '…'은 값이 들어가는 자리)
+src = ''.join((ROOT / f).read_text(encoding='utf-8') for f in ('js/app.js', 'js/views.js', 'tools/build_site.mjs'))
+sec = readme.split('## 빈 결과, 느린 응답, API 오류일 때 화면 글', 1)
+n_say = 0
+if len(sec) == 2:
+    for row in re.findall(r'^\| (?!상황|---)[^|]+\| (.+?) \|$', sec[1].split('\n## ', 1)[0], re.M):
+        for say in row.split(' / '):
+            say = re.sub(r'^\([^)]*\)\s*', '', say.strip())
+            parts = [x.strip() for x in say.split('…') if x.strip()]
+            n_say += 1
+            check(parts and all(x in src for x in parts), f'화면 글 「{say[:30]}…」이 코드에 있음', '코드에서 못 찾음: ' + '; '.join(x for x in parts if x not in src))
+check(n_say >= 6, f'화면 글 표에서 글 {n_say}개를 찾음', '표를 못 찾음')
 
 check(refs > 0, f'README가 가리키는 코드 줄 {refs}곳을 찾음', '하나도 못 찾음')
 fails = results.count(False)

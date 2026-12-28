@@ -1341,7 +1341,7 @@
     // 첫 화면: 질문 하나, AI 하나. 답이 최근에 바뀐 적 있는 것 가운데 값이 가장 고르게 나뉜 것.
     function predictHero(ctx) {
       if (!PD || isPractice(ctx)) return '';
-      return predictCard(ctx, PD.featured(PD.NEXT, 1)[0], '다음 주 AI의 답 맞히기');
+      return predictCard(ctx, PD.featured(PD.NEXT, 1)[0], '다음 주 AI의 답 맞히기', { home: true });
     }
     // 첫 화면: 다음 주 답이 갈리는 질문 몇 개 더 (업종마다 하나, 첫 카드와 다른 것). 누르면 그 질문의 AI 6곳 시장으로
     function predictMore(ctx, n = 5) {
@@ -1519,9 +1519,11 @@
         <div class="week-head"><h2 class="sec-title" id="predict-title">${esc(title)}${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="ask pd-ask"><small>${esc(opts.label || `GenRank.com이 매주 AI ${N_AI}곳에 묻는 ${c ? c.name + ' ' : ''}질문`)}</small>‘${esc(mk.q.text)}’</p>
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
-        ${pdHist(mk)}
-        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
         ${pdOpts(mk, { closed })}
+        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일 아침에 결과가 나와요.${opts.home ? ' 그때까지 날마다 바뀌는 ‘오늘의 5문제’로 지난주 답을 맞혀 볼 수 있어요.' : ''}`}</p>
+        <p class="pd-hist-head">지난 ${PD.strip(mk.q, mk.mi, mk.T, 6).length}주 ${esc(aiName(mk.mi))}의 첫 번째 답</p>
+        ${pdHist(mk)}
+        ${opts.home ? `<p class="pd-note pd-why">${esc(introLine())}</p>` : ''}
         ${pdTrend(mk)}
         ${pdLag() ? `<p class="pd-note">${esc(pdLag().trim())}</p>` : ''}
         <div data-slot="pd-mine">${predictMine([])}</div>
@@ -1647,9 +1649,9 @@
       </section>`;
     }
 
-    // 처음 온 사람: 한 줄 소개 → 다음 주 AI의 답 맞히기(보기를 누르면 바로 예측) → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
+    // 처음 온 사람: 제목 한 줄 → 다음 주 AI의 답 맞히기(질문 바로 아래 보기, 누르면 바로 예측. 설명과 지난 답은 보기 아래) → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
     // 설명 창을 저절로 띄우지 않습니다. 사용법은 '이렇게 해요'와 그 아래 그림 보기 버튼에 있습니다.
-    // 첫 화면 소개 한 줄: 같은 질문에도 AI의 첫 번째 답이 얼마나 자주 바뀌는지 (질문별 기록이 없으면 하는 일만)
+    // 첫 화면 예측 칸 보기 아래 한 줄: 같은 질문에도 AI의 첫 번째 답이 얼마나 자주 바뀌는지 (질문별 기록이 없으면 하는 일만)
     function introLine() {
       const sp = PD && LAST >= 2 ? PD.churnSpan(1, LAST) : null;
       const k = sp && sp.n >= 100 ? Math.round(sp.share * 10) : 0;
@@ -1664,7 +1666,6 @@
       <section class="intro">
         <div class="intro-top"><div class="intro-brand">${ICON.logo}<span>AI 브랜드 증시</span></div>${vixTicker()}</div>
         <h1>다음 주 AI의 답을 미리 사는 증시</h1>
-        <p>${esc(introLine())}</p>
       </section>
       ${cols(`${predictHero(ctx)}
       ${vixPanel(ctx)}
