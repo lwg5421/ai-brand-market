@@ -1656,8 +1656,8 @@
       const sp = PD && LAST >= 2 ? PD.churnSpan(1, LAST) : null;
       const k = sp && sp.n >= 100 ? Math.round(sp.share * 10) : 0;
       return k >= 1 && k <= 9
-        ? `같은 질문에도 AI가 첫 번째로 말하는 브랜드는 매주 10개 중 ${k}개꼴로 바뀌어요. 다음 주 답을 미리 사 보세요.`
-        : `GenRank.com이 매주 AI ${N_AI}곳에 같은 질문을 다시 물어요. 다음 주 AI의 답을 미리 사 보세요.`;
+        ? `같은 질문에도 AI가 첫 번째로 말하는 브랜드는 매주 10개 중 ${k}개꼴로 바뀌어요.`
+        : `GenRank.com이 매주 AI ${N_AI}곳에 같은 질문을 다시 물어요.`;
     }
     function viewHomeGuest(opts = {}) {
       const ctx = opts.ctx || guestCtx();
