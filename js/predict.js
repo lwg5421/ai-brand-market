@@ -351,6 +351,50 @@
       }
       return out.sort((x, y) => y.k - x.k || y.o.px - x.o.px || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi);
     }
+    // 첫 화면 맨 위 시장: 다른 AI가 가장 많이(되도록 모두) 먼저 말한 답이 아직 안 옮겨 온 시장 가운데 보기 이름이 깔끔하고(featured와 같은 조건)
+    // 그 보기 값이 지난 기록의 비율(spread)에 가장 가까운 것 → spreading()의 한 줄 또는 null
+    const HERO = new Map();
+    function spreadHero(T = NEXT) {
+      if (HERO.has(T)) return HERO.get(T);
+      const list = spreading(T, 3).filter((x) => {
+        const named = x.mk.opts.filter((o) => o.k !== OTHER);
+        return named.length >= 2 && named[0].id && !named.some((o) => o.name.length > 14 || /[()]/.test(o.name)) && !overlap(named.map((o) => o.name));
+      });
+      let best = null;
+      if (list.length) {
+        const b = spread().bins[list[0].k];
+        const want = b && b.n ? (b.win / b.n) * 10000 : 5000;
+        best = list.filter((x) => x.k === list[0].k)
+          .sort((x, y) => Math.abs(x.o.px - want) - Math.abs(y.o.px - want) || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi)[0];
+      }
+      HERO.set(T, best);
+      return best;
+    }
+    // 옮는 답이 값에 이미 들어가 있는지: 지난 주들의 시장을 그때까지의 답만으로 다시 매겨, 다른 AI k곳이 먼저 말한 보기(spreadOpt)의
+    // 수(n), 값의 합(px), 실제로 맞은 수(win)를 k마다 셉니다 (calibration()과 같은 정산) → { bins: [{ k, n, px, win }], weeks }
+    let SPCAL = PRE_STATS && PRE_STATS.spreadCalib && Array.isArray(PRE_STATS.spreadCalib.bins) ? PRE_STATS.spreadCalib : null;
+    function spreadCalib() {
+      if (SPCAL) return SPCAL;
+      const bins = Array.from({ length: models.length }, (_, k) => ({ k, n: 0, px: 0, win: 0 }));
+      let weeks = 0;
+      for (let T = 1; T <= LAST; T++) {
+        let any = false;
+        for (const q of QS) {
+          for (let mi = 0; mi < models.length; mi++) {
+            const mk = market(q, mi, T);
+            const s = mk && spreadOpt(mk, 1);
+            const r = s && settle(q, mi, T, [s.o.k]);
+            if (!r) continue;
+            any = true;
+            const b = bins[Math.min(models.length - 1, s.k)];
+            b.n++; b.px += s.o.px; if (r.pay[s.o.k] > 0) b.win++;
+          }
+        }
+        if (any) weeks++;
+      }
+      SPCAL = { bins, weeks };
+      return SPCAL;
+    }
 
     /* ---------- AI 변덕 지수 ---------- */
     // 그 주에 첫 번째 답이 지난주와 하나도 겹치지 않은 (질문, AI) 쌍의 비율 × 100, 소수 한 자리 (churn()과 같은 셈).
@@ -617,7 +661,7 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,

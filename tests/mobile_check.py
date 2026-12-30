@@ -142,8 +142,10 @@ LAYOUT = r"""() => {
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
     ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
+    spWho: y(q('.predict .pd-sp-who')), spDots: [...document.querySelectorAll('.predict .pd-sp-who .sp-dots i')].map((e) => (e.classList.contains('me') ? '◎' : e.classList.contains('on') ? '●' : '○')).join(''),
+    spWhoText: txt(q('.predict .pd-sp-who')),
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
-    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li > span')].map(txt),
+    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden]) > span')].map(txt),
     note: y(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
@@ -160,39 +162,30 @@ def cols(s):
     return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
 
 
-def drawing(L, w, h, cells=16):
-    """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓습니다."""
+def drawing(L, w, h, cells=10):
+    """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓고, 아래 탭 위에 다 보이는 칸만 그립니다."""
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
-    out = [f'{w}×{h} 첫 화면 배치 (y 위치 px, 잰 값)']
-    row = lambda y, t: out.append(f'{y:>8}  {t}')
-    row(sp(L['top']), f"로고 | {L['tick']}")
-    row(sp(L['h1']), f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}")
-    if L['lead']:
-        row(sp(L['lead']), f"소개 {L['leadLines']}줄 {L['leadFont']}")
-    row(f"{L['card'][0]}~", f"┌ 예측 칸 (안쪽 {L['pad'][0]}·{L['pad'][1]})")
+    out = [f'{w}×{h} 첫 화면 (y 위치 px, 브라우저로 잰 값)']
+    row = lambda y, t: out.append(f'{y:>7}  {t}')
     nw = max([cols(o['name']) for o in L['opts']] or [0])
-    opts = []
-    for o in L['opts']:
+    items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
+             (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
+             (L['ask'], f"질문(민트 바탕) {L['askText']}"),
+             (L['spWho'], f"{L['spDots']} {L['spWhoText']}"),
+             (L['who'], f"{L['whoText']} {L['whoFont']}"),
+             (L['note'], f"안내 {L['noteLines']}줄 {L['noteFont']}"),
+             (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}"),
+             (L['basis'], f"접어 둠: {L['basisText']}"),
+             (L['mine'], f"고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"),
+             (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
+    for k, o in enumerate(L['opts']):
         n = max(0, min(cells, round(o['p'] * cells)))
-        opts.append(f"│ [{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]")
-    items = [(L['title'], [f"│ {L['titleText']} | {L['week']}"]),
-             (L['ask'], [f"│ 질문(민트 바탕) {L['askText']}"]),
-             (L['who'], [f"│ {L['whoText']} {L['whoFont']}"]),
-             (L['note'], [f"│ 안내 {L['noteLines']}줄 {L['noteFont']}"]),
-             (L['hist'], [f"│ 지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}"]),
-             (L['basis'], [f"│ 접어 둠: {L['basisText']}"]),
-             (L['mine'], [f"│ 고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"]),
-             (L['acts'], [f"│ {' '.join('[' + t + ']' for t in L['actsText'])}"])]
-    if L['opts']:
-        items.append(([L['opts'][0]['y'][0], L['opts'][-1]['y'][1]], None))
-    # 아래 탭 위에 다 보이는 칸만 그림
-    for y, lines_ in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
-        if lines_ is None:
-            for o, t in zip(L['opts'], opts):
-                row(sp(o['y']), t)
-            row('', f"│ 보기 높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}")
-        else:
-            row(sp(y), lines_[0])
+        t = f"[{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]"
+        if k == 0:
+            t += f"  높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}"
+        items.append((o['y'], t))
+    for y, t in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
+        row(sp(y), t)
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
     return out
 

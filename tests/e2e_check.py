@@ -470,7 +470,7 @@ if _QF:
     check(all('id="predict"' in raw(f"q/{s}/") for s in _ml), "그 질문 페이지마다 다음 주 AI 시장(#predict)이 있음")
     _k = int(_sch / _sn * 10 + 0.5)
     check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
-    check("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원'")
+    check("누르면 가상 돈으로 사요. 맞으면 1만 원" in _pd, "첫 화면 보기 바로 위에 '누르면 가상 돈으로 사요. 맞으면 1만 원'")
     check('class="pd-mine-empty"' in _pd and "알림" in _pd and "친구에게 내기" in _pd, "첫 화면 보기 아래에 고른 뒤 할 일(월요일 아침 알림, 친구에게 내기) 한 줄")
     check("<h1>다음 주 AI의 답을 미리 사는 증시</h1>" in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,
           "첫 화면 제목과 페이지 제목: '다음 주 AI의 답을 미리 사는 증시'")
@@ -1047,8 +1047,8 @@ const load=(f,n)=>{const c={window:{}};vm.runInNewContext(fs.readFileSync(path.j
 const CFG0=require(path.join(R,'js/config.js')),E=require(path.join(R,'js/engine.js')),Vw=require(path.join(R,'js/views.js')),P=require(path.join(R,'js/predict.js'));
 const D=load('data/market.js','MARKET_DATA');const bp=path.join(R,'data/balance.js');const B=fs.existsSync(bp)?load('data/balance.js','BALANCE_BY_CAT'):null;
 const CFG=Object.assign({},CFG0,{gammaByCat:(B&&B.gamma)||{}});const M=E.createMarket(D,CFG);
-const PD=Vw.create({DATA:D,CFG,E,M,Predict:P,root:'./',server:false,prerender:true}).PD;
-const hm=PD.featured(PD.NEXT,1)[0];let ok=false;
+const VV=Vw.create({DATA:D,CFG,E,M,Predict:P,root:'./',server:false,prerender:true});const PD=VV.PD;
+const hm=VV.heroMarket();let ok=false;
 if(hm)for(let mi=0;mi<D.models.length;mi++){if(mi===hm.mi)continue;const mk=PD.market(hm.q,mi,PD.LAST);if(!mk)continue;
 const named=mk.opts.filter(o=>o.k!==PD.OTHER);const r=named.length>=2?PD.settle(hm.q,mi,PD.LAST,named.map(o=>o.k)):null;
 const s=PD.said(mk.q,mk.mi,mk.T);if(r&&!r.winners.includes(PD.OTHER)&&s&&s.say)ok=true;}

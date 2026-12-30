@@ -88,8 +88,8 @@ add('값 검사 (비교 표)', String.raw`지난 \d+주 검사: 3,000원대 보�
 add('값 검사 (자세히)', String.raw`지난 \d+주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 \d+%, 3,000원대 \d+%, 5,000원대 \d+%, 7,000원대 \d+%, 9,000원대 \d+%였습니다\(보기 [\d,]+개\)`,
   `지난 ${cal.weeks}주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 ${bin(1)}%, 3,000원대 ${bin(3)}%, 5,000원대 ${bin(5)}%, 7,000원대 ${bin(7)}%, 9,000원대 ${bin(9)}%였습니다(보기 ${num(cal.bins.reduce((a, b) => a + b.n, 0))}개)`);
 
-// 첫 화면 카드 (predictHero = featured 첫째)
-const hero = PD.featured(PD.NEXT, 1)[0];
+// 첫 화면 카드 (predictHero = heroMarket: 옮겨 갈 답이 있는 시장, 없으면 featured 첫째)
+const hero = V.heroMarket();
 if (hero) {
   const ai = V.aiName(hero.mi);
   const top = hero.opts[0];
@@ -181,9 +181,20 @@ if (sb.length >= 3) {
     `지난주 다른 AI ${top.k}곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 ${sr(top)}%가 첫 번째로 말했습니다. ${mid.map((b, i) => `${b.k}곳${i ? '' : '이면'} ${sr(b)}%`).join(', ')}, 아무도 말하지 않았으면 ${sr(sb[0])}%입니다(GenRank.com 기록 ${sp.weeks}번의 주간 비교, (질문, AI, 브랜드) ${num(sp.n)}건`);
   add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
   for (const b of sp.bins) add(`옮는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);
+  // 첫 화면 카드가 옮는 답 시장이면 그 예와, 옮는 답이 값에 들어가 있는지(PD.spreadCalib)
+  const hs = hero && PD.spreadOpt(hero, 3);
+  if (hs) {
+    const px = hero.opts.filter((o) => o.k !== PD.OTHER && o.px >= 1000).slice(0, 3).map((o) => `${o.name} ${won(o.px)}`).join(', ');
+    add('첫 화면 옮는 답 예', String.raw`위 질문에서 다른 AI \d+곳은 지난주 [^,]+, [^,]+만 아직 [^.]+입니다\. 값은 [^.]+\.`,
+      `위 질문에서 다른 AI ${hs.k}곳은 지난주 ${hs.o.name}, ${V.aiName(hero.mi)}만 아직 ${hs.now.join('·')}입니다. 값은 ${px}.`);
+  }
+  // 첫 화면 '이번 주 옮겨 갈 답' 첫째 (spreadList는 맨 위 질문과 같은 시장을 뺍니다)
   const ex = V.spreadList(Math.min(3, top.k), 1)[0];
-  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`‘[^’]+’에 .+?만 아직 .+?, 다른 AI \d+곳은 .+?\. 다음 주 첫 답 .+? [\d,]+원에 바로 삽니다`,
-    `‘${ex.q.text}’에 ${V.aiName(ex.mi)}만 아직 ${ex.now.join('·')}, 다른 AI ${ex.k}곳은 ${ex.o.name}. 다음 주 첫 답 ${ex.o.name} ${won(ex.o.px)}에 바로 삽니다`);
+  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`\[다음 주 첫 답 [^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[다음 주 첫 답 ${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);
+  const sc = PD.spreadCalib();
+  const cb = sc.bins[top.k];
+  if (cb && cb.n) add('옮는 답 값 검사', String.raw`지난 \d+주 시장을 다시 매기면 다른 AI \d+곳이 먼저 말한 보기는 평균 [\d,]+원이었고 \d+%가 맞았습니다\([\d,]+번`,
+    `지난 ${sc.weeks}주 시장을 다시 매기면 다른 AI ${top.k}곳이 먼저 말한 보기는 평균 ${won(Math.round(cb.px / cb.n))}이었고 ${Math.round((cb.win / cb.n) * 100)}%가 맞았습니다(${num(cb.n)}번`);
 }
 
 if (process.argv.includes('--json')) process.stdout.write(JSON.stringify(out));

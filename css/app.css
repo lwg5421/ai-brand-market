@@ -1809,6 +1809,7 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .sp-dots i.on { background: var(--ai); }
 .sp-dots i.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .sp-buy { width: 100%; }
+.predict .pd-sp-who { margin: 12px 0 0; }
 .vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-more { margin-top: 18px; }
 a.vix-tick { position: relative; text-decoration: none; }

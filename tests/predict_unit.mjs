@@ -379,3 +379,31 @@ test('옮는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 �
   const R = Predict.create({ DATA: { models: MODELS, questions: [q2] }, M: M2 });
   assert.equal(R.spreadOpt(R.market(q2, 0, R.NEXT), 1), null);
 });
+
+test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 시장(spreadHero)', () => {
+  // A는 0~5주 X, 6~8주 Y. B·C는 늘 Y → 6주 A 시장의 Y는 다른 AI 2곳이 먼저 말한 보기이고 맞음. 그 전 주들은 틀림
+  const late = [0, 0, 0, 0, 0, 0, 1, 1, 1];
+  const ys = [1, 1, 1, 1, 1, 1, 1, 1, 1];
+  const { P, q } = setup([late, ys, ys]);
+  const c = P.spreadCalib();
+  const opened = [];
+  for (let T = 1; T <= P.LAST; T++) { const s = P.spreadOpt(P.market(q, 0, T), 1); if (s) opened.push([T, s.k]); }
+  assert.ok(opened.length >= 2 && opened.every(([, k]) => k === 2), '6주까지 A 시장마다 Y는 다른 AI 2곳');
+  assert.equal(c.bins[2].n, opened.length);
+  assert.equal(c.bins[2].win, 1, '6주에 A가 Y로 옮겨 와 한 번 맞음');
+  assert.ok(c.bins[2].px / c.bins[2].n >= 100 && c.bins[2].px / c.bins[2].n <= 9900);
+  assert.equal(c.bins[1].win, 0, 'B·C 시장의 X(A만 말함)는 맞은 적 없음');
+  // 데이터에 미리 센 값이 있고 규칙이 같으면 그것을 씀
+  const fake = { bins: [{ k: 0, n: 0, px: 0, win: 0 }, { k: 1, n: 9, px: 9000, win: 1 }], weeks: 7 };
+  const M0 = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
+  const P2 = Predict.create({ DATA: { models: MODELS, questions: [q], predictStats: { key: Predict.STATS_KEY, spreadCalib: fake } }, M: M0 });
+  assert.equal(P2.spreadCalib(), fake);
+
+  // 맨 위 시장은 다른 AI 3곳 이상이 먼저 말한 보기가 있을 때만: AI 3곳이면 없음, 4곳(A만 X)이면 A 시장
+  assert.equal(setup([steady, ys, ys]).P.spreadHero(), null);
+  const M4 = [...MODELS, { id: 'ai/d', name: 'D' }];
+  const q4 = { slug: 'q4', cat: 'c1', text: '질문 넷', answers: [], first: { e: E, m: [steady, ys, ys, ys] } };
+  const P4 = Predict.create({ DATA: { models: M4, questions: [q4] }, M: M0 });
+  const h = P4.spreadHero();
+  assert.deepEqual(h && [h.mi, h.o.name, h.k, h.now], [0, 'Y', 3, ['X']]);
+});

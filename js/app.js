@@ -1958,6 +1958,9 @@
       for (let i = 0; i < items.length - 1 && items[i].offsetTop < last.offsetTop; i++) { items[i].hidden = true; shown--; }
       const label = ol.getAttribute('aria-label');
       if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
+      // 보기 위 머리글('지난 6주 …의 첫 번째 답')도 보이는 칸 수에 맞춤
+      const head = ol.previousElementSibling;
+      if (head && head.classList.contains('pd-hist-head')) head.textContent = head.textContent.replace(/지난 \d+주/, `지난 ${shown}주`);
     });
   }
   // 위 '뒤로'(<): 이 사이트의 다른 화면에서 왔으면 온 곳으로(브라우저 뒤로), 링크로 바로 열었으면 한 단계 위 화면으로
@@ -2178,7 +2181,7 @@
     if (!PD) return;
     // 어디서 열든 같은 오늘의 5문제. 첫 문제는 첫 화면 카드의 질문(지난주 시점으로 다시 만든 값)인데, 카드에는 그 AI의
     // 지난주 답이 보이므로 같은 질문의 다른 AI로 (실제 답이 보기에 있고 그 AI가 한 문장이 있는 것들을 날마다 돌아가며).
-    const hm = PD.featured(PD.NEXT, 1)[0] || null;
+    const hm = V.heroMarket() || null;
     const q0 = hm ? hm.q : null;
     const m0 = hm ? hm.mi : -1;
     const today = dayKey();
