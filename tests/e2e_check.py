@@ -370,6 +370,12 @@ if _QF:
           and _spgot == _swant and len(_spbtn) >= 3 and _spok and "spread/</loc>" in (ROOT / "_site" / "sitemap.xml").read_text(encoding="utf-8")
           and 'href="./spread/"' in home_html,
           f"옮는 답 페이지 /spread/: 제목 「{_sptitle[:40]}…」, 막대가 데이터와 같고, 옮겨 갈 답 {len(_spbtn)}개 모두 다른 AI 3곳 이상이 먼저 말한 답, sitemap·첫 화면 버튼에서 감")
+    # 지난주 기록(그 전 답만으로 고른 옮겨 갈 답 중 실제로 옮겨 간 수)과 값 검사 줄이 첫 화면과 /spread/에 같은 숫자로
+    _rec = re.findall(r'<p class="pd-note sp-record">지난주 기록: [^<]*?옮겨 갈 답 ([\d,]+)개 가운데 ([\d,]+)개\((\d+)%\)', home_html + _sph)
+    _cal = re.findall(r'<p class="pd-note sp-calib">값에도 이 비율이 들어 있어요\. [^<]*?평균 ([\d,]+)원이었고, 실제로 (\d+)%가 맞았어요', home_html + _sph)
+    _rn = [int(x.replace(",", "")) for x in _rec[0]] if _rec else []
+    check(len(_rec) == 2 and _rec[0] == _rec[1] and _rn[1] <= _rn[0] and round(_rn[1] * 100 / _rn[0]) == _rn[2] and len(_cal) == 2 and _cal[0] == _cal[1],
+          f"옮는 답 지난주 기록과 값 검사 줄이 첫 화면·/spread/에 같은 숫자로 ({_rec[:1]}, {_cal[:1]})")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)

@@ -406,4 +406,14 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const P4 = Predict.create({ DATA: { models: M4, questions: [q4] }, M: M0 });
   const h = P4.spreadHero();
   assert.deepEqual(h && [h.mi, h.o.name, h.k, h.now], [0, 'Y', 3, ['X']]);
+
+  // 지난주 기록(spreadRecord): 마지막 주 시장에서 고른 옮겨 갈 답이 그 주에 실제로 옮겨 갔는지
+  assert.deepEqual(P4.spreadRecord(P4.LAST).bins[3], { k: 3, n: 1, win: 0 }, 'A는 마지막 주에도 X');
+  const q5 = { slug: 'q5', cat: 'c1', text: '질문 다섯', answers: [], first: { e: E, m: [[0, 0, 0, 0, 0, 0, 0, 0, 1], ys, ys, ys] } };
+  const P5 = Predict.create({ DATA: { models: M4, questions: [q5] }, M: M0 });
+  const r5 = P5.spreadRecord(P5.LAST);
+  assert.deepEqual([r5.n, r5.win, r5.bins[3].win], [1, 1, 1], '마지막 주에 A가 Y로 옮겨 옴');
+  const pre = { T: P5.LAST, n: 7, win: 3, bins: [] };
+  const P6 = Predict.create({ DATA: { models: M4, questions: [q5], predictStats: { key: Predict.STATS_KEY, spreadRecord: pre } }, M: M0 });
+  assert.equal(P6.spreadRecord(P6.LAST), pre, '데이터에 미리 센 마지막 주 기록을 씀');
 });

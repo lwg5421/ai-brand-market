@@ -146,7 +146,7 @@ LAYOUT = r"""() => {
     spWhoText: txt(q('.predict .pd-sp-who')),
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
     hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden]) > span')].map(txt),
-    note: y(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
+    note: y(q('.predict .pd-lead')), noteText: txt(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
@@ -165,16 +165,17 @@ def cols(s):
 def drawing(L, w, h, cells=10):
     """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓고, 아래 탭 위에 다 보이는 칸만 그립니다."""
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
-    out = [f'{w}×{h} 첫 화면 (y 위치 px, 브라우저로 잰 값)']
+    out = [f'{w}×{h} 첫 화면 (y 위치 px)']
     row = lambda y, t: out.append(f'{y:>7}  {t}')
     nw = max([cols(o['name']) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
+             (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
              (L['ask'], f"질문(민트 바탕) {L['askText']}"),
              (L['spWho'], f"{L['spDots']} {L['spWhoText']}"),
              (L['who'], f"{L['whoText']} {L['whoFont']}"),
-             (L['note'], f"안내 {L['noteLines']}줄 {L['noteFont']}"),
-             (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}"),
+             (L['note'], f"안내({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
+             (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' → '.join(L['histNames'])}"),
              (L['basis'], f"접어 둠: {L['basisText']}"),
              (L['mine'], f"고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
@@ -247,7 +248,7 @@ with sync_playwright() as p:
     browser.close()
 server.shutdown()
 
-sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개의 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
+sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
             f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
 design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
                f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")

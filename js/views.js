@@ -1439,6 +1439,13 @@
         </li>`;
     const spBuyNote = () => `<p class="pd-note">누르면 가상 돈으로 사요. 맞으면 1만 원, 결과는 월요일 아침에 나와요.</p>`;
     const SP_CAVEAT = '서로 베낀 것인지, 같은 자료를 보고 같은 쪽으로 움직인 것인지는 이 기록만으로는 알 수 없어요.';
+    // 지난주 기록: 그 전 주까지의 답만으로 고른 옮겨 갈 답이 마지막 측정에서 실제로 옮겨 갔는지 (PD.spreadRecord)
+    function spRecord() {
+      const r = PD.spreadRecord(LAST);
+      if (!r || r.n < SPREAD_MIN) return '';
+      const top = [...r.bins].reverse().find((b) => b.n >= 10);
+      return `<p class="pd-note sp-record">지난주 기록: ${esc(weekDate(M.weeks[LAST]))} 주 측정 전의 답만으로 고른 옮겨 갈 답 ${num(r.n)}개 가운데 ${num(r.win)}개(${Math.round((r.win / r.n) * 100)}%)가 실제로 옮겨 갔어요.${top ? ` 다른 AI ${top.k}곳${top.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답은 ${num(top.n)}개 가운데 ${num(top.win)}개였어요.` : ''}</p>`;
+    }
     // 보기 값에 이 비율이 들어 있는지: 지난 주들의 시장을 다시 매겨, 다른 AI k곳이 먼저 말한 보기의 평균 값과 실제로 맞은 비율 (PD.spreadCalib)
     function spCalib(k) {
       const c = PD.spreadCalib();
@@ -1456,6 +1463,7 @@
       return `<section class="sec spread" id="spread" aria-labelledby="spread-title">
         <div class="week-head"><h2 class="sec-title" id="spread-title">AI끼리 옮는 답</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${spreadHead(st)}
+        ${spRecord()}
         ${list.length ? `<h3 class="vix-sub">이번 주 옮겨 갈 답</h3>
         <ul class="sp-list">${list.map(spreadRow).join('')}</ul>
         ${spBuyNote()}` : ''}
@@ -1482,6 +1490,7 @@
         <section class="sec spread" id="spread" aria-labelledby="spread-title">
           <div class="week-head"><h1 class="vix-h1" id="spread-title">AI끼리 옮는 답</h1><span class="week-date">${esc(measured(LAST))}</span></div>
           ${spreadHead(st)}
+          ${spRecord()}
           ${spCalib(st.top.k)}
           <div class="pd-actions"><button class="btn small soft" type="button" data-action="sp-share">이 발견 공유하기</button></div>
         </section>

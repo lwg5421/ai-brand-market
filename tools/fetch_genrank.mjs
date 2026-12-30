@@ -553,7 +553,7 @@ async function main() {
   if (questions.some((q) => q.first)) {
     const Predict = createRequire(import.meta.url)('../js/predict.js');
     const PD = Predict.create({ DATA: data, M: { weeks, last: weeks.length - 1, catByKey: new Map(categories.map((c) => [c.key, c])) } });
-    data.predictStats = { key: Predict.STATS_KEY, calibration: PD.calibration(), streaks: PD.streaks(), spreadCalib: PD.spreadCalib() };
+    data.predictStats = { key: Predict.STATS_KEY, calibration: PD.calibration(), streaks: PD.streaks(), spreadCalib: PD.spreadCalib(), spreadRecord: PD.spreadRecord() };
   }
   // AI 첫 답 배당 장부: 주마다 AI가 종목을 첫 번째로 말한 횟수 (js/engine.js countFirsts와 같은 셈).
   // 한 번 낸 주는 다시 받아도 바꾸지 않습니다. 참가자가 이미 받은 배당과 서버의 기록 검사가 어긋나지 않게

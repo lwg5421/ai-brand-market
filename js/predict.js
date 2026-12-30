@@ -370,6 +370,25 @@
       HERO.set(T, best);
       return best;
     }
+    // 지난 기록: 목표 주 T의 시장(T 전의 답만으로 만든 값)에서 spreading(T, 3)으로 고른 옮겨 갈 답이 T에 실제 첫 번째 답이었는지.
+    // → { T, n, win, bins: [{ k, n, win }] } (재지 않은 시장은 뺌). 마지막 주는 데이터 파일에 미리 세어 둔 값을 씀
+    const SPREC = new Map();
+    if (PRE_STATS && PRE_STATS.spreadRecord && PRE_STATS.spreadRecord.T === LAST) SPREC.set(LAST, PRE_STATS.spreadRecord);
+    function spreadRecord(T = LAST) {
+      if (SPREC.has(T)) return SPREC.get(T);
+      const bins = Array.from({ length: models.length }, (_, k) => ({ k, n: 0, win: 0 }));
+      let n = 0, win = 0;
+      for (const x of spreading(T, 3)) {
+        const r = settle(x.q, x.mi, T, [x.o.k]);
+        if (!r) continue;
+        const b = bins[Math.min(models.length - 1, x.k)];
+        b.n++; n++;
+        if (r.pay[x.o.k] > 0) { b.win++; win++; }
+      }
+      const out = { T, n, win, bins };
+      SPREC.set(T, out);
+      return out;
+    }
     // 옮는 답이 값에 이미 들어가 있는지: 지난 주들의 시장을 그때까지의 답만으로 다시 매겨, 다른 AI k곳이 먼저 말한 보기(spreadOpt)의
     // 수(n), 값의 합(px), 실제로 맞은 수(win)를 k마다 셉니다 (calibration()과 같은 정산) → { bins: [{ k, n, px, win }], weeks }
     let SPCAL = PRE_STATS && PRE_STATS.spreadCalib && Array.isArray(PRE_STATS.spreadCalib.bins) ? PRE_STATS.spreadCalib : null;
@@ -661,7 +680,7 @@
     return {
       PAY, OTHER, NEXT, LAST,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero, spreadRecord,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,
