@@ -1587,12 +1587,10 @@
         <p class="ask pd-ask"><small>${esc(opts.label || `GenRank.com이 매주 AI ${N_AI}곳에 묻는 ${c ? c.name + ' ' : ''}질문`)}</small>‘${esc(mk.q.text)}’</p>
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
         ${pdOpts(mk, { closed })}
-        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일 아침에 결과가 나와요.${opts.home ? ' 그때까지 날마다 바뀌는 ‘오늘의 5문제’로 지난주 답을 맞혀 볼 수 있어요.' : ''}`}</p>
+        <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원, ${esc(pdMonday())} 월요일 아침에 결과가 나와요.`}</p>
         <p class="pd-hist-head">지난 ${PD.strip(mk.q, mk.mi, mk.T, 6).length}주 ${esc(aiName(mk.mi))}의 첫 번째 답</p>
         ${pdHist(mk)}
-        ${opts.home ? `<p class="pd-note pd-why">${esc(introLine())}</p>` : ''}
-        ${pdSpread(mk)}
-        ${pdTrend(mk)}
+        ${pdBasis(mk, opts.home)}
         ${pdLag() ? `<p class="pd-note">${esc(pdLag().trim())}</p>` : ''}
         <div data-slot="pd-mine">${predictMine([])}</div>
         <div class="pd-actions">
@@ -1601,6 +1599,12 @@
         </div>
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
       </section>`;
+    }
+    // 보기 값의 근거 (첫 답이 바뀌는 비율, 옮는 답, 그 AI의 흐름). 첫 화면에서는 접어 두어, 설명을 읽지 않고 보기부터 누르게 합니다.
+    function pdBasis(mk, home) {
+      const rows = [home ? `<p class="pd-note pd-why">${esc(introLine())}</p>` : '', pdSpread(mk), pdTrend(mk)].filter(Boolean);
+      if (!home || !rows.length) return rows.join('');
+      return `<details class="pd-basis"><summary>보기 값의 근거 ${rows.length}가지</summary>${rows.join('')}</details>`;
     }
     // 질문 화면 AI마다 버릇 한 줄: 모든 질문·모든 주에서 첫 번째 답이 지난주와 달라진 비율(PD.churnSpan, 시황의 'AI마다 따로 센 비율'과 같은 셈)과
     // 답이 30쌍 이상인 AI끼리의 순서 (화면에 보이는 정수 %로 견주고, 같으면 '공동'). 30쌍이 안 되는 AI는 줄을 넣지 않습니다.

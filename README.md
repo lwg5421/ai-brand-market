@@ -4,27 +4,86 @@
 
 **이 증시를 만들어 처음 보인 것, AI 답은 옮는다:** 지난주 다른 AI 5곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 42%가 첫 번째로 말했습니다. 4곳이면 35%, 3곳 27%, 2곳 17%, 1곳 7%, 아무도 말하지 않았으면 2%입니다(GenRank.com 기록 9번의 주간 비교, (질문, AI, 브랜드) 83,912건, `js/predict.js` 292행 `spread`). 한 주 순위표나 AI끼리 견주는 화면에는 안 보이고, AI마다 주마다 첫 답을 이어 세야 보입니다. 첫 화면 'AI끼리 옮는 답'은 아직 안 바꾼 AI를 골라 줍니다. 예: ‘국내 드라마랑 예능 보기 좋은 OTT는?’에 Naver AI Briefing만 아직 넷플릭스, 다른 AI 5곳은 TVING. 다음 주 첫 답 TVING 7,200원에 바로 삽니다.
 
-**바로 해 보기: https://lwg5421.github.io/ai-brand-market/** (가입·설치 없음). 제목 바로 아래 질문과 보기 4개가 있어, 설명을 읽지 않고 보기를 누르면 그 값에 바로 삽니다. 순위를 주가로 바꾼 게임이나 이미 나온 AI 답을 맞히는 퀴즈와 달리, 아직 묻지 않은 다음 주의 첫 번째 답을 사고 GenRank.com이 다시 물은 실제 답으로 정산합니다.
+**바로 해 보기: https://lwg5421.github.io/ai-brand-market/** (가입·설치 없음). 제목 바로 아래 질문과 보기 4개가 있어, 설명을 읽지 않고 보기를 누르면 그 값에 바로 삽니다. 보기 아래 안내는 한 줄이고 값의 근거는 접어 둡니다. 순위를 주가로 바꾼 게임이나 이미 나온 AI 답을 맞히는 퀴즈와 달리, 아직 묻지 않은 다음 주의 첫 번째 답을 사고 GenRank.com이 다시 물은 실제 답으로 정산합니다.
 
-**순위 1위는 AI가 먼저 말하는 브랜드가 아니다(12월 27일 주, 질문 190개 × AI 6곳):** 업종 1위가 첫 답인 답은 18%뿐이고, 막 바뀐 첫 답은 다음 주에 원래 답 33%·그대로 37%·또 다른 답 31%로 갈립니다(`js/views.js` 1072행 `reportFacts`, 아래 '순위표에는 안 보이는 사실').
+**누가, 언제, 왜 다시 오나:** 주식 앱을 매일 여는 직장인이 토요일 밤에 다음 주 AI의 답을 고릅니다. 보기를 누르면 그 자리에 「월요일 아침 알림 넣기」「친구와 내기」 버튼이 뜹니다(`js/views.js` 1662행 `predictMine`). 월요일 아침 출근길에 열면 결과 창이 예측마다 「실제 첫 번째 답 현대 그랜저, 지난주 기아 K8에서 바뀜」과 그 AI가 한 문장, 배당의 근거를 보여 주고 다음 주 고르기로 잇습니다(`js/app.js` `revealStock`·`revealPredict`). 결과를 기다리는 동안에는 날마다 바뀌는 '오늘의 5문제'로 지난주 답을 맞힙니다(2142행 `seeded`).
 
-**누가, 언제, 왜 다시 오나:** 주식 앱을 매일 여는 직장인이 토요일 밤에 다음 주 AI의 답을 고릅니다. 보기를 누르면 그 자리에 「월요일 아침 알림 넣기」「친구와 내기」 버튼이 뜹니다(`js/views.js` 1658행 `predictMine`). 월요일 아침 출근길에 열면 결과 창이 예측마다 「실제 첫 번째 답 현대 그랜저, 지난주 기아 K8에서 바뀜」과 그 AI가 한 문장, 배당의 근거를 보여 주고 다음 주 고르기로 잇습니다(`js/app.js` `revealStock`·`revealPredict`). 결과를 기다리는 동안에는 날마다 바뀌는 '오늘의 5문제'로 지난주 답을 맞힙니다(2142행 `seeded`).
+## 실행 방법과 쓰는 GenRank.com API
 
-## 근거 요약: 잰 값과 코드 줄
+```sh
+node tools/build_site.mjs && python -m http.server 8000 -d _site   # 키 없이 http://localhost:8000 (받아 둔 데이터 data/market.js)
+npm run refresh   # 새 주가 있을 때만 받아 다시 만들기 (키는 환경변수 GENRANK_API_KEY)
+npm run test:e2e && npm run test:mobile && npm run test:readme
+```
 
-- **휴대폰:** `tests/mobile_check.py`가 360·390·430px 실제 브라우저에서 잰 값입니다. 아래 두 줄과 배치 그림이 README와 한 줄이라도 다르면 그 시험이 실패합니다.
-  ```text
-  요약: 페이지 5종 × 폭 3가지, 누르는 곳 432개의 가장 작은 변 44px, 가장 작은 글자 12px(12px 미만 0곳), 가장 낮은 명암비 4.56:1, CLS 최대 0.000
-  디자인: 유리 효과 0곳, 색 있는 그라데이션 0곳(무채색 페이드 cta-bar), 두꺼운 한쪽 색 띠 0곳, 화면 이모지 0개, 카드·숫자 상자 격자 0곳, 글꼴 Pretendard Variable
-  ```
-- **빈 결과·느린 응답·API 오류:** 데이터를 못 받으면 「데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.」(`js/app.js` 27행 `role="alert"`), 8초 넘게 안 오면 「데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요.」(`tools/build_site.mjs` 83행 `SLOW_NOTE`), 검색 결과가 없으면 「‘…’에 맞는 브랜드나 업종이 없어요.」(`js/views.js` 474행 `search-empty`), API 오류로 새 주를 못 받으면 「이번 주 결과가 아직 들어오지 않아 … 측정 시세로 거래해요.」(213행 `isStale`). `tests/e2e_check.py`가 세 경우를 일부러 만들어 화면 글을 확인합니다(아래 표).
-- **GenRank.com 원문 링크:** 데이터 칸마다 근거 줄(`js/views.js` 205행 `srcLine`)이 그 데이터가 나온 질문(`/ko-kr/q/{slug}`), 업종(`/ko-kr/c/{key}`), 브랜드(`/ko-kr/e/{이름}`) 페이지로 갑니다. 첫 화면 HTML에만 원문 페이지 링크 51개(업종 26, 질문 15, 브랜드 10).
-- **주소마다 제목·설명·그림:** 업종·종목·질문 페이지 1,009개와 지수 페이지가 따로 열리는 HTML이고(`sitemap.xml`에 1,011개), 페이지마다 `<title>`, `description`, 그 페이지 내용으로 그린 `og:image`(1,010개)가 다릅니다(아래 표).
-- **새 주 갱신:** 응답은 `tools/cache/`에 ETag와 두어 304면 다시 쓰고, `npm run refresh`는 `tools/fetch_genrank.mjs` 288행 `--if-new`로 `/runs`의 완료된 최신 주가 지금 데이터보다 새로울 때만 다시 받아 사이트를 다시 만듭니다. 데이터 옆에는 측정 주를 적습니다.
+`tools/fetch_genrank.mjs`가 GET으로 부르는 경로(앞은 행 번호)입니다. 업종 순위 기록은 시세, 질문의 주별 첫 답은 보기·값·정산, 답 문장은 결과 창이 됩니다. 응답은 `tools/cache/`에 ETag와 두어 304면 다시 쓰고, `npm run refresh`는 `/runs`의 완료된 최신 주가 지금 데이터보다 새로울 때만 다시 받습니다. 키는 환경변수나 저장소 밖 `genrank.env`에서만 읽습니다.
+
+```js
+// tools/fetch_genrank.mjs
+27    const BASE = 'https://www.genrank.com/api/v2';
+108   if (res.status === 304 && cached) {
+289   const runs = await api('/runs', { weeks: 2 }, { fresh: true });
+300   const modelsRes = await api('/models');
+305   const { categories: allCats } = await api('/categories', { limit: 1000 });
+331   const history = await api(`/categories/${key}/history`, { weeks: WEEKS, top: 50 });
+332   const matrix = await api(`/categories/${key}/matrix`, { limit: STOCK_TOP });
+333   const qs = await api(`/categories/${key}/questions`, { limit: 50 });
+436   const r = await api('/questions/results', { slugs: slugs.slice(i, i + 50).join(',') });
+507   try { h = await api(`/questions/${q.slug}/history`, { weeks: HIST_WEEKS }); }
+```
+
+## 근거: 실제 코드 줄과 잰 값
+
+**휴대폰과 디자인:** 휴대폰 한 칸(`.app` 최대 480px)으로 짜고 1024px부터 두 칸으로 넓힙니다. 아래 두 줄은 `tests/mobile_check.py`가 360·390·430px 실제 브라우저에서 잰 값이고, README와 한 줄이라도 다르면 그 시험이 실패합니다.
+```text
+요약: 페이지 5종 × 폭 3가지, 누르는 곳 435개의 가장 작은 변 44px, 가장 작은 글자 12px(12px 미만 0곳), 가장 낮은 명암비 4.56:1, CLS 최대 0.000
+디자인: 유리 효과 0곳, 색 있는 그라데이션 0곳(무채색 페이드 cta-bar), 두꺼운 한쪽 색 띠 0곳, 화면 이모지 0개, 카드·숫자 상자 격자 0곳, 글꼴 Pretendard Variable
+```
+`css/app.css`(앞은 행 번호): 상승 빨강·하락 파랑은 국내 증시 관례, AI가 한 답과 측정은 민트, 보기는 값만큼 옅은 막대를 깐 호가창 모양입니다.
+```css
+12~17  --rise: #d9303a; --fall: #2c64e3; --ai: #087a67;
+67~71  .app { max-width: 480px; padding-bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom)); }
+114  @media (max-width: 340px) { .topbar h1, .topbar .topbar-title { font-size: var(--fs-md); -webkit-line-clamp: 3; line-clamp: 3; } }
+688~698  @media (min-width: 1024px) { .app, .app.has-cta { max-width: none; margin: 0 var(--right) 0 var(--side); } }
+1686  .pd-opt { min-height: 46px; font-size: var(--fs-md); }
+```
+
+**주소마다 따로 열리는 페이지와 제목·설명·그림:** 업종·종목·질문 페이지 1,009개와 지수 페이지가 내용이 든 HTML로 따로 열리고(`sitemap.xml`에 1,011개, noindex·robots 차단 없음), 페이지마다 `<title>`, `description`, 그 페이지 내용으로 그린 `og:image`(1,010개)가 다릅니다(아래 표).
+```js
+// js/views.js
+170   cat: (key) => `c/${key}/`,
+171   stock: (s) => `c/${s.cat}/${slugOf(s)}/`,
+172   question: (slug) => `q/${slug}/`,
+// tools/build_site.mjs
+99    <title>${esc(meta.title)}</title>
+100   <meta name="description" content="${esc(meta.description)}">
+109   <meta property="og:image" content="${esc(SITE + og)}">
+144   write(rel ? rel + 'index.html' : 'index.html', html);
+182   meta: V0.meta('cat', c.key),
+```
+
+**데이터 옆 GenRank.com 원문 링크:** 데이터 칸마다 아래에 근거 줄을 달아, 그 데이터가 나온 질문(`/ko-kr/q/{slug}`), 업종(`/ko-kr/c/{key}`), 브랜드(`/ko-kr/e/{이름}`) 페이지로 갑니다. 첫 화면 HTML에만 원문 페이지 링크 51개(업종 26, 질문 15, 브랜드 10).
+```js
+// js/views.js
+205   function srcLine(ctx, label, pairs) {
+207   const a = pairs.filter((p) => p[0]).map(([href, text]) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`);
+1600  ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
+```
+
+**빈 결과·느린 응답·API 오류:** `tests/e2e_check.py`가 데이터 파일을 막고, 8초 붙잡고, 결과가 한 주 늦은 날로 시계를 돌려 아래 줄의 글이 화면에 나오는지 봅니다.
+```js
+// js/app.js
+27    const msg = '<p class="notice" role="alert">데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.</p>';
+// tools/build_site.mjs
+83    const SLOW_NOTE = "setTimeout(function(){…p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요. …},8000)";
+// js/views.js
+474   return { html: `<p class="search-empty">‘${esc(String(query).trim())}’에 맞는 브랜드나 업종이 없어요. …
+1048  …${isStale() ? `이번 주 결과가 아직 들어오지 않아 ${esc(weekDate(asOf))} 측정 시세로 거래해요.` : …
+```
 
 ## 휴대폰 첫 화면: 브라우저로 잰 배치
 
-질문 바로 아래 보기 4개가 아래 탭 위에 다 들어가고, 안내와 지난 답은 보기 아래에 둡니다.
+질문 바로 아래 보기 4개가 아래 탭 위에 다 들어가고, 보기 아래에는 안내 한 줄과 지난 답만 둡니다. 값의 근거 3가지는 접어 둡니다(`js/views.js` 1604행 `pdBasis`).
 
 ```text
 390×844 첫 화면 배치 (y 위치 px, 잰 값)
@@ -39,18 +98,13 @@
  469~515  │ [현대 아반떼  ██░░░░░░░░░░░░░░  1,400원]
  521~567  │ [다른 답      █████░░░░░░░░░░░  3,200원]
           │ 보기 높이 46px, 사이 6px, 글자 15px
- 579~640  │ 안내 3줄 13px
- 680~725  │ 지난 6주 첫 답: 다른 답 기아 K5 기아 K8 다른 답 기아 K8 현대 그랜저
- 735~776  │ 바뀐 비율 2줄
+ 579~620  │ 안내 2줄 13px
+ 660~705  │ 지난 6주 첫 답: 다른 답 기아 K5 기아 K8 다른 답 기아 K8 현대 그랜저
+ 718~762  │ 접어 둠: 보기 값의 근거 3가지
  780~844  아래 탭: 시장 | 내 자산
 ```
 
-색과 글자는 `css/app.css` 맨 위 변수(앞은 행 번호)이고 회색 바탕에 흰 칸을 폭 가득 쌓았습니다. 보기는 값만큼 옅은 막대를 깐 호가창 모양(1687행 `.pd-opt::before`), 상승 빨강·하락 파랑은 국내 증시 관례, AI가 한 답과 측정은 민트(375행 `.ask`·1678행 `.pd-hist`), 값은 자리 맞춤 숫자(60행 `tabular-nums`).
-
-```css
-12~17  --rise: #d9303a; --fall: #2c64e3; --ai: #087a67;
-71     .app { padding-bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom)); }
-```
+값은 자리 맞춤 숫자(`css/app.css` 60행 `tabular-nums`), 질문은 민트 바탕(375행 `.ask`), 지난 답은 칸마다 주 날짜를 붙인 줄(1678행 `.pd-hist`)입니다.
 
 ## 빈 결과, 느린 응답, API 오류일 때 화면 글
 
@@ -67,7 +121,7 @@
 
 ## 페이지마다 제목·설명·공유 그림
 
-`tools/build_site.mjs`가 업종·종목·질문 페이지를 내용이 든 HTML로 따로 만들고(noindex·robots 차단 없음), 제목·설명은 `js/views.js` 2373행 `meta`, `og:image`(1200×630)는 `tools/build_site.mjs` 177행 `og/c/`·198행 `og/c/${s.cat}`·217행 `og/q/`가 정합니다.
+`tools/build_site.mjs`가 업종·종목·질문 페이지를 내용이 든 HTML로 따로 만들고(noindex·robots 차단 없음), 제목·설명은 `js/views.js` 2377행 `meta`, `og:image`(1200×630)는 `tools/build_site.mjs` 177행 `og/c/`·198행 `og/c/${s.cat}`·217행 `og/q/`가 정합니다.
 
 | 주소 | `<title>` | `og:image` |
 | --- | --- | --- |
@@ -78,13 +132,12 @@
 
 `/c/services-restaurant-brands/맘스터치/`의 description: 맘스터치, 외식 프랜차이즈 업종 GenRank 1위. 이번 결과 AI가 첫 번째로 말한 횟수 1번(1주당 배당 3원), 게임 시세 10,660원, 지난주보다 +1.1%. 다음 주 AI의 첫 번째 답을 맞히고 사고팔아요. 12월 27일 주 측정, 출처: GenRank.com
 
-## GenRank.com 원문 링크와 API
+## GenRank.com 원문 링크
 
 - **근거 줄의 HTML:** 첫 화면 HTML에 51개, 종목·오늘의 5문제·월요일 결과 창에도 있고 `tests/e2e_check.py`가 셉니다.
   ```html
   <p class="src-line">GenRank.com 근거: <a href="https://www.genrank.com/ko-kr/q/music-trot-best-general-2" target="_blank" rel="noopener">‘역대 레전드 트로트 가수 누구야?’</a></p>
   ```
-- **API와 키:** `tools/fetch_genrank.mjs`가 `https://www.genrank.com/api/v2`의 `/questions/{slug}/history`(주별 첫 답 → 보기·값·정산), `/questions/results`(답 문장), `/categories/{key}/history`(순위 → 시세), `/categories/{key}/matrix`, `/categories/{key}/questions`, `/categories`, `/models`, `/runs`를 GET으로 부릅니다. 새 주가 없으면 「새 측정 결과가 없어요. 지금 데이터 …, GenRank.com 최신 완료 …」를 찍고 끝납니다. 키는 환경변수 `GENRANK_API_KEY`나 저장소 밖 `genrank.env`에서만 읽고 저장소와 브라우저에 두지 않습니다. 직접 실행은 `node tools/build_site.mjs && python -m http.server 8000 -d _site` 뒤 http://localhost:8000 (데이터가 저장소에 있어 키 없이 됨).
 
 ## AI끼리 옮는 답
 
@@ -99,11 +152,11 @@
 | 4곳 | 495 | 174 (35%) |
 | 5곳 | 156 | 66 (42%) |
 
-첫 화면에서는 이 막대 6개 아래 '이번 주 옮겨 갈 답' 3개를 [다음 주 첫 답 TVING 7,200원]처럼 바로 삽니다(`js/predict.js` 343행 `spreading`, `js/views.js` 1401행 `spreadPanel`). 예측 카드에도 「다른 AI 3곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 27%예요」 같은 한 줄이 붙습니다(1370행 `pdSpread`). 「이 발견 공유하기」는 이 사실과 이번 주 옮겨 갈 답 하나를 첫 화면 주소(`#spread`)와 함께 보냅니다. `tests/e2e_check.py`가 같은 비율을 데이터에서 따로 세어 화면 숫자와 견주고, 옮겨 갈 답을 눌러 사고 취소하고, 공유 글을 확인합니다. 같은 자료를 보고 같은 쪽으로 움직였을 수 있어 서로 베낀다는 뜻은 아닙니다. 보기 값은 다른 AI가 지난주 첫 번째로 말한 답을 한 번만큼 섞어 매기므로, 다른 AI가 많이 말한 보기일수록 비쌉니다.
+첫 화면에서는 이 막대 6개 아래 '이번 주 옮겨 갈 답' 3개를 [다음 주 첫 답 TVING 7,200원]처럼 바로 삽니다(`js/predict.js` 343행 `spreading`, `js/views.js` 1401행 `spreadPanel`). 예측 카드의 '보기 값의 근거'에도 「다른 AI 3곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 27%예요」 같은 한 줄이 들어갑니다(1370행 `pdSpread`). 「이 발견 공유하기」는 이 사실과 이번 주 옮겨 갈 답 하나를 첫 화면 주소(`#spread`)와 함께 보냅니다. `tests/e2e_check.py`가 같은 비율을 데이터에서 따로 세어 화면 숫자와 견주고, 옮겨 갈 답을 눌러 사고 취소하고, 공유 글을 확인합니다. 같은 자료를 보고 같은 쪽으로 움직였을 수 있어 서로 베낀다는 뜻은 아닙니다. 보기 값은 다른 AI가 지난주 첫 번째로 말한 답을 한 번만큼 섞어 매기므로, 다른 AI가 많이 말한 보기일수록 비쌉니다.
 
 ## AI 변덕 지수
 
-같은 질문을 같은 AI에게 다시 물어 첫 번째 답이 바뀐 비율을 코스피처럼 매주 매깁니다. 12월 27일 주 40.0(1,086쌍 중 434쌍, ▼0.8), AI별 Naver AI Briefing 45.9 ~ Gemini 3.5 Flash-Lite 30.9, 업종별 전문 이벤트 61.9 ~ 스포츠 조직 6.7. 첫 화면 로고 옆에 뜨고 누르면 지수 페이지(/vix/)에서 업종 30곳 막대와 질문마다 답을 바꾼 AI 수를 봅니다. '다음 주 지수가 오를까'는 오른다 4,000원·내린다 6,000원에 삽니다(`js/predict.js` 361행 `vixSeries`·433행 `vixMarket`, `js/views.js` 1489행 `vixPanel`·1508행 `viewVix`). 첫 답이 바뀐 비율은 9주 동안 주마다 36~41%, AI마다 34~40%이고, 질문 페이지는 AI 줄마다 그 AI의 비율과 6곳 중 순서를 붙입니다(1608행 `pdHabit`).
+같은 질문을 같은 AI에게 다시 물어 첫 번째 답이 바뀐 비율을 코스피처럼 매주 매깁니다. 12월 27일 주 40.0(1,086쌍 중 434쌍, ▼0.8), AI별 Naver AI Briefing 45.9 ~ Gemini 3.5 Flash-Lite 30.9, 업종별 전문 이벤트 61.9 ~ 스포츠 조직 6.7. 첫 화면 로고 옆에 뜨고 누르면 지수 페이지(/vix/)에서 업종 30곳 막대와 질문마다 답을 바꾼 AI 수를 봅니다. '다음 주 지수가 오를까'는 오른다 4,000원·내린다 6,000원에 삽니다(`js/predict.js` 361행 `vixSeries`·433행 `vixMarket`, `js/views.js` 1489행 `vixPanel`·1508행 `viewVix`). 첫 답이 바뀐 비율은 9주 동안 주마다 36~41%, AI마다 34~40%이고, 질문 페이지는 AI 줄마다 그 AI의 비율과 6곳 중 순서를 붙입니다(1612행 `pdHabit`).
 
 ## 순위 주식 게임, AI 답 맞히기 퀴즈와 다른 점
 
@@ -120,6 +173,8 @@
 ## 순위표에는 안 보이는 사실 3가지 (12월 27일 주)
 
 질문 190개의 AI 6곳 답을 주마다 세어야 나옵니다(`js/views.js` `reportFacts`, 첫 화면에 근거 링크).
+
+**순위 1위는 AI가 먼저 말하는 브랜드가 아니다(12월 27일 주, 질문 190개 × AI 6곳):** 업종 1위가 첫 답인 답은 18%뿐이고, 막 바뀐 첫 답은 다음 주에 원래 답 33%·그대로 37%·또 다른 답 31%로 갈립니다(`js/views.js` 1072행 `reportFacts`).
 
 - **한 번 바뀐 AI의 첫 답은 다음 주에 셋으로 갈린다:** 3주 연속 같은 답은 다음 주에도 85%(2,649번 중 2,257번) 그대로지만, 지난주에 바뀐 답 3,158번은 원래 답 33%, 바뀐 답 37%, 또 다른 답 31%였습니다. 보기 값에도 그대로 나타나, 오래 같은 답은 비싸고 막 바뀐 답은 쌉니다.
 - **AI의 첫 번째 답은 매주 40% 바뀐다:** 1,086쌍 중 434쌍(9주 동안 주마다 36~41%, AI마다 34~40%). 예: Naver AI Briefing의 ‘세단 사려는데 어떤 차’ 첫 답은 다른 답 → 기아 K5 → 기아 K8 → 다른 답 → 기아 K8 → 현대 그랜저.
@@ -138,7 +193,7 @@
 
 390px을 먼저 맞추고 PC로 넓혔습니다. 색과 글자는 `css/app.css` 맨 위 변수.
 
-- 첫 화면(스크롤 없이): 제목 한 줄 아래 다음 주 AI의 답 맞히기(질문, AI, 보기 4개). 보기를 누르는 데 필요 없는 안내("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원"), 지난 답, 바뀐 비율은 보기 아래에 둡니다. 그 아래 AI끼리 옮는 답(막대 6개와 바로 사기), AI 변덕 지수, 순위표에는 안 보이는 사실(시황), 답이 갈리는 질문, 그리고 '브랜드 주식' 묶음(대장주와 [사기]). 설명 창은 저절로 띄우지 않습니다.
+- 첫 화면(스크롤 없이): 제목 한 줄 아래 다음 주 AI의 답 맞히기(질문, AI, 보기 4개). 보기 아래에는 안내 한 줄("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원")과 지난 답만 두고, 바뀐 비율·옮는 답·그 AI의 흐름은 '보기 값의 근거'로 접어 둡니다. 그 아래 AI끼리 옮는 답(막대 6개와 바로 사기), AI 변덕 지수, 순위표에는 안 보이는 사실(시황), 답이 갈리는 질문, 그리고 '브랜드 주식' 묶음(대장주와 [사기]). 설명 창은 저절로 띄우지 않습니다.
 - 보기는 카드 격자 대신 호가창처럼 줄로 두고 값 비율만큼 옅은 막대를 깔았습니다. 보기·사기 같은 엄지 버튼 44~54px, 작은 버튼(ⓘ, 많이 오른/내린, 관심)은 모양은 그대로 두고 누르는 곳만 44px로 넓혔습니다. 사기 창은 아래 시트(PC는 가운데 창).
 - 색: 상승 빨강 `#d9303a`, 하락 파랑 `#2c64e3`(한국식), 주요 버튼 먹색 `#15171c`, AI 민트 `#087a67`, 작은 글씨 대비 4.5:1 이상. Pretendard 본문 12~34px 일곱 단계(탭 이름·막대 날짜 같은 이름표도 12px, 큰 숫자 40~56px). 배치: 휴대폰 한 칸과 아래 탭, 1024px부터 두 칸, 1600px부터 오른쪽 내 자산 칸. `tests/panel_check.py`가 폭 15가지에서 넘침·겹침을, `tests/e2e_check.py`가 첫 화면 보기가 아래 탭 위에 보이는지 봅니다.
 

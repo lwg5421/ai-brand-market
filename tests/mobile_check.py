@@ -143,7 +143,9 @@ LAYOUT = r"""() => {
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
     hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li > span')].map(txt),
     note: y(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
-    why: y(q('.predict .pd-why')), whyLines: lines(q('.predict .pd-why')),
+    basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
+    mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
+    acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
     opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
@@ -176,10 +178,13 @@ def drawing(L, w, h, cells=16):
              (L['who'], [f"│ {L['whoText']} {L['whoFont']}"]),
              (L['note'], [f"│ 안내 {L['noteLines']}줄 {L['noteFont']}"]),
              (L['hist'], [f"│ 지난 {len(L['histNames'])}주 첫 답: {' '.join(L['histNames'])}"]),
-             (L['why'], [f"│ 바뀐 비율 {L['whyLines']}줄"])]
+             (L['basis'], [f"│ 접어 둠: {L['basisText']}"]),
+             (L['mine'], [f"│ 고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"]),
+             (L['acts'], [f"│ {' '.join('[' + t + ']' for t in L['actsText'])}"])]
     if L['opts']:
         items.append(([L['opts'][0]['y'][0], L['opts'][-1]['y'][1]], None))
-    for y, lines_ in sorted((x for x in items if x[0]), key=lambda x: x[0][0]):
+    # 아래 탭 위에 다 보이는 칸만 그림
+    for y, lines_ in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
         if lines_ is None:
             for o, t in zip(L['opts'], opts):
                 row(sp(o['y']), t)

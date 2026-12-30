@@ -6,6 +6,8 @@
   1. `파일` N행 `글자`: 그 파일 N행에 그 글자가 있음 (같은 줄에서 파일 이름을 다시 안 적으면 앞 파일)
   2. ```css 칸의 'N  선택자 { 속성: 값 }': css/app.css N행 근처에 같은 선택자와 같은 속성·값이 있음
   3. ```js 칸: 바로 앞에 적은 파일에 같은 줄이 있음 (… 로 줄인 줄과 // 설명은 빼고)
+     '// 파일' 줄은 그 아래 줄의 파일을 바꾸고, 'N  코드' 줄은 그 파일 N행에 코드가 그대로 있음 ('…'은 줄인 자리, 나머지 조각은 순서대로)
+  3-1. ```sh 칸: 'npm run 이름'은 package.json scripts에 있고, 'node 파일'·'python 파일'의 파일이 저장소에 있음
   4. ```text 칸의 '/주소/  제목': node tools/build_site.mjs 로 만든 _site 의 그 페이지 <title>과 같음
   5. ```html 칸: 만든 페이지 어딘가에 글자 그대로 있음
   6. ```text 칸의 '통과  이름': tests/ 의 점검 이름과 같음
@@ -105,14 +107,44 @@ for b in (b for b in blocks if b['lang'] == 'css'):
         check(ok_sel and not missing and decls, f'app.css {a}{"~" + str(z) if z != a else ""}행 {sel or decls[0][0]}',
               f'선택자 {"맞음" if ok_sel else "없음"}, 없는 속성 {missing}')
 
-# 3. js 칸: 앞에 적은 파일에 같은 줄
+# 3. js 칸: 앞에 적은 파일에 같은 줄. '// 파일' 줄은 파일을 바꾸고, 'N  코드'는 그 파일 N행과 견줌
+def in_order(line, parts):
+    at = 0
+    for x in parts:
+        at = line.find(x, at)
+        if at < 0:
+            return False
+        at += len(x)
+    return True
+
 for b in (b for b in blocks if b['lang'] == 'js'):
-    src = lines_of(b['path']) if b['path'] else None
+    path = b['path']
     for row in b['lines']:
+        sw = re.fullmatch(r'//\s*((?:[\w-]+/)*[\w-]+\.(?:mjs|js|css|py))', row)
+        if sw:
+            path = sw.group(1)
+            continue
+        src = lines_of(path) if path else None
+        num = re.match(r'(\d+)\s{2,}(.+)$', row)
+        if num:
+            n, parts = int(num.group(1)), [x.strip() for x in num.group(2).split('…') if x.strip()]
+            got = src[n - 1] if src is not None and 0 < n <= len(src) else None
+            check(got is not None and parts and in_order(got, parts), f'{path} {n}행: {num.group(2)[:50]}', (got or '줄 없음').strip()[:90])
+            continue
         code = re.sub(r'\s*//.*$', '', row).strip()
         if not code or '…' in code:
             continue
-        check(src is not None and any(code in x for x in src), f'{b["path"]}: {code[:60]}', '그 파일에 같은 줄이 없음')
+        check(src is not None and any(code in x for x in src), f'{path}: {code[:60]}', '그 파일에 같은 줄이 없음')
+
+# 3-1. sh 칸: npm run 이름은 package.json에, node·python 뒤 파일은 저장소에
+scripts = json.loads((ROOT / 'package.json').read_text(encoding='utf-8')).get('scripts', {})
+for b in (b for b in blocks if b['lang'] == 'sh'):
+    for row in b['lines']:
+        cmd = row.split('#', 1)[0]
+        for m in re.finditer(r'npm run ([\w:-]+)', cmd):
+            check(m.group(1) in scripts, f'npm run {m.group(1)}이 package.json에 있음', '없음')
+        for m in re.finditer(r'(?:node|python)\s+((?:[\w-]+/)+[\w-]+\.(?:mjs|js|py))', cmd):
+            check((ROOT / m.group(1)).is_file(), f'{m.group(1)} 파일이 있음', '없음')
 
 # 4·6. text 칸
 tests_src = '\n'.join((ROOT / 'tests' / f).read_text(encoding='utf-8') for f in sorted(p.name for p in (ROOT / 'tests').glob('*.py')))

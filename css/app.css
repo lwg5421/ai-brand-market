@@ -1706,6 +1706,13 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-row .answer-who { margin: 0; }
 .pd-mine { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); }
 .pd-mine-empty { margin: 12px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.55; }
+/* 첫 화면 보기 값의 근거: 접어 둠. 펴면 첫 답이 바뀌는 비율, 옮는 답, 그 AI의 흐름 */
+details.pd-basis { margin: 12px 0 0; border-top: 1px solid var(--line); }
+details.pd-basis summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
+details.pd-basis summary::-webkit-details-marker { display: none; }
+details.pd-basis summary::after { content: "열기"; color: var(--ink-3); font-weight: 500; }
+details.pd-basis[open] summary::after { content: "닫기"; }
+details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 /* 친구와 내기: 친구가 고른 보기에 '친구', 그 시장 보기 위에 한 줄 (AI 초록은 AI 데이터에만 쓰므로 먹색 테두리) */
 .pd-friend { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--ink-2); border-radius: 999px; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; white-space: nowrap; }
 .pd-vs { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.55; }
