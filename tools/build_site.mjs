@@ -171,6 +171,23 @@ if (VX) {
   });
 }
 
+// AI끼리 옮는 답 (막대를 그릴 만큼 센 칸이 모자라면 만들지 않음)
+const SP = V0.spreadStats();
+if (SP) {
+  const rel = V0.link.paths.spread();
+  page({
+    rel, depth: 1, kind: 'spread', og: 'og/spread.png',
+    body: V(1).viewSpread(V(1).guestCtx()),
+    meta: V0.meta('spread'),
+    crumbs: [['AI 브랜드 증시', ''], ['AI끼리 옮는 답', rel]],
+  });
+  const pc = (b) => `${Math.round((b.win / b.n) * 100)}%`;
+  ogList.push({
+    file: 'og/spread.png', kind: 'AI끼리 옮는 답', title: 'AI 답은 옮는다',
+    sub: `지난주 다른 AI가 먼저 말한 브랜드를 다음 주 따라 말한 비율 (${SP.sp.n.toLocaleString('ko-KR')}건)`, week: V0.measured(LAST),
+    bars: SP.bins.slice().reverse().map((b) => ({ name: b.k === 0 ? '아무 AI도 안 말함' : `다른 AI ${b.k}곳${b.k === SP.top.k && b.k === DATA.models.length - 1 ? ' 모두' : ''}`, v: b.win / b.n, text: pc(b) })),
+  });
+}
 // 업종
 for (const c of DATA.categories) {
   const rel = V0.link.paths.cat(c.key);

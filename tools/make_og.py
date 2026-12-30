@@ -49,6 +49,11 @@ h1.q { font-size: 56px; line-height: 1.2; }
 .opts li span { position: relative; }
 .opts .r { font-variant-numeric: tabular-nums; }
 h1.q.has-opts { margin-top: 30px; font-size: 50px; }
+.bars { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.bars li { display: grid; grid-template-columns: 290px 1fr 92px; align-items: center; gap: 22px; font-size: 28px; font-weight: 700; }
+.bars .bb { height: 16px; border-radius: 8px; background: #eef0f4; overflow: hidden; }
+.bars .bb i { display: block; height: 100%; border-radius: 8px; background: #087a67; }
+.bars .r { text-align: right; font-variant-numeric: tabular-nums; }
 """
 LOGO = ('<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#15171c"/>'
         '<path d="M7 21l6-6 4 4 8-9" fill="none" stroke="#e0323c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>')
@@ -83,6 +88,12 @@ def render(item, sample):
         middle = f'<p class="who">{e(item.get("who", ""))}</p>'
         lis = "".join(f'<li style="--p:{max(1, round(o["px"] / 100))}%"><span>{e(o["name"])}</span><span class="r">{o["px"]:,}원</span></li>' for o in item["opts"])
         low = f'<ol class="opts">{lis}</ol>'
+    elif item.get("bars"):
+        # 막대 목록 (사이트의 막대와 같이 번호 없이 이름, 막대, 값): 길이는 가장 큰 값에 맞춤
+        middle = f'<p class="sub">{e(item.get("sub", ""))}</p>' if item.get("sub") else ""
+        mx = max((b["v"] for b in item["bars"]), default=1) or 1
+        lis = "".join(f'<li><span>{e(b["name"])}</span><span class="bb"><i style="width:{b["v"] / mx * 100:.1f}%"></i></span><span class="r">{e(b["text"])}</span></li>' for b in item["bars"])
+        low = f'<ol class="bars">{lis}</ol>'
     elif "price" in item:
         middle = f'<div class="price">{e(item["price"])}{chg(item.get("change"))}</div><p class="sub">{e(item.get("sub", ""))}</p>'
         low = spark(item.get("series"), item.get("change"))

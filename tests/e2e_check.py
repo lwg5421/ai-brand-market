@@ -353,6 +353,23 @@ if _QF:
         _cnt = sum(1 for _j in range(len(_models)) if _j != _mi and _k in (_at(_q, _j, _last) or set())) if _q else 0
         _sok = _sok and _prev is not None and _k not in _prev and _cnt >= 3 and f"다른 AI {_cnt}곳은 {_name(_q, _k)}" in html_lib.unescape(_sp)
     check(len(_sbtn) >= 1 and _sok, f"'이번 주 옮겨 갈 답' {len(_sbtn)}개: 그 AI는 지난주 그 브랜드를 첫 번째로 말하지 않았고 다른 AI 3곳 이상은 말함 (데이터와 같음)")
+    # 옮는 답 페이지 /spread/: 따로 열리는 주소, 제목·설명·공유 그림이 이 사실이고, 막대와 옮겨 갈 답이 데이터와 같음
+    _spf = ROOT / "_site" / "spread" / "index.html"
+    _sph = _spf.read_text(encoding="utf-8") if _spf.exists() else ""
+    _sptitle = html_lib.unescape((re.search(r"<title>(.*?)</title>", _sph, re.S) or [None, ""])[1]) if _sph else ""
+    _spgot = [(html_lib.unescape(a), int(b)) for a, b in re.findall(r'<span class="vb-name">([^<]*)</span><span class="vb-val"><b class="num">(\d+)%</b>', _sph)]
+    _spbtn = re.findall(r'<button class="pd-opt sp-buy" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"', _sph)
+    _spok = True
+    for _slug, _m, _k in _spbtn:
+        _q = next((q for q in _QF if q["slug"] == _slug), None)
+        _mi, _k = int(_m), html_lib.unescape(_k)
+        _prev = _at(_q, _mi, _last) if _q else None
+        _cnt = sum(1 for _j in range(len(_models)) if _j != _mi and _k in (_at(_q, _j, _last) or set())) if _q else 0
+        _spok = _spok and _prev is not None and _k not in _prev and _cnt >= 3
+    check(_sph and _sptitle.startswith("AI 답은 옮는다:") and f"다음 주 {_swant[-1][1]}%" in _sptitle and 'og:image" content="https://lwg5421.github.io/ai-brand-market/og/spread.png"' in _sph
+          and _spgot == _swant and len(_spbtn) >= 3 and _spok and "spread/</loc>" in (ROOT / "_site" / "sitemap.xml").read_text(encoding="utf-8")
+          and 'href="./spread/"' in home_html,
+          f"옮는 답 페이지 /spread/: 제목 「{_sptitle[:40]}…」, 막대가 데이터와 같고, 옮겨 갈 답 {len(_spbtn)}개 모두 다른 AI 3곳 이상이 먼저 말한 답, sitemap·첫 화면 버튼에서 감")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)
@@ -977,8 +994,8 @@ with sync_playwright() as p:
             page.wait_for_timeout(150)
             _ssh = page.evaluate("() => window.__shared") or {}
             _stx = _ssh.get("text") or ""
-            check(_stx.startswith("AI 답은 옮는다:") and f"{_swant[-1][1]}%" in _stx and "GenRank.com" in _stx and (_ssh.get("url") or "").endswith("#spread"),
-                  f"'이 발견 공유하기'는 찾은 사실과 첫 화면 옮는 답 칸 주소를 보냄 ({_stx[:60]}… {(_ssh.get('url') or '')[-20:]})")
+            check(_stx.startswith("AI 답은 옮는다:") and f"{_swant[-1][1]}%" in _stx and "GenRank.com" in _stx and (_ssh.get("url") or "").endswith("/spread/"),
+                  f"'이 발견 공유하기'는 찾은 사실과 옮는 답 페이지 주소(/spread/)를 보냄 ({_stx[:60]}… {(_ssh.get('url') or '')[-20:]})")
             page.reload()  # 가짜 navigator.share를 걷어 냄 (아래 오늘의 5문제 공유는 복사로 확인)
             page.wait_for_function("document.documentElement.dataset.ready === '1'")
         # 오늘의 5문제(지난주 시장): 화면의 실제 답이 데이터(그 주 그 AI의 첫 번째 답)와 같은지

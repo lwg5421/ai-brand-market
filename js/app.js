@@ -2073,7 +2073,7 @@
     const t = V.spreadShare();
     if (!t) return;
     const u = shareUrl();
-    share(t, u ? `${u.split('#')[0]}#spread` : '');
+    share(t, u ? `${u.split('#')[0].split('?')[0]}spread/` : ''); // 따로 열리는 옮는 답 페이지 (제목·설명·공유 그림이 이 사실)
   }
   // 월요일 아침 알림: 캘린더 파일(.ics)을 이 기기에서 만들어 받습니다. 열면 휴대폰 캘린더에 정산일 오전 8시 알림이 들어갑니다(서버 없음).
   function addCalendar(el) {
@@ -2453,6 +2453,8 @@
       html = V.viewQuestion(PAGE.slug);
     } else if (PAGE.kind === 'vix') {
       html = V.viewVix(S ? liveCtx() : guestLive());
+    } else if (PAGE.kind === 'spread') {
+      html = V.viewSpread(S ? liveCtx() : guestLive());
     } else if (redirectOld(parts)) {
       return;
     } else if (parts[0] === 'rank' && SERVER) {
