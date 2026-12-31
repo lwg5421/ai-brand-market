@@ -339,7 +339,8 @@ a.row:active, button.row:active { background: var(--press); }
 .stock-price { margin: 2px 0 2px; font-size: var(--fs-3xl); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
 .stock-chg { margin: 0; font-weight: 600; }
 .stock-when { color: var(--ink-3); font-weight: 500; margin-left: 4px; }
-.chart-wrap { background: var(--surface); padding: 0 12px 16px; margin-bottom: 10px; }
+.stock-chg .stock-when:first-child { margin-left: 0; }
+.chart-wrap { background: var(--surface); padding: 0 20px 16px; margin-bottom: 10px; }
 .chart { display: block; width: 100%; height: auto; touch-action: pan-y; }
 .chart:focus-visible { outline-offset: -2px; }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); margin-top: 8px; }
@@ -542,6 +543,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 
 /* ---------- 첫 화면 ---------- */
 .intro { padding: 18px 24px 28px; background: var(--surface); margin-bottom: 10px; }
+.intro-home { padding: 16px 20px 0; margin-bottom: 0; } /* 바로 아래 예측 칸과 한 판으로 이어짐 */
 .intro .intro-brand { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: var(--ink); font-size: var(--fs-sm); font-weight: 800; letter-spacing: -0.01em; }
 .intro-brand svg { width: 22px; height: 22px; flex: none; }
 .intro h1 { margin: 0 0 12px; font-size: var(--fs-3xl); font-weight: 800; line-height: 1.22; letter-spacing: -0.035em; }
@@ -586,8 +588,8 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 /* ---------- 두 칸 묶음: 휴대폰에서는 없는 것처럼, PC에서만 나눔 ---------- */
 .cols, .col-a, .col-b { display: contents; }
 
-/* PC에서만 보이는 것: 주문 판 정보, 왼쪽 메뉴 아래, 경로, 업종 등락 막대 */
-.cta-info, .tabbar .tab-foot, .crumbs, .chg-bar { display: none; }
+/* PC에서만 보이는 것: 주문 판 정보, 왼쪽 메뉴 아래, 경로 */
+.cta-info, .tabbar .tab-foot, .crumbs { display: none; }
 
 /* ---------- AI 지수: 시장 첫머리의 어두운 판 ---------- */
 .index-panel { background: var(--ink); color: #fff; padding: 22px 20px 18px; margin-bottom: 10px; }
@@ -648,12 +650,13 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   left: 50%;
   bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));
   z-index: 30;
-  max-width: 440px;
-  width: calc(100% - 40px);
-  padding: 14px 18px;
-  border-radius: var(--r-md);
+  max-width: min(440px, calc(100% - 40px));
+  width: max-content;
+  padding: 10px 18px;
+  border-radius: 22px;
   background: var(--ink);
   color: #fff;
+  font-size: var(--fs-md);
   font-weight: 600;
   text-align: center;
   transform: translate(-50%, 12px);
@@ -769,7 +772,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 
   /* 종목: 시세와 차트를 한 판으로 */
   .stock-head { padding: 26px 28px 6px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
-  .chart-wrap { margin: -16px 0 0; padding: 0 20px 20px; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  .chart-wrap { margin: -16px 0 0; padding: 0 28px 20px; border-radius: 0 0 var(--r-lg) var(--r-lg); }
   .stock-price { font-size: 40px; }
 
   /* 주문: 아래 고정 대신 오른쪽 칸 맨 위 */
@@ -786,6 +789,8 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   /* 첫 화면 */
   .intro { margin: 20px 0; padding: 26px 32px 28px; }
   .intro .intro-brand { display: none; } /* PC는 왼쪽 메뉴 맨 위에 이름이 있음 */
+  .intro-home { display: flex; flex-direction: row-reverse; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 8px 0 20px; padding: 0 4px; background: none; }
+  .intro-home .intro-top { flex: none; margin: 0 0 8px; }
   .intro h1 { font-size: 40px; max-width: 16em; letter-spacing: -0.04em; }
   .intro p { max-width: 36em; font-size: var(--fs-xl); }
 
@@ -853,21 +858,6 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   .crumbs a { color: var(--ink-2); font-weight: 600; text-decoration: none; }
   .crumbs a:hover { color: var(--ink); text-decoration: underline; }
   .col-b .ai-name { white-space: normal; overflow-wrap: anywhere; }
-}
-/* 넓은 PC: 업종 줄에 등락 막대 (가운데가 0, 오른쪽 빨강 오름, 왼쪽 파랑 내림) */
-@media (min-width: 1360px) {
-  .row-end:has(.chg-bar) { display: flex; align-items: center; gap: 12px; }
-  .chg-bar { display: block; position: relative; width: 72px; height: 6px; border-radius: 3px; background: var(--press); }
-  .chg-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #c3c7cf; }
-  .chg-bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
-  .chg-bar i.up { left: 50%; background: var(--rise); }
-  .chg-bar i.down { right: 50%; background: var(--fall); }
-  .row-end:has(.chg-bar) .row-chg { min-width: 60px; }
-}
-/* 오른쪽 '내 자산' 칸이 내용을 밀어내면 내용 폭이 칸만큼(328px) 줄어듦: 막대는 내용 폭이 1360px 화면과 같아지는 1688px부터 */
-@media (min-width: 1360px) and (max-width: 1687.98px) {
-  :root.rp-push .row-end:has(.chg-bar) { display: block; }
-  :root.rp-push .chg-bar { display: none; }
 }
 
 /* 작은 PC (1024~1279px): 메뉴를 조금 좁혀 두 칸에 자리를 줌 */
@@ -959,9 +949,9 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .chart-periods { display: flex; gap: 2px; }
 .chart-periods button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 700; }
 .chart-periods button[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
-.chart-unit { padding: 0 4px; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
+.chart-unit { padding: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
 .chart-empty { margin: 0; padding: 40px 0; text-align: center; }
-.ranges { display: grid; gap: 8px; padding: 10px 4px 0; }
+.ranges { display: grid; gap: 8px; padding: 10px 0 0; }
 .ranges:empty { display: none; }
 .range-row { display: grid; grid-template-columns: 76px auto minmax(48px, 1fr) auto; align-items: center; gap: 10px; font-size: var(--fs-sm); }
 .range-label { color: var(--ink-3); }
@@ -1682,6 +1672,10 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
 /* 보기는 호가창처럼 줄로: 이름, 게임 가격, 뒤에 옅은 막대(값/1만 원 = 이 게임이 본 확률). 카드 격자로 두지 않습니다. */
 .pd-ask { margin-top: var(--gap-step); }
+/* 첫 화면: 칸 제목 없이 질문이 가장 크고, 그 아래 누구의 답인가 → 규칙 한 줄 → 보기 → 단서 → 지난 답 */
+.pd-home { padding-top: 16px; }
+.pd-home .pd-ask { margin-top: 0; font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.pd-home .pd-ask small { margin-bottom: var(--gap-in); letter-spacing: 0; line-height: 1.4; }
 .pd-who { margin: var(--gap-step) 0 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; }
 .pd-hist-head { margin: var(--gap-ref) 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; }
 .pd-hist-head + .pd-hist { margin-top: var(--gap-in); }
@@ -1705,7 +1699,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-opt[aria-pressed="true"] .pd-name::after,
 .pd-opt.is-pick .pd-name::after { content: '내 예측'; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; }
 .pd-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
-.pd-note.pd-lead { margin: var(--gap-step) 0 0; color: var(--ink); font-weight: 600; }
+.pd-note.pd-lead { margin: var(--gap-in) 0 0; }
 .pd-cal { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pd-cal .btn { flex: 1 1 auto; }
 .pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
@@ -1766,7 +1760,8 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .pdt-close { display: block; margin: 14px auto 0; }
 /* PC: 마우스로는 옆으로 밀기 어려워, 테마·업종 칸을 줄을 바꿔 모두 보이게 */
 @media (min-width: 1024px) {
-  .chips { flex-wrap: wrap; overflow: visible; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); overflow: visible; }
+  .pd-home { padding-top: 28px; }
 }
 .pd-vs-q { display: block; margin-bottom: 2px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
 .pd-vs:focus { outline: none; }
@@ -1826,13 +1821,12 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .sp-dots i.on { background: var(--ai); }
 .sp-dots i.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .sp-buy { width: 100%; }
-/* 보기 줄: 이름 바로 뒤에 '지난주 답'(이 시장의 AI)과 'AI 5곳'(지난주 그 답을 먼저 말한 다른 AI 수) */
-.pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 8px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
+/* 보기 아래 단서: 다른 AI가 지난주 먼저 말한 답과 따라 말한 비율. 보기 줄에는 이름 바로 뒤에 '지난주 답' 또는 '다른 AI 5곳' */
+.pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 6px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
 .pd-sp-who strong { color: var(--ink); font-weight: 700; }
 @media (max-width: 1023.98px) { .pd-sp-who > span { flex: 1 0 100%; } } /* 휴대폰은 늘 두 줄: 글꼴이 늦게 와도 아래가 밀리지 않게 */
-.pd-dots { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
-.pd-was, .pd-ai { font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
-.pd-ai { font-weight: 700; color: var(--ai); }
+.pd-tag { position: relative; flex: none; margin-right: auto; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
+.pd-tag.ai { font-weight: 700; color: var(--ai); }
 .pd-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ai); }
 .pd-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 .pd-dot.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }

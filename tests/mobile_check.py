@@ -141,12 +141,12 @@ LAYOUT = r"""() => {
     lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'),
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
-    ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
+    ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '', askFont: st('.predict .pd-ask', 'fontSize'), askWeight: st('.predict .pd-ask', 'fontWeight'),
     spWho: y(q('.predict .pd-sp-who')),
     spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map(txt).join(' '),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      const steps = [['.pd-ask', '.pd-who'], ['.pd-who', '.pd-sp-who'], ['.pd-sp-who', '.pd-opts'], ['.pd-opts', '.pd-lead']].map(([a, c]) => g(b(a), b(c)));
-      return { steps, ref: g(b('.pd-lead'), b('.pd-hist-head')), same: g(b('.pd-hist-head'), b('.pd-hist')) }; })(),
+      const steps = [['.pd-ask', '.pd-who'], ['.pd-lead', '.pd-opts'], ['.pd-opts', '.pd-sp-who']].map(([a, c]) => g(b(a), b(c)));
+      return { steps, ref: g(b('.pd-sp-who') || b('.pd-opts'), b('.pd-hist-head')), same: g(b('.pd-who'), b('.pd-lead')) }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
@@ -156,7 +156,7 @@ LAYOUT = r"""() => {
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: (txt(e.querySelector('.pd-ai')).match(/^AI \d+곳/) || [''])[0], was: txt(e.querySelector('.pd-was')), px: txt(e.querySelector('.pd-px')),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
@@ -173,17 +173,16 @@ def drawing(L, w, h, cells=10):
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 (y 위치 px)']
     row = lambda y, t: out.append(f'{y:>7}  {t}')
-    label = lambda o: ' '.join(x for x in (o['name'], o['was'], o['dots']) if x)
+    label = lambda o: ' '.join(x for x in (o['name'], o['tag']) if x)
     nw = max([cols(label(o)) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
-             (L['ask'], f"질문(민트 바탕) {L['askText']}"),
+             (L['ask'], f"질문(민트 바탕 {L['askFont']} 굵기 {L['askWeight']}) {L['askText']}"),
              (L['spWho'], L['spWhoText']),
              (L['who'], f"{L['whoText']} {L['whoFont']}"),
-             (L['note'], f"안내({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
+             (L['note'], f"규칙({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
              (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' → '.join(L['histNames'])}"),
-             (L['basis'], f"접어 둠: {L['basisText']}"),
              (L['mine'], f"고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
@@ -255,6 +254,11 @@ with sync_playwright() as p:
                   d['glass'] == 0 and not colored and d['stripe'] == 0 and d['emoji'] == 0 and d['cardGrid'] == 0, str(colored[:3]))
             design['glass'] += d['glass']; design['stripe'] += d['stripe']; design['emoji'] += d['emoji']; design['colored'] += len(colored); design['grid'] += d['cardGrid']
             design['plain'].update(g['el'] for g in d['grads'] if not g['colored']); design['font'].add(d['font'])
+            if name == '종목':
+                left = pg.evaluate("""() => { const out = {}; const x0 = document.querySelector('.stock-head').getBoundingClientRect().left;
+                  for (const s of ['.stock-head .stock-price', '.stock-chg', '.stock-head .small', '.chart-unit', '.range-label', '.chart-wrap .src-line', '#app .sec-title', '#app .sec p']) {
+                    const e = document.querySelector(s); if (!e) continue; const g = document.createRange(); g.selectNodeContents(e); const r = g.getClientRects()[0]; if (r) out[s] = Math.round(r.left - x0); } return out; }""")
+                check(f'종목: 가격, 차트, 근거, 아래 칸의 왼쪽 시작선이 하나 ({sorted(set(left.values()))}px, {len(left)}곳)', len(left) >= 6 and len(set(left.values())) == 1, str(left))
             if name == '첫 화면' and (w, h) == (390, 844):
                 f = pg.evaluate("""() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
                   return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }""")

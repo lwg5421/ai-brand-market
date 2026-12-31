@@ -1976,6 +1976,8 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
+    // 산 뒤에는 보기 위 규칙 줄이 '산 답을 다시 누르면 취소'로 바뀜
+    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.textContent = V.pdLead(!!e.parentElement.querySelector('.pd-opt[aria-pressed="true"]')); });
     markDuels(s, wk);
     markDaily();
     afterVix();
@@ -3034,7 +3036,7 @@
     // 저장이 막혔으면 페이지를 옮기지 않습니다 (옮기면 방금 시작한 기록이 사라짐)
     if (next && !storageBroken) { location.href = (PAGE.root || './') + next + (FILE_MODE ? 'index.html' : ''); return; }
     render();
-    // 종목 화면에서 "시작하고 ○○ 사기"를 눌렀으면 바로 사기 창으로
+    // 종목 화면에서 "가상 돈으로 ○○ 사기"를 눌렀으면 바로 사기 창으로
     const buyId = then && then.startsWith('buy:') ? then.slice(4) : null;
     const buyBtn = buyId && PAGE.kind === 'stock' ? app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])') : null;
     if (buyBtn && !storageBroken) { openTrade(liveCtx(), buyId, 'buy', buyBtn); return; }

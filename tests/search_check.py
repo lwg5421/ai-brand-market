@@ -296,6 +296,27 @@ with sync_playwright() as p:
     pg.wait_for_function(OPEN)
     pg.fill('#search-q', tname)
     check('시작 전에도 검색 결과가 나옴', pg.evaluate(ROWS)[0]['name'] == tname)
+    # 이번 주 쉬는 테마의 종목: 결과 줄에서 미리 알리고, 종목 화면은 까닭과 지금 살 수 있는 업종으로 가는 버튼을 보임 (막다른 길이 아님)
+    shut = pg.evaluate("""() => { const D = window.MARKET_DATA, w = D.weeks[D.weeks.length - 1], open = D.themes[w] || [];
+      const c = D.categories.find((x) => x.kind === 'theme' && !open.includes(x.key) && D.stocks.some((s) => s.cat === x.key && s.ranks[s.ranks.length - 1] === 1));
+      const s = c && D.stocks.find((x) => x.cat === c.key && x.ranks[x.ranks.length - 1] === 1); return s ? { name: s.name, id: s.id } : null; }""")
+    if shut:
+        pg.fill('#search-q', shut['name'])
+        pg.wait_for_timeout(200)
+        i = pg.evaluate("(id) => { const [c, s] = id.split(':'); return [...document.querySelectorAll('#search-results a.row')].findIndex((a) => { const p = decodeURIComponent(a.pathname); return p.includes('/c/' + c + '/') && p.split('/').filter(Boolean).length >= 3; }); }", shut['id'])
+        row = pg.locator('#search-results a.row').nth(max(i, 0))
+        check(f"쉬는 테마 종목({shut['name']})은 찾기 결과에서 '이번 주 쉬는 테마'라고 미리 알림", i >= 0 and '이번 주 쉬는 테마' in row.inner_text(), row.inner_text())
+        row.tap()
+        pg.wait_for_selector('.cta-bar')
+        ready(pg)
+        bar = pg.inner_text('.cta-bar')
+        check('그 종목 화면: 살 수 없는 까닭과 [이번 주 열린 업종 보기]', '살 수 없어요' in bar and '이번 주 열린 업종 보기' in bar and pg.locator('.cta-bar .btn.rise').count() == 0, bar)
+        pg.tap('.cta-bar a.btn')
+        pg.wait_for_url(re.compile(r'#cats$'))
+        ready(pg)
+        pg.wait_for_timeout(700)
+        top = pg.evaluate("document.querySelector('#cats').getBoundingClientRect().top")
+        check(f'누르면 첫 화면의 업종 목록이 바로 보임 (위에서 {top:.0f}px)', -4 <= top < 300)
     c.close()
 
     check('페이지 오류·끊긴 요청 없음', not errs, str(errs[:3]))
