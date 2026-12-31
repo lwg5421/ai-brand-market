@@ -1919,7 +1919,7 @@
       if (!p) { toast(STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
       toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
-        : `‘${p.n}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
+        : `‘${p.n}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
     }
     afterPredict();
   }
@@ -1937,7 +1937,7 @@
     } else {
       const p = PD.vixChoose(k, T);
       if (!p) { toast(STORAGE_MSG); return; }
-      toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. 맞으면 1만 원, ${V.pdMonday()} 월요일에 정산해요`);
+      toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
     }
     afterVix();
   }

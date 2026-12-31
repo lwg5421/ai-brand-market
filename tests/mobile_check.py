@@ -143,7 +143,7 @@ LAYOUT = r"""() => {
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
     ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
     spWho: y(q('.predict .pd-sp-who')),
-    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map((e) => (e.querySelector('.pd-dot') ? '● ' : '') + txt(e)).join(' '),
+    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map(txt).join(' '),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
       const steps = [['.pd-ask', '.pd-who'], ['.pd-who', '.pd-sp-who'], ['.pd-sp-who', '.pd-opts'], ['.pd-opts', '.pd-lead']].map(([a, c]) => g(b(a), b(c)));
       return { steps, ref: g(b('.pd-lead'), b('.pd-hist-head')), same: g(b('.pd-hist-head'), b('.pd-hist')) }; })(),
@@ -156,7 +156,7 @@ LAYOUT = r"""() => {
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: [...e.querySelectorAll('.pd-dots i')].map((d) => (d.classList.contains('half') ? '◐' : '●')).join(''), was: txt(e.querySelector('.pd-was')), px: txt(e.querySelector('.pd-px')),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: (txt(e.querySelector('.pd-ai')).match(/^AI \d+곳/) || [''])[0], was: txt(e.querySelector('.pd-was')), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };

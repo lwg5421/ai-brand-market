@@ -395,7 +395,7 @@ if _QF:
     # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
     _any = _spc(_stot, sum(w for _, w in _sb.values()))
     check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
-    # 첫 화면 보기 줄의 점: 지난주 그 답을 먼저 말한 AI마다 하나 (여러 답을 함께 말한 AI는 반쪽 점), 이 시장의 AI가 한 답은 '지난주 답'
+    # 첫 화면 보기 줄의 꼬리표: 지난주 그 답을 먼저 말한 다른 AI 수 'AI 5곳', 이 시장의 AI가 한 답은 '지난주 답'
     _hero = home_html[home_html.find('id="predict"'):]
     _hero = _hero[:_hero.find("</section>")]
     _hb = re.findall(r'<button class="pd-opt" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"[^>]*>(.*?)</button>', _hero, re.S)
@@ -408,13 +408,12 @@ if _QF:
         for _b in _hb:
             _k = html_lib.unescape(_b[2])
             _who = [j for j, a in enumerate(_said) if (a - _named if _k == "x" else a & {_k})]
-            _half = sum(1 for j in _who if j != _mi and len(_said[j]) > 1)
-            _dwant.append((int(_mi in _who), _half, len(_who) - _half - int(_mi in _who)))
-            _d = re.findall(r'<i( class="half")?></i>', _b[3])
-            _dgot.append((_b[3].count('<small class="pd-was">지난주 답</small>'), _d.count(' class="half"'), _d.count("")))
-    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄의 점이 지난주 AI 답과 같음 (보기마다 이 AI·반쪽·다른 AI: 화면 {_dgot}, 데이터 {_dwant})")
+            _dwant.append((int(_mi in _who), len(_who) - int(_mi in _who)))
+            _d = re.search(r'<small class="pd-ai">AI (\d+)곳<span class="visually-hidden">이 먼저 말함</span></small>', _b[3])
+            _dgot.append((_b[3].count('<small class="pd-was">지난주 답</small>'), int(_d.group(1)) if _d else 0))
+    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄의 '지난주 답'·'AI N곳'이 데이터와 같음 (보기마다 이 AI·다른 AI 수: 화면 {_dgot}, 데이터 {_dwant})")
     # 질문 아래 단서 줄: 다른 AI가 가장 많이 먼저 말한 보기와 그 수, 그때 옮겨 간 비율이 데이터와 같음
-    _cl = re.search(r'<p class="pd-sp-who"><span><strong>([^<]+)</strong>(으로|로) 옮겨 갈까요\?</span> <span><i class="pd-dot"></i>다른 AI (\d+)곳이 먼저 말한 답은 (\d+)%가 옮겨 갔어요\.</span></p>', _hero)
+    _cl = re.search(r'<p class="pd-sp-who"><span><strong>([^<]+)</strong>(으로|로) 옮겨 갈까요\?</span> <span>다른 AI (\d+)곳이 먼저 말한 답은 (\d+)%가 옮겨 갔어요\.</span></p>', _hero)
     if _hq and _cl:
         _ck = next((html_lib.unescape(b[2]) for b in _hb if f'<span class="pd-name">{_cl.group(1)}</span>' in b[3]), None)
         _cn = sum(1 for j, a in enumerate(_said) if j != _mi and _ck in a)
@@ -898,6 +897,8 @@ with sync_playwright() as p:
     print("시장")
     page.goto(URL)
     page.wait_for_selector(".week-strip")
+    page.locator(".asset-label").scroll_into_view_if_needed()  # 화면 밖 칸은 나중에 그리므로 내린 뒤 읽음
+    page.wait_for_function("document.querySelector('.asset-label').innerText.trim()")
     check("순위탐험대님의 자산" in page.inner_text(".asset-label") and page.inner_text(".asset-value").endswith("원"), "시장 화면에 내 자산이 보임")
     page.screenshot(path=str(OUT / "02_시장.png"), full_page=True)
     no_overflow(page, "시장")

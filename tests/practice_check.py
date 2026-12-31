@@ -241,6 +241,8 @@ def run(p):
     check(page.inner_text(".practice-head h1").startswith("연습 1/"), "다시 열어도 연습이 이어짐")
     page.goto(URL)
     ready(page)
+    page.locator(".practice-card a").scroll_into_view_if_needed()  # 화면 밖 칸은 나중에 그리므로 내린 뒤 읽음
+    page.wait_for_function("document.querySelector('.practice-card a').innerText.trim()")
     label = page.inner_text(".practice-card a")
     check("이어 하기" in label, f"시장 화면 연습 칸: {label}")
     page.goto(URL + "#/me")

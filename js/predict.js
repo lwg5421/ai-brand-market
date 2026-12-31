@@ -8,7 +8,7 @@
  *   (tools/fetch_genrank.mjs가 GET /questions/{slug}/history 로 만듭니다. 첫 번째 답은 e의 번호,
  *    함께 1번째면 번호 배열, 상위 10개 밖의 브랜드를 먼저 말했으면 -1, 그 주에 재지 않았으면 null.)
  * - 값(게임 가격): 그 AI가 최근 몇 주에 첫 번째로 말한 답일수록, 최근일수록 무겁게 센 확률 × 1만 원.
- *   다른 AI들이 지난주 첫 번째로 말한 답을 조금 섞어(처음 나오는 답에도 값이 붙게) 모든 선택지의 값을 더하면 1만 원입니다.
+ *   다른 AI들이 지난주 첫 번째로 말한 답과, 아직 아무도 하지 않은 답이 나올 몫(FRESH)을 조금 섞어 모든 선택지의 값을 더하면 1만 원입니다.
  *   GenRank.com의 숫자가 아니라 이 게임이 정한 값입니다.
  * - 정산: 그 주 그 AI가 첫 번째로 말한 브랜드를 고른 사람은 1만 원, 아니면 0원. 함께 1번째면 나눠 받고,
  *   보기에 없는 브랜드를 먼저 말했으면 '다른 답'이 맞아요. 그 주에 그 AI를 재지 않았으면 산 값을 돌려줍니다.
@@ -26,12 +26,15 @@
   const LOOK = 8;       // 값을 정할 때 보는 지난 주 수 (그 AI를 잰 주만)
   const DECAY = 0.7;    // 한 주 전 답의 무게 (지난주 1, 2주 전 0.7, 3주 전 0.49 …)
   const PRIOR = 1;      // 다른 AI들의 지난주 첫 번째 답을 섞는 양 (지난주 한 번만큼)
+  // 처음 나오는 답의 몫. 지난 답만 세면 '다른 답'이 늘 싸서, 시장 6,952개에서 '다른 답'만 사도 7주 모두 이득(+22%)이었습니다.
+  // 앞 3주(11/15~11/29 주)로 0.3을 정하고, 보지 않은 뒤 4주로 확인: '다른 답'만 살 때 +21.7% → -1.9% (tools/play100.mjs)
+  const FRESH = 0.3;
   const MIN_OBS = 3;    // 그 AI를 잰 주가 이보다 적으면 시장을 열지 않습니다
   const MIN_P = 0.03;   // 이보다 작은 확률의 브랜드는 '다른 답'에 넣습니다
   const MAX_OPTS = 3;   // 이름을 걸고 보여 주는 브랜드 수 (그 밖은 '다른 답')
   const OTHER = 'x';
   // 미리 세어 둔 통계(값이 맞는지, 답이 이어지는 정도)가 어떤 값 규칙으로 센 것인지
-  const STATS_KEY = `v1/${LOOK}/${DECAY}/${PRIOR}/${MIN_OBS}/${MIN_P}/${MAX_OPTS}/${STEP}`;
+  const STATS_KEY = `v2/${LOOK}/${DECAY}/${PRIOR}/${FRESH}/${MIN_OBS}/${MIN_P}/${MAX_OPTS}/${STEP}`;
 
   function create(env) {
     const { DATA, M } = env;
@@ -104,7 +107,8 @@
       }
       if (!others) { prior.set(OTHER, 1); others = 1; }
       for (const [k, v] of prior) mass.set(k, (mass.get(k) || 0) + PRIOR * v / others);
-      const total = wsum + PRIOR;
+      mass.set(OTHER, (mass.get(OTHER) || 0) + FRESH);
+      const total = wsum + PRIOR + FRESH;
       const order = (k) => { const i = q.first.e.findIndex((x) => (x.id || 'n:' + x.name) === k); return i < 0 ? 1e9 : i; };
       const named = [...mass].filter(([k, v]) => k !== OTHER && v / total >= MIN_P)
         .sort((a, b) => b[1] - a[1] || order(a[0]) - order(b[0]))

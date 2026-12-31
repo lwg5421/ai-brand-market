@@ -1326,9 +1326,7 @@
       const said = DATA.models.map((_, j) => j).filter((j) => at(j).some((k) => (o.k === PD.OTHER ? !named.includes(k) : k === o.k)));
       if (!said.length) return '';
       const others = said.filter((j) => j !== mk.mi);
-      const tied = (j) => at(j).length > 1;
-      const dot = (j) => `<i${tied(j) ? ' class="half"' : ''}></i>`;
-      return `<span class="pd-dots">${said.includes(mk.mi) ? '<small class="pd-was">지난주 답</small>' : ''}${others.sort((a, b) => tied(a) - tied(b)).map(dot).join('')}${others.length ? `<span class="visually-hidden">다른 AI ${others.length}곳이 먼저 말함</span>` : ''}</span>`;
+      return `<span class="pd-dots">${said.includes(mk.mi) ? '<small class="pd-was">지난주 답</small>' : ''}${others.length ? `<small class="pd-ai">AI ${others.length}곳<span class="visually-hidden">이 먼저 말함</span></small>` : ''}</span>`;
     }
     function pdOpts(mk, opts = {}) {
       const dis = opts.closed ? ' disabled' : '';
@@ -1435,7 +1433,7 @@
       const s = PD.spreadOpt(mk, 3);
       const b = s && PD.spread().bins[s.k];
       if (!b || b.n < SPREAD_MIN) return '';
-      return `<p class="pd-sp-who"><span><strong>${esc(s.o.name)}</strong>${josa(s.o.name, '으로', '로')} 옮겨 갈까요?</span> <span><i class="pd-dot"></i>다른 AI ${s.k}곳이 먼저 말한 답은 ${spPct(b)}%가 옮겨 갔어요.</span></p>`;
+      return `<p class="pd-sp-who"><span><strong>${esc(s.o.name)}</strong>${josa(s.o.name, '으로', '로')} 옮겨 갈까요?</span> <span>다른 AI ${s.k}곳이 먼저 말한 답은 ${spPct(b)}%가 옮겨 갔어요.</span></p>`;
     }
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
