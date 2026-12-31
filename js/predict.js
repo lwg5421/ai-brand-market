@@ -420,6 +420,26 @@
       SPREC.set(T, out);
       return out;
     }
+    // 지난주에 실제로 옮겨 온 예 하나: 목표 주 T 전의 답만 보고 고른 옮겨 갈 답(spreading) 가운데, 혼자 다른 답을 하던 AI가 T에 그 답으로 바꾼 것.
+    // 먼저 말한 다른 AI가 많은 것, 첫 화면 맨 위 시장과 같은 AI, 값이 낮았던 것 순서. 앞뒤 답이 하나씩이고 이름이 짧은 것만 (한 번에 읽히게)
+    // → { mk, q, mi, o, k, from, now } 또는 null
+    const CASE = new Map();
+    function spreadCase(T = LAST) {
+      if (CASE.has(T)) return CASE.get(T);
+      let best = null;
+      if (PREP && T === LAST && PREP.case !== undefined) {
+        if (PREP.case) { const q = QS[PREP.case[0]], mi = PREP.case[1], mk = market(q, mi, T); best = { mk, q, mi, ...spreadOpt(mk, 3) }; }
+      } else {
+        const hero = spreadHero(NEXT);
+        const plain = (s) => s.length <= 10 && !/[()]/.test(s);
+        best = spreading(T, 3).filter((x) => {
+          const was = firstAt(x.q, x.mi, T - 1), got = firstAt(x.q, x.mi, T);
+          return got && got.length === 1 && got[0] === x.o.k && was && was.length === 1 && plain(x.o.name) && x.now.every(plain);
+        }).sort((x, y) => y.k - x.k || (hero ? (y.mi === hero.mi) - (x.mi === hero.mi) : 0) || x.o.px - y.o.px || x.q.slug.localeCompare(y.q.slug))[0] || null;
+      }
+      CASE.set(T, best);
+      return best;
+    }
     // 옮는 답이 값에 이미 들어가 있는지: 지난 주들의 시장을 그때까지의 답만으로 다시 매겨, 다른 AI k곳이 먼저 말한 보기(spreadOpt)의
     // 수(n), 값의 합(px), 실제로 맞은 수(win)를 k마다 셉니다 (calibration()과 같은 정산) → { bins: [{ k, n, px, win }], weeks }
     let SPCAL = PRE_STATS && PRE_STATS.spreadCalib && Array.isArray(PRE_STATS.spreadCalib.bins) ? PRE_STATS.spreadCalib : null;
@@ -709,17 +729,17 @@
     const duels = () => { const picks = load(); return duelLoad().list.map((d) => duelResult(d, picks)); };
 
     // 첫 화면을 열 때마다 시장 천여 개를 훑지 않게, 사이트를 만들 때 미리 세어 두는 것 (tools/build_site.mjs → data/pre.js):
-    // 따라 말한 비율, 첫 화면 맨 위 시장, 이번 주 옮겨 갈 답, 보여 줄 만한 시장의 순서. 시장은 [질문 번호, AI 번호]로 적습니다.
+    // 따라 말한 비율, 첫 화면 맨 위 시장, 지난주에 옮겨 온 예, 이번 주 옮겨 갈 답, 보여 줄 만한 시장의 순서. 시장은 [질문 번호, AI 번호]로 적습니다.
     function pre() {
       const at = (x) => { const m = x.mk || x; return [QS.indexOf(m.q), m.mi]; };
       const h = spreadHero(NEXT);
-      return { key: STATS_KEY, next: NEXT, spread: spread(), hero: h ? at(h) : null, spreading: spreading(NEXT, 3).map(at), feat: featuredCands(NEXT, {}).map(at) };
+      return { key: STATS_KEY, next: NEXT, spread: spread(), hero: h ? at(h) : null, case: spreadCase(LAST) ? at(spreadCase(LAST)) : null, spreading: spreading(NEXT, 3).map(at), feat: featuredCands(NEXT, {}).map(at) };
     }
 
     return {
       PAY, OTHER, NEXT, LAST, pre,
       questions: QS, bySlug: BY_SLUG,
-      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero, spreadRecord,
+      firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero, spreadRecord, spreadCase,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
       weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,

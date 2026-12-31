@@ -1807,6 +1807,12 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 /* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 (점 6개 = AI 6곳, 채운 점은 그 브랜드를 먼저 말한 AI, 빈 점은 아직인 AI) */
 .sp-lead { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .sp-lead strong { color: var(--ai); font-weight: 800; }
+.sp-case { margin: var(--gap-step) 0 var(--gap-ref); }
+.sp-when { display: grid; grid-template-columns: auto 1fr; gap: var(--gap-in) 12px; margin: var(--gap-step) 0 0; font-size: var(--fs-md); line-height: 1.5; }
+.sp-when dt { color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.75; white-space: nowrap; }
+.sp-when dd { margin: 0; color: var(--ink-2); word-break: keep-all; }
+.sp-when dd span { display: block; }
+.sp-when dd strong { color: var(--ink); font-weight: 700; }
 .sp-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .sp-list li { padding: 10px 0 14px; border-top: 1px solid var(--line); }
 .sp-list li:first-child { border-top: 0; }

@@ -374,8 +374,20 @@ if _QF:
     _rec = re.findall(r'<p class="pd-note sp-record">지난주 기록: [^<]*?옮겨 갈 답 ([\d,]+)개 가운데 ([\d,]+)개\((\d+)%\)', home_html + _sph)
     _cal = re.findall(r'<p class="pd-note sp-calib">값에도 이 비율이 들어 있어요\. [^<]*?평균 ([\d,]+)원이었고, 실제로 (\d+)%가 맞았어요', home_html + _sph)
     _rn = [int(x.replace(",", "")) for x in _rec[0]] if _rec else []
-    check(len(_rec) == 2 and _rec[0] == _rec[1] and _rn[1] <= _rn[0] and round(_rn[1] * 100 / _rn[0]) == _rn[2] and len(_cal) == 2 and _cal[0] == _cal[1],
-          f"옮는 답 지난주 기록과 값 검사 줄이 첫 화면·/spread/에 같은 숫자로 ({_rec[:1]}, {_cal[:1]})")
+    check(len(_rec) == 2 and _rec[0] == _rec[1] and _rn[1] <= _rn[0] and round(_rn[1] * 100 / _rn[0]) == _rn[2] and len(_cal) == 1,
+          f"옮는 답 지난주 기록이 첫 화면·/spread/에 같은 숫자로, 값 검사 줄은 /spread/에 ({_rec[:1]}, {_cal[:1]})")
+    # 지난주에 실제로 옮겨 온 예: 그 전 주 이 AI의 첫 번째 답은 하나(예전 답), 다른 AI k곳은 새 답, 지난주에는 이 AI도 새 답
+    _cm = re.findall(r'<div class="sp-case">\s*<p class="ask"><small>지난주에 실제로 옮겨 온 답</small>‘([^<]*)’</p>.*?</i>다른 AI (\d+)곳(?: 모두)? ([^<]*)</span> <span><i class="pd-dot me"></i><strong>([^<]*)</strong>만 ([^<]*)</span>.*?</i><strong>([^<]*)</strong>도 <strong>([^<]*)</strong>.*?값은 ([\d,]+)원', home_html + _sph, re.S)
+    _cok = False
+    if _cm:
+        _ct, _ck2, _cto, _cai, _cwas, _cai2, _cto2, _cpx = [html_lib.unescape(x) for x in _cm[0]]
+        _cq = next((q for q in _QF if q["text"] == _ct), None)
+        _cj = next((j for j, m in enumerate(_models) if _names[m] == _cai), None)
+        if _cq and _cj is not None:
+            _key = lambda nm: next((e.get("id") or "n:" + e["name"] for e in _cq["first"]["e"] if e["name"] == nm), None)
+            _oth = sum(1 for j in range(len(_models)) if j != _cj and _key(_cto) in (_at(_cq, j, _last - 1) or set()))
+            _cok = _at(_cq, _cj, _last - 1) == {_key(_cwas)} and _at(_cq, _cj, _last) == {_key(_cto)} and _oth == int(_ck2) and _cai == _cai2 and _cto == _cto2 and 100 <= int(_cpx.replace(",", "")) <= 9900
+    check(len(_cm) == 2 and _cm[0] == _cm[1] and _cok, f"지난주에 실제로 옮겨 온 예가 데이터와 같고 첫 화면·/spread/에 같은 것 ({_cm[:1]})")
     # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
     _any = _spc(_stot, sum(w for _, w in _sb.values()))
     check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
@@ -405,10 +417,14 @@ if _QF:
     # 막대 목록: 이름, 값, 0~100 막대(길이 = 값), 세로 줄 = AI 6곳을 모두 센 지수
     _g = lambda v: f"{v:g}"
     _vbars = lambda h: re.findall(r'<li><span class="vb-name">(.*?)</span><span class="vb-val"><b class="num">([^<]+)</b>.*?<i style="width:([\d.]+)%"></i></span></li>', h)
-    _air = [(nm, val, wd) for nm, val, wd in _vbars(_vx) if '<a ' not in nm]
+    # AI별 막대는 지수 페이지에만 (첫 화면 지수 칸에는 흐름과 선물만)
+    vix_html = raw("vix/")
+    _vxa = vix_html[vix_html.find('AI별</h2>'):]
+    _vxa = _vxa[:_vxa.find('</section>')]
+    _air = [(nm, val, wd) for nm, val, wd in _vbars(_vxa) if '<a ' not in nm]
     check(len(_vai) >= 2 and sorted((html_lib.unescape(nm), val) for nm, val, _ in _air) == sorted((nm, _vf(v)) for nm, v in _vai)
-          and all(abs(float(wd) - float(val)) < 0.05 for _, val, wd in _air) and f'<ol class="vix-bars" style="--all:{_g(_vnow[1])}%">' in _vx,
-          f"지수 칸의 AI별 막대가 데이터와 같음 ({', '.join(f'{nm} {_vf(v)}' for nm, v in _vai[:3])} …, 막대 길이 = 값, 세로 줄 = {_vf(_vnow[1])})")
+          and all(abs(float(wd) - float(val)) < 0.05 for _, val, wd in _air) and f'<ol class="vix-bars" style="--all:{_g(_vnow[1])}%">' in _vxa and "vix-bars" not in _vx,
+          f"지수 페이지의 AI별 막대가 데이터와 같음 ({', '.join(f'{nm} {_vf(v)}' for nm, v in _vai[:3])} …, 막대 길이 = 값, 세로 줄 = {_vf(_vnow[1])})")
     _cname = {c["key"]: c["name"] for c in DATA["categories"]}
     _vcl = []
     for _ck in sorted({q["cat"] for q in _QF}):
@@ -416,10 +432,7 @@ if _QF:
         if _n >= 24:
             _vcl.append((_v1(_c, _n), _ck))
     _vcl.sort(key=lambda x: (-x[0], x[1]))
-    _vext = _vcl[:2] + list(reversed(_vcl[-2:]))
     _catr = lambda h: [(k, val) for k, val in re.findall(r'<span class="vb-name"><a href="(?:\./|\.\./)c/([^/"]+)/">[^<]+</a></span><span class="vb-val"><b class="num">([\d.]+)</b>', h)]
-    check(_catr(_vx) == [(k, _vf(v)) for v, k in _vext],
-          f"지수 칸의 가장 자주·덜 바뀐 업종 막대가 데이터와 같음 ({', '.join(f'{_cname[k]} {_vf(v)}' for v, k in _vext)}, 누르면 그 업종)")
     check('<a class="vix-tick" href="./vix/"' in home_html and f'<a class="btn block soft vix-more" href="./vix/">업종 {len(_vcl)}곳과 질문별로 보기</a>' in _vx,
           f"첫 화면 로고 줄의 지수와 지수 칸의 [업종 {len(_vcl)}곳과 질문별로 보기]가 지수 페이지(/vix/)로 감")
     _vpast = [v for _, v, _, _ in _vs[:-1]]
@@ -429,7 +442,6 @@ if _QF:
     check(f'오른다</span><span class="pd-px">{_vup:,}원</span>' in _vx and f'내린다</span><span class="pd-px">{10000 - _vup:,}원</span>' in _vx,
           f"지수 선물 값: 지난 {len(_vpast)}주 가운데 지금보다 높았던 주 {_vhg}번 → 오른다 {_vup:,}원, 내린다 {10000 - _vup:,}원")
     # 지수 페이지(/vix/): 제목에 지금 지수, 업종 전부의 막대(값·링크), 질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으로 바뀐 쌍
-    vix_html = raw("vix/")
     _vtitle = f"AI 변덕 지수 {_vf(_vnow[1])}, 이번 주 AI가 첫 번째 답을 바꾼 정도 | AI 브랜드 증시"
     check(head_of(vix_html)["title"] == _vtitle and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in vix_html, f"지수 페이지 제목과 숫자: {_vtitle}")
     _vxc = vix_html[vix_html.find(f'업종별 {len(_vcl)}곳</h2>'):]

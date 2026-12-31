@@ -1443,7 +1443,8 @@
       if (bins.length < 3 || sp.weeks < 3) return '';
       const top = bins[bins.length - 1], zero = bins[0];
       const ex = pdTarget() != null ? spreadList(Math.min(3, top.k), 1)[0] : null;
-      return `AI 답은 옮는다: 지난주 다른 AI ${top.k}곳이${top.k === N_AI - 1 ? ' 모두' : ''} 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 ${spPct(top)}%가 첫 번째로 말했어요. 아무 AI도 말하지 않은 브랜드는 ${spPct(zero)}%.`
+      const c = PD.spreadCase(LAST);
+      return `AI 답은 옮는다: ${c ? `‘${c.q.text}’에 다른 AI ${c.k}곳은 ${c.o.name}, ${aiName(c.mi)}만 ${c.now.join('·')}. 다음 주 ${aiName(c.mi)}도 ${c.o.name}. ` : ''}지난주 다른 AI ${top.k}곳이${top.k === N_AI - 1 ? ' 모두' : ''} 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 ${spPct(top)}%가 첫 번째로 말했어요. 아무 AI도 말하지 않은 브랜드는 ${spPct(zero)}%.`
         + (ex ? ` 이번 주엔 ‘${ex.q.text}’에 ${aiName(ex.mi)}만 아직 ${ex.now.join('·')}, 다른 AI ${ex.k}곳은 ${ex.o.name}. 다음 주에 따라갈까요?` : '')
         + ` (GenRank.com 측정 ${sp.weeks + 1}주로 AI 브랜드 증시가 센 값)`;
     }
@@ -1454,11 +1455,27 @@
       return bins.length < 3 || sp.weeks < 3 ? null : { sp, bins, top: bins[bins.length - 1], zero: bins[0] };
     }
     const spLabel = (k) => (k === 0 ? '아무 AI도 안 말함' : `다른 AI ${k}곳${k === N_AI - 1 ? ' 모두' : ''}`);
-    // 찾은 사실 한 줄, 막대 6개, 센 수
+    // 지난주에 실제로 옮겨 온 예 하나 (PD.spreadCase): 질문, 그 전 주와 지난주의 첫 번째 답, 그 전 답만으로 매긴 값. 점은 맨 위 카드와 같은 뜻
+    function spCase() {
+      const c = PD.spreadCase(LAST);
+      if (!c) return '';
+      const who = `<i class="pd-dot me"></i><strong>${esc(aiName(c.mi))}</strong>`;
+      const wk = (w) => esc(weekDate(M.weeks[w]));
+      return `<div class="sp-case">
+          <p class="ask"><small>지난주에 실제로 옮겨 온 답</small>‘${esc(c.q.text)}’</p>
+          <dl class="sp-when">
+            <dt>${wk(LAST - 1)} 주</dt><dd><span><i class="pd-dot"></i>다른 AI ${c.k}곳${c.k === N_AI - 1 ? ' 모두' : ''} ${esc(c.o.name)}</span> <span>${who}만 ${esc(c.now.join('·'))}</span></dd>
+            <dt>${wk(LAST)} 주</dt><dd><span>${who}도 <strong>${esc(c.o.name)}</strong></span></dd>
+          </dl>
+          <p class="pd-note">${wk(LAST - 1)} 주까지의 답으로 매긴 ‘${esc(c.o.name)}’ 값은 ${won(c.o.px)}이었어요. 샀다면 1만 원을 받았어요.</p>
+        </div>`;
+    }
+    // 지난주의 예, 찾은 사실 한 줄, 막대 6개, 센 수
     function spreadHead(st) {
       const max = Math.max(...st.bins.map(spW)) || 1;
       const rows = st.bins.map((b) => ({ name: spLabel(b.k), v: spPct(b), w: (spW(b) / max) * 100, text: `${spPct(b)}%` }));
-      return `<p class="sp-lead">지난주 다른 AI ${st.top.k}곳이${st.top.k === N_AI - 1 ? ' 모두' : ''} 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 <strong class="num">${spPct(st.top)}%</strong>가 첫 번째로 말했어요. 아무 AI도 말하지 않은 브랜드는 ${spPct(st.zero)}%예요.</p>
+      const c = PD.spreadCase(LAST);
+      return `${spCase()}<p class="sp-lead">${c && c.k === st.top.k ? '이렇게' : '지난주'} 다른 AI ${st.top.k}곳이${st.top.k === N_AI - 1 ? ' 모두' : ''} 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 <strong class="num">${spPct(st.top)}%</strong>가 첫 번째로 말했어요. 아무 AI도 말하지 않은 브랜드는 ${spPct(st.zero)}%예요.</p>
         <h3 class="vix-sub">지난주 먼저 말한 AI 수별, 다음 주 따라 말한 비율</h3>
         ${vixBars(rows)}
         <p class="vix-key">GenRank.com 기록 ${st.sp.weeks}번의 주간 비교에서 (질문, AI, 브랜드) ${num(st.sp.n)}건을 셌어요.</p>`;
@@ -1502,9 +1519,8 @@
         ${list.length ? `<h3 class="vix-sub">이번 주 옮겨 갈 답</h3>
         <ul class="sp-list">${list.map(spreadRow).join('')}</ul>
         ${spBuyNote()}` : ''}
-        ${spCalib(st.top.k)}
         <div class="pd-actions">${n > list.length ? `<a class="btn small soft" href="${esc(link.spread())}">옮겨 갈 답 ${num(n)}개 보기</a>` : ''}<button class="btn small soft" type="button" data-action="sp-share">이 발견 공유하기</button></div>
-        ${srcLine(ctx, 'GenRank.com 근거', list.map((x) => [genrank.question(x.q.slug), `‘${x.q.text}’`]).concat([[genrank.home, '모든 질문']]))}
+        ${srcLine(ctx, 'GenRank.com 근거', [PD.spreadCase(LAST)].concat(list).filter(Boolean).map((x) => [genrank.question(x.q.slug), `‘${x.q.text}’`]).concat([[genrank.home, '모든 질문']]))}
       </section>`;
     }
     // 옮는 답 페이지 /spread/: 막대 6개와 이번 주 옮겨 갈 답 (먼저 말한 AI 수마다 값이 높은 순으로 SP_PAGE개까지, 묶음마다 근거 링크)
@@ -1561,7 +1577,7 @@
     }
     /* ---------- AI 변덕 지수 ---------- */
     // 같은 질문을 같은 AI에게 매주 다시 물었을 때 첫 번째 답이 바뀐 (질문, AI) 쌍의 비율 × 100 (js/predict.js vixSeries).
-    // 첫 화면 로고 줄의 한 줄(vixTicker, 누르면 지수 페이지), 'AI끼리 옮는 답' 아래 지수 칸(vixPanel), 지수 페이지 /vix/(viewVix).
+    // 첫 화면 로고 줄의 한 줄(vixTicker, 누르면 지수 페이지), 'AI끼리 옮는 답' 아래 지수 칸(vixPanel: 흐름과 선물만), 지수 페이지 /vix/(viewVix: AI별·업종별·질문별).
     const vixFmt = (v) => v.toFixed(1);
     const vixChg = (v, p) => (p == null ? '' : `<span class="vix-chg ${sign(v - p)} num">${arrow(v - p)}${Math.abs(v - p).toFixed(1)}</span>`);
     let VIX = null;
@@ -1607,17 +1623,12 @@
     function vixPanel(ctx) {
       const d = vixData();
       if (!d || isPractice(ctx)) return '';
-      const cats = vixCats();
-      const hi = cats.slice(0, 2), lo = cats.length >= 4 ? cats.slice(-2).reverse() : [];
       return `<section class="sec vix" id="ai-vix" aria-labelledby="vix-title">
         <div class="week-head"><h2 class="sec-title" id="vix-title">AI 변덕 지수${info('vix')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${vixHead(d)}
-        <h3 class="vix-sub">AI별</h3>${vixBars(vixAiRows(), d.now.v)}${vixKey(d.now.v)}
-        ${hi.length ? `<h3 class="vix-sub">가장 자주 바뀐 업종</h3>${vixBars(hi.map(vixCatRow), d.now.v)}` : ''}
-        ${lo.length ? `<h3 class="vix-sub">가장 덜 바뀐 업종</h3>${vixBars(lo.map(vixCatRow), d.now.v)}` : ''}
         ${vixFutures('h3')}
-        <a class="btn block soft vix-more" href="${esc(link.vix())}">업종 ${cats.length}곳과 질문별로 보기</a>
-        ${srcLine(ctx, 'GenRank.com 근거', hi.concat(lo).map((x) => [genrank.cat(x.cat), `${vixCatName(x.cat)} 질문`]).concat([[genrank.home, '모든 업종']]))}
+        <a class="btn block soft vix-more" href="${esc(link.vix())}">업종 ${vixCats().length}곳과 질문별로 보기</a>
+        ${srcLine(ctx, 'GenRank.com 근거', [[genrank.home, '모든 질문의 주별 답']])}
       </section>`;
     }
     // 예로 들 질문: 첫 번째 답이 바뀐 AI 가운데 이름이 겹치는 답(‘폭설 (미스터리 영화)’→‘폭설’ 등)으로 바뀐 곳이 없는 질문

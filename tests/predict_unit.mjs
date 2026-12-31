@@ -415,6 +415,10 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const P5 = Predict.create({ DATA: { models: M4, questions: [q5] }, M: M0 });
   const r5 = P5.spreadRecord(P5.LAST);
   assert.deepEqual([r5.n, r5.win, r5.bins[3].win], [1, 1, 1], '마지막 주에 A가 Y로 옮겨 옴');
+  // 지난주에 옮겨 온 예(spreadCase): 혼자 X라던 A가 마지막 주에 Y로 바꾼 시장. 바뀌지 않았으면 없음
+  const c5 = P5.spreadCase();
+  assert.deepEqual(c5 && [c5.q.slug, c5.mi, c5.now, c5.o.name, c5.k, c5.o.px > 0 && c5.o.px < 10000], ['q5', 0, ['X'], 'Y', 3, true]);
+  assert.equal(P4.spreadCase(), null, 'A가 X를 지키면 예가 없음');
   const pre = { T: P5.LAST, n: 7, win: 3, bins: [] };
   const P6 = Predict.create({ DATA: { models: M4, questions: [q5], predictStats: { key: Predict.STATS_KEY, spreadRecord: pre } }, M: M0 });
   assert.equal(P6.spreadRecord(P6.LAST), pre, '데이터에 미리 센 마지막 주 기록을 씀');
@@ -434,8 +438,9 @@ test('미리 센 값(data/pre.js)은 직접 센 값과 같고, 데이터나 규�
   assert.deepEqual(prices(M2), prices(M), '시세 전체가 같음');
   const mk = (x) => { const m = x.mk || x; return [m.q.slug, m.mi, m.T, m.opts.map((o) => [o.k, o.px])]; };
   const hero = (p) => { const h = p.spreadHero(p.NEXT); return h && [mk(h), h.o.k, h.k, h.now]; };
-  const view = (p) => ({ hero: hero(p), spread: p.spread(), list: p.spreading(p.NEXT, 3).map((x) => [mk(x), x.o.k, x.k]), feat: p.featured(p.NEXT, 6, {}).map(mk) });
-  assert.deepEqual(view(P2), view(P), '맨 위 시장, 따라 말한 비율, 옮겨 갈 답, 보여 줄 시장이 같음');
+  const cas = (p) => { const c = p.spreadCase(); return c && [c.q.slug, c.mi, c.now, c.o.k, c.o.px, c.k]; };
+  const view = (p) => ({ hero: hero(p), case: cas(p), spread: p.spread(), list: p.spreading(p.NEXT, 3).map((x) => [mk(x), x.o.k, x.k]), feat: p.featured(p.NEXT, 6, {}).map(mk) });
+  assert.deepEqual(view(P2), view(P), '맨 위 시장, 지난주의 예, 따라 말한 비율, 옮겨 갈 답, 보여 줄 시장이 같음');
   // 정말 미리 센 값을 읽는지: 값을 하나 바꿔 넣으면 그대로 나옴
   const odd = JSON.parse(JSON.stringify(pre)); odd.price[0][0] = 123456; odd.predict.spreading = [];
   assert.equal(Engine.createMarket(DATA, CFG, odd).price(DATA.stocks[0], 0), 123456);

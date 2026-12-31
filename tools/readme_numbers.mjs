@@ -176,9 +176,15 @@ const sb = sp.bins.filter((b) => b.n >= 50);
 if (sb.length >= 3) {
   const sr = (b) => Math.round((b.win / b.n) * 100);
   const top = sb[sb.length - 1];
-  const mid = sb.slice(1, -1).reverse();
-  add('옮는 답 (첫 문단)', String.raw`지난주 다른 AI \d+곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 \d+%가 첫 번째로 말했습니다\. \d+곳이면 \d+%(?:, \d+곳 \d+%)*, 아무도 말하지 않았으면 \d+%입니다\(GenRank\.com 주간 비교 \d+번, \(질문, AI, 브랜드\) [\d,]+건`,
-    `지난주 다른 AI ${top.k}곳이 모두 첫 번째로 말한 브랜드는, 아직 말하지 않은 AI도 다음 주 ${sr(top)}%가 첫 번째로 말했습니다. ${mid.map((b, i) => `${b.k}곳${i ? '' : '이면'} ${sr(b)}%`).join(', ')}, 아무도 말하지 않았으면 ${sr(sb[0])}%입니다(GenRank.com 주간 비교 ${sp.weeks}번, (질문, AI, 브랜드) ${num(sp.n)}건`);
+  add('옮는 답 (둘째 문단)', String.raw`이렇게 다른 AI \d+곳이 모두 먼저 말한 브랜드는 아직 말하지 않은 AI도 다음 주 \d+%가 먼저 말했고, 아무도 말하지 않은 브랜드는 \d+%였습니다\(GenRank\.com 주간 비교 \d+번, \(질문, AI, 브랜드\) [\d,]+건`,
+    `이렇게 다른 AI ${top.k}곳이 모두 먼저 말한 브랜드는 아직 말하지 않은 AI도 다음 주 ${sr(top)}%가 먼저 말했고, 아무도 말하지 않은 브랜드는 ${sr(sb[0])}%였습니다(GenRank.com 주간 비교 ${sp.weeks}번, (질문, AI, 브랜드) ${num(sp.n)}건`);
+  // 지난주에 실제로 옮겨 온 예 (PD.spreadCase, 첫 화면 '지난주에 실제로 옮겨 온 답'과 같은 것)
+  const cs = PD.spreadCase(LAST);
+  if (cs) {
+    const ai = DATA.models[cs.mi].name;
+    add('지난주에 옮겨 온 예', String.raw`\d+월 \d+일 주 ‘[^’]+’에 다른 AI \d+곳은(?: 모두)? .+?, .+?만 .+?[을를] 먼저 말했습니다\. 그때까지의 답으로 매긴 '다음 주 .+?[은는] .+?'의 값은 [\d,]+원\. \d+월 \d+일 주, .+?도 .+?[을를] 먼저 말해 1만 원이 됐습니다`,
+      `${wd(LAST - 1)} 주 ‘${cs.q.text}’에 다른 AI ${cs.k}곳은${cs.k === N_AI - 1 ? ' 모두' : ''} ${cs.o.name}, ${ai}만 ${josa(cs.now.join('·'), '을', '를')} 먼저 말했습니다. 그때까지의 답으로 매긴 '다음 주 ${josa(ai, '은', '는')} ${cs.o.name}'의 값은 ${won(cs.o.px)}. ${wd(LAST)} 주, ${ai}도 ${josa(cs.o.name, '을', '를')} 먼저 말해 1만 원이 됐습니다`);
+  }
   add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
   for (const b of sp.bins) add(`옮는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);
   // 지난주 기록(PD.spreadRecord): 마지막 측정 전의 답만으로 고른 옮겨 갈 답이 실제로 옮겨 갔는지
