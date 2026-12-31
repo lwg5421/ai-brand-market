@@ -1977,7 +1977,7 @@
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
     // 산 뒤에는 보기 위 규칙 줄이 '산 답을 다시 누르면 취소'로 바뀜
-    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.textContent = V.pdLead(!!e.parentElement.querySelector('.pd-opt[aria-pressed="true"]')); });
+    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.innerHTML = V.pdLead(!!e.parentElement.querySelector('.pd-opt[aria-pressed="true"]')); });
     markDuels(s, wk);
     markDaily();
     afterVix();
@@ -2264,7 +2264,7 @@
       const actual = !r ? '이 주에는 이 AI를 재지 않았어요'
         : `첫 번째로 <strong>${esc(names.join('·'))}</strong>${r.winners.length > 1 ? ' (함께 첫 번째라 나눠 받아요)' : names.some((n) => !optName.has(n)) ? (near ? esc(` (‘${near[0]}’${pp(near[0], '은', '는')} GenRank.com 기록에서 ‘${near[1]}’${pp(near[1], '과', '와')} 다른 브랜드라 ‘다른 답’이 맞아요)`) : ' (보기에 없어 ‘다른 답’이 맞아요)') : ''}`;
       return `${ask(mk)}
-        <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}" style="--p:${Math.round(x.px / 100)}%"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
+        <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
         <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (${V.genrank.question(mk.q.slug) ? `<a href="${esc(V.genrank.question(mk.q.slug))}" target="_blank" rel="noopener">GenRank.com 측정</a>` : 'GenRank.com 측정'})</small>${actual}${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}</blockquote>
         <p class="pdt-calc">‘${esc(o.name)}’ ${won(o.px)}에 샀다면 ${won(pay)}을 받아요.</p>
@@ -2384,16 +2384,11 @@
   /* ---------- 알림 ---------- */
 
   let toastTimer = null;
-  // 아래에 고정된 버튼(없으면 탭 막대) 바로 위에 띄웁니다. 화면이 바뀌면 render()가 다시 맞춥니다.
-  // PC(1024px 이상)에서는 아래 고정 버튼이 없어서 CSS가 정한 자리(화면 아래 가운데)에 띄웁니다.
+  // 휴대폰은 늘 화면 위(css .toast): 방금 산 보기, '내 예측' 칸, 아래 사기 버튼을 가리지 않게.
+  // PC(1024px 이상)는 화면 아래 가운데이고, 창이 열려 있는 동안만 위로 옮깁니다.
   const DESKTOP = window.matchMedia('(min-width: 1024px)');
   function placeToast() {
-    if (sheetRoot.querySelector('.sheet')) { toastEl.style.top = '16px'; toastEl.style.bottom = 'auto'; return; }
-    if (DESKTOP.matches) { toastEl.style.top = ''; toastEl.style.bottom = ''; return; }
-    toastEl.style.top = '';
-    const bar = app.querySelector('.cta-bar') || app.querySelector('.tabbar');
-    const top = bar ? bar.getBoundingClientRect().top : window.innerHeight;
-    toastEl.style.bottom = `${Math.max(16, Math.round(window.innerHeight - top + 12))}px`;
+    toastEl.classList.toggle('up', DESKTOP.matches && !!sheetRoot.querySelector('.sheet'));
   }
   function toast(msg, ms = 2600) {
     placeToast();

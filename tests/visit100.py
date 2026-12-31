@@ -10,6 +10,7 @@
   2. 저마다 하고 싶은 일 하나 (다른 보기로 바꾸기, 검색해서 주식 사기, 친구와 내기, 오늘의 5문제, 옮는 답, 지수 선물, 질문 페이지, 업종에서 주식 사기)
   3. 다음 월요일에 다시 엶. 모의시험에서 그 주에 산 답이 있으면 결과 창의 숫자가 맞는지, 한 번 눌러 다음 주 보기로 가는지
 화면마다 넘침·잘림·겹침, 누르는 곳, 글자 크기, 명암비를 잽니다 (재는 스크립트는 tests/mobile_check.py와 같은 것).
+100명을 다 돌리면 첫 줄이 README.md에 적은 줄과 같은지도 봅니다.
 필요: pip install playwright
 """
 import collections
@@ -353,6 +354,9 @@ def report(R):
     for x in broken[:8]:
         print('  깨진 화면', x)
     stuck = [u for u in undone if u[3] != '쉬는 테마라 다른 종목을 삼']
+    if n == 100 and line not in (ROOT / 'README.md').read_text(encoding='utf-8').split('\n'):
+        print('  README.md의 가상 참가자 줄이 위 첫 줄과 다름')
+        return False
     return not broken and not stuck and all(r.get('first') and r.get('kept') and not r['err'] for r in R) and all(r['monday'] and r['next'] and r['once'] for r in mon)
 
 

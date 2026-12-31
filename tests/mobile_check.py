@@ -10,7 +10,8 @@
 5) 화면 밀림(CLS) 0.01 미만
 6) 그림마다 설명(alt)
 7) 390×844 첫 화면: 다음 주 답 보기 4개가 아래 탭 위에 다 들어감. 칸마다 잰 위치(px)와 글자 크기로 배치 그림을 그려 내고,
-   README.md의 그림·디자인·요약 줄이 이번에 잰 값과 같은지 봄 (다르면 실패)
+   README.md의 그림·디자인·요약 줄이 이번에 잰 값과 같은지 봄 (다르면 실패). 가장 작은 휴대폰(320×568)에서도 보기가 다 보이는지,
+   글꼴 파일이 1.2초 늦게 와서 기기 글꼴로 먼저 보였다가 바뀔 때도 첫 화면이 밀리지 않는지 봄
 8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0,
    카드·숫자 상자 격자(테두리나 바탕이 있는 칸 4개 이상이 2줄×2칸 이상) 0. 한 줄 띠(지난 답 주별 칸, 요일)는 시간 순서라 격자로 세지 않음
 시계는 데이터의 마지막 측정 주 다음 화요일 낮 12시로 고정합니다(tests/e2e_check.py와 같음). 요일마다 바뀌는 안내 문구 때문에
@@ -26,6 +27,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 import urllib.parse
 
@@ -125,7 +127,7 @@ DESIGN = r"""() => {
   const emoji = (document.body.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu) || []).length;
   return { glass, stripe, emoji, grads, cardGrid, font: getComputedStyle(document.body).fontFamily.split(',')[0].replace(/["']/g, '').trim() };
 }"""
-# 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 줄 수, 안쪽 여백, 보이는 글자, 보기 막대의 폭
+# 390×844 첫 화면의 배치: 칸마다 위아래 위치(px), 글자 크기, 줄 수, 안쪽 여백, 보이는 글자
 LAYOUT = r"""() => {
   const q = (s) => document.querySelector(s);
   const y = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
@@ -156,8 +158,7 @@ LAYOUT = r"""() => {
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')),
-      p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')) })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
 }"""
@@ -168,14 +169,15 @@ def cols(s):
     return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
 
 
-def drawing(L, w, h, cells=10):
+def drawing(L, w, h, small):
     """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓고, 아래 탭 위에 다 보이는 칸만 그립니다."""
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 (y 위치 px)']
     row = lambda y, t: out.append(f'{y:>7}  {t}')
-    label = lambda o: ' '.join(x for x in (o['name'], o['tag']) if x)
-    nw = max([cols(label(o)) for o in L['opts']] or [0])
-    items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
+    label = lambda o: '  '.join(x for x in (o['name'], o['tag']) if x)
+    nw = max([cols(label(o)) for o in L['opts']] or [0]) + 4
+    pw = max([cols(o['px']) for o in L['opts']] or [0])
+    items = [(L['h1'], f"제목 {L['h1Lines']}줄 {float(L['h1Font'][:-2]):.0f}px 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
              (L['ask'], f"질문(민트 바탕 {L['askFont']} 굵기 {L['askWeight']}) {L['askText']}"),
@@ -186,8 +188,7 @@ def drawing(L, w, h, cells=10):
              (L['mine'], f"고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
-        n = max(0, min(cells, round(o['p'] * cells)))
-        t = f"[{label(o)}{' ' * (nw - cols(label(o)))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]"
+        t = f"[{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}{o['px']}]"
         if k == 0:
             t += f"  높이 {L['optH']}px, 글자 {L['optFont']}"
         items.append((o['y'], t))
@@ -196,6 +197,8 @@ def drawing(L, w, h, cells=10):
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
     s = L['seen']
     out.append(f"이 화면에 있는 것: 살 수 있는 답 {s['buy']}개, 순위표 {s['rank']}개, 차트 {s['chart']}개, 검색·채팅 칸 {s['ask']}개")
+    if small:
+        out.append(f"{small['w']}×{small['h']}에서도 스크롤 없이 보기 {small['n']}개 (끝 {small['last']}px, 아래 탭 {small['tab']}px)")
     return out
 
 
@@ -215,7 +218,9 @@ def check(name, ok, detail=''):
 
 summary = {'taps': 0, 'minTap': 999, 'minFont': 99, 'minRatio': 99, 'maxCls': 0.0, 'font11': 0}
 design = {'glass': 0, 'stripe': 0, 'emoji': 0, 'colored': 0, 'grid': 0, 'plain': set(), 'font': set()}
-layout = None
+FIT = """() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
+  return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }"""
+layout = small = None
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for w, h in SIZES:
@@ -260,12 +265,27 @@ with sync_playwright() as p:
                     const e = document.querySelector(s); if (!e) continue; const g = document.createRange(); g.selectNodeContents(e); const r = g.getClientRects()[0]; if (r) out[s] = Math.round(r.left - x0); } return out; }""")
                 check(f'종목: 가격, 차트, 근거, 아래 칸의 왼쪽 시작선이 하나 ({sorted(set(left.values()))}px, {len(left)}곳)', len(left) >= 6 and len(set(left.values())) == 1, str(left))
             if name == '첫 화면' and (w, h) == (390, 844):
-                f = pg.evaluate("""() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
-                  return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }""")
+                f = pg.evaluate(FIT)
                 check(f'390×844 첫 화면: 보기 {f and f["n"]}개가 아래 탭 위에 다 들어감 ({f and f["last"]}px ≤ {f and f["tab"]}px)', bool(f) and f['n'] >= 4 and f['last'] <= f['tab'], str(f))
                 layout = pg.evaluate(LAYOUT)
         check('화면 오류 없음', not errors, str(errors[:3]))
         check('다른 사이트에서 받는 파일 없음, 화면 글자가 모두 글꼴 한 파일 안에 있음', not outside, str(outside[:3]))
+        ctx.close()
+    print('\n가장 작은 휴대폰, 글꼴이 1.2초 늦게 올 때')
+    for w, h in ((320, 568), (430, 800)):
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2, is_mobile=True, has_touch=True, locale='ko-KR', timezone_id='Asia/Seoul')
+        ctx.add_init_script(FIXED_NOW)
+        ctx.add_init_script(CLS_INIT)
+        ctx.route('**/fonts/abm-sans.woff2', lambda r: (time.sleep(1.2), r.continue_()))
+        pg = ctx.new_page()
+        pg.goto(BASE + '/')
+        pg.wait_for_function("document.documentElement.dataset.ready === '1' && document.fonts.check('700 16px \"ABM Sans\"')", timeout=60000)
+        pg.wait_for_timeout(700)
+        cls, f = pg.evaluate(PROBE)['cls'], pg.evaluate(FIT)
+        check(f'{w}×{h} 첫 화면: 글꼴이 늦게 와도 화면 밀림 {cls:.3f}', cls < 0.01)
+        check(f'{w}×{h} 첫 화면: 보기 {f and f["n"]}개가 아래 탭 위에 다 보임 ({f and f["last"]}px ≤ {f and f["tab"]}px)', bool(f) and f['last'] <= f['tab'], str(f))
+        if w == 320 and f:
+            small = {'w': w, 'h': h, **f}
         ctx.close()
     browser.close()
 server.shutdown()
@@ -274,7 +294,7 @@ sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누�
             f", 가장 낮은 명암비 {summary['minRatio']}:1, " + ('CLS 모두 0.01 미만' if summary['maxCls'] < 0.01 else f"CLS 최대 {summary['maxCls']:.3f}"))
 design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳, "
                f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
-draw = drawing(layout, 390, 844) if layout else []
+draw = drawing(layout, 390, 844, small) if layout else []
 print()
 for ln in draw + [design_line, sum_line]:
     print(ln)

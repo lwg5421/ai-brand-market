@@ -193,7 +193,7 @@ if (sb.length >= 3) {
   }
   // 첫 화면 '이번 주 옮겨 갈 답' 첫째 (spreadList는 맨 위 질문과 같은 시장을 뺍니다)
   const ex = V.spreadList(Math.min(3, top.k), 1)[0];
-  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`\[다음 주 첫 답 [^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[다음 주 첫 답 ${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);
+  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`\[[^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);
   const sc = PD.spreadCalib();
   const cb = sc.bins[top.k];
   if (cb && cb.n) add('옮는 답 값 검사', String.raw`지난 \d+주 다른 AI \d+곳이 먼저 말한 보기는 평균 [\d,]+원, 실제로 \d+%가 맞았습니다\([\d,]+건`,

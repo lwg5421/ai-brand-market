@@ -98,9 +98,13 @@ const SLOW_NOTE = "setTimeout(function(){if(document.documentElement.dataset.rea
 
 // 글꼴: Pretendard에서 이 사이트가 쓰는 글자만 담은 한 파일 (tools/make_font.py). 둘째 파일은 새 글자가 나올 때만 받습니다.
 // 다른 글꼴로 먼저 그렸다가 바뀌면 줄이 다시 접혀 화면이 밀립니다. 그래서 글꼴이 오고 지난 답 줄을 맞출 때까지(READY), 길어야 0.3초만 첫 표시를 기다립니다(늦으면 기기 글꼴로 먼저).
+// 0.3초를 넘겨 기기 글꼴로 먼저 보일 때도 줄이 다르게 접히지 않도록, 기기 글꼴의 크기를 이 글꼴의 글자 폭에 맞춥니다(ABM Wait: 맑은 고딕은 86%, Noto Sans는 97%. 애플 기기의 기본 글꼴은 폭이 거의 같아 그대로).
 // 조각 19개를 CDN에서 받던 때는 조각이 올 때마다 화면 전체를 다시 계산했습니다.
+const waitFace = (name, adjust, thin, bold) => [[thin, '45 599'], [bold, '600 930']].map(([names, weight]) => `@font-face{font-family:"${name}";src:${names.map((x) => `local("${x}")`).join(',')};font-weight:${weight};size-adjust:${adjust}%}`).join('');
+const WAIT_FACES = waitFace('ABM Wait M', 86, ['Malgun Gothic', 'MalgunGothic'], ['Malgun Gothic Bold', 'MalgunGothicBold'])
+  + waitFace('ABM Wait N', 97, ['Noto Sans CJK KR', 'NotoSansCJKkr-Regular', 'Noto Sans KR'], ['Noto Sans CJK KR Bold', 'NotoSansCJKkr-Bold', 'Noto Sans KR Bold']);
 const fontHead = (root) => `<link rel="preload" href="${root}fonts/abm-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <style>@font-face{font-family:"ABM Sans";src:url("${root}fonts/abm-sans.woff2") format("woff2");font-weight:45 930;font-display:swap}@font-face{font-family:"ABM Sans More";src:url("${root}fonts/abm-sans-more.woff2") format("woff2");font-weight:45 930;font-display:swap}.font-wait body{visibility:hidden}</style>
+  <style>@font-face{font-family:"ABM Sans";src:url("${root}fonts/abm-sans.woff2") format("woff2");font-weight:45 930;font-display:swap}@font-face{font-family:"ABM Sans More";src:url("${root}fonts/abm-sans-more.woff2") format("woff2");font-weight:45 930;font-display:swap}${WAIT_FACES}.font-wait body{visibility:hidden}</style>
   <script>(function(d,h){var n=0,t=setTimeout(go,300);h.classList.add('font-wait');function go(){clearTimeout(t);h.classList.remove('font-wait');if(window.fitFirst)fitFirst()}window.READY=function(){if(++n===2)go()};d.fonts&&d.fonts.load?d.fonts.load('700 16px "ABM Sans"').then(READY,READY):READY()})(document,document.documentElement)</script>`;
 // 본문 바로 뒤: 지난 답을 한 줄에 맞추는 화면 코드(views.js fitHist)를 그대로 넣고, 글꼴까지 오면 첫 화면을 보여 줍니다.
 // 주소에 #이 있거나 새로 고침·뒤로 가기로 왔으면 스크롤 자리가 맞아야 하므로 아래 칸도 처음부터 다 계산합니다(settling 없앰).

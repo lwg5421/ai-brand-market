@@ -36,7 +36,7 @@
   --gap-ref: 20px;   /* 고르는 자리와 참고할 것(지난 답) 사이 */
 
   --tab-h: 64px;
-  --font: "ABM Sans", "ABM Sans More", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font: "ABM Sans", "ABM Sans More", "ABM Wait M", "ABM Wait N", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -548,6 +548,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .intro-brand svg { width: 22px; height: 22px; flex: none; }
 .intro h1 { margin: 0 0 12px; font-size: var(--fs-3xl); font-weight: 800; line-height: 1.22; letter-spacing: -0.035em; }
 .intro h1:last-child { margin-bottom: 0; }
+.intro-home h1 { font-size: min(32px, calc((100vw - 40px) / 13.4)); white-space: nowrap; } /* 휴대폰은 폭에 맞춘 한 줄: 사는 보기가 그만큼 위로 옴 */
 .intro p { margin: 0; color: var(--ink-2); font-size: var(--fs-lg); line-height: 1.55; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li {
@@ -648,7 +649,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom));
+  top: calc(12px + env(safe-area-inset-top)); /* 휴대폰은 위: 방금 산 보기와 '내 예측' 칸, 아래 사기 버튼을 가리지 않게 */
   z-index: 30;
   max-width: min(440px, calc(100% - 40px));
   width: max-content;
@@ -659,7 +660,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   font-size: var(--fs-md);
   font-weight: 600;
   text-align: center;
-  transform: translate(-50%, 12px);
+  transform: translate(-50%, -12px);
   opacity: 0;
   pointer-events: none;
   transition: opacity 180ms, transform 180ms;
@@ -812,7 +813,9 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
     animation: pop 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .sheet-grip { display: none; }
-  .toast { left: calc(50% + (var(--side) - var(--right)) / 2); bottom: 32px; max-width: 420px; }
+  .toast { left: calc(50% + (var(--side) - var(--right)) / 2); top: auto; bottom: 32px; max-width: 420px; transform: translate(-50%, 12px); }
+  .toast.up { top: 16px; bottom: auto; transform: translate(-50%, -12px); } /* 창이 열려 있는 동안 */
+  .toast.show { transform: translate(-50%, 0); }
 
   .foot { padding: 28px 4px 0; max-width: 64em; }
   .col-b .ai-row { grid-template-columns: minmax(0, 1.2fr) minmax(56px, 1fr) 44px; }
@@ -1225,7 +1228,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .bar-val { min-width: 4.4em; text-align: right; font-weight: 700; }
 .what-if-line { margin: 0; font-size: var(--fs-md); line-height: 1.65; }
 .what-if-line strong { font-weight: 800; }
-.what-if-btn { margin-top: 14px; }
+.btn.what-if-btn { margin-top: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); } /* 화면 아래 사기 버튼과 다투지 않게 */
 /* AI 첫 답 배당 (종목 화면): 최근 8주 첫 답 횟수 막대(이번 주와 가장 많은 주만 숫자), 다음 배당 예상 */
 .div-hist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; align-items: end; }
 .div-hist li { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
@@ -1670,7 +1673,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .order-row .btn { flex: none; }
 
 /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
-/* 보기는 호가창처럼 줄로: 이름, 게임 가격, 뒤에 옅은 막대(값/1만 원 = 이 게임이 본 확률). 카드 격자로 두지 않습니다. */
+/* 보기는 호가창처럼 줄로: 이름, 꼬리표, 게임 가격. 카드 격자로 두지 않습니다. */
 .pd-ask { margin-top: var(--gap-step); }
 /* 첫 화면: 칸 제목 없이 질문이 가장 크고, 그 아래 누구의 답인가 → 규칙 한 줄 → 보기 → 단서 → 지난 답 */
 .pd-home { padding-top: 16px; }
@@ -1679,7 +1682,9 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-who { margin: var(--gap-step) 0 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; }
 .pd-hist-head { margin: var(--gap-ref) 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; }
 .pd-hist-head + .pd-hist { margin-top: var(--gap-in); }
-.pd-hist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--gap-in); }
+/* 줄을 바꾸지 않음: 넘치면 왼쪽(오래된 주)이 넘치고 fitHist가 그 칸을 숨깁니다. 글꼴이 늦게 와도 한 줄이라 아래가 밀리지 않습니다. */
+.pd-hist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; justify-content: flex-end; gap: var(--gap-in); overflow: hidden; }
+.pd-hist li:last-child { margin-right: auto; }
 .pd-hist li { flex: none; display: grid; gap: 1px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); font-weight: 600; line-height: 1.3; }
 .pd-hist li small { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 500; }
 .pd-hist li.none { color: var(--ink-3); font-weight: 500; }
@@ -1688,8 +1693,6 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-hist li:last-child small { color: var(--ai); }
 .pd-opts { display: grid; gap: var(--gap-in); margin: var(--gap-step) 0 0; }
 .pd-opt { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-md); font-weight: 600; text-align: left; cursor: pointer; overflow: hidden; -webkit-tap-highlight-color: transparent; }
-.pd-opt::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); background: var(--press); }
-.pd-opt > span { position: relative; }
 .pd-name { min-width: 0; overflow-wrap: anywhere; }
 .pd-px { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; }
 .pd-opt:active:not(:disabled) { transform: scale(0.99); }
@@ -1700,11 +1703,16 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-opt.is-pick .pd-name::after { content: '내 예측'; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; }
 .pd-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
 .pd-note.pd-lead { margin: var(--gap-in) 0 0; }
+.pd-lead > span { display: inline-block; }
+.pd-opt[aria-pressed="true"] .pd-tag { display: none; } /* 산 보기에는 '내 예측'만 */
 .pd-cal { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pd-cal .btn { flex: 1 1 auto; }
 .pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.pd-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.pd-actions .btn { padding: 0 8px; font-size: var(--fs-sm); }
+/* 곁길 둘은 보기(사기)와 다투지 않게 글자만, 누르는 곳은 44px 그대로. 하나뿐이면 옅은 바탕의 버튼 */
+.pd-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 12px; }
+.pd-actions .btn { position: relative; padding: 0 8px; font-size: var(--fs-sm); }
+.pd-actions .btn.soft:not(:only-child) { background: none; color: var(--ink-2); }
+.pd-actions .btn.soft + .btn.soft::before { content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 18px; margin-top: -9px; background: var(--line); }
 .predict .src-line { margin-top: 10px; }
 .pd-row { padding: 16px 0 0; margin-top: 16px; border-top: 1px solid var(--line); }
 .pd-row .answer-who { margin: 0; }
@@ -1800,8 +1808,7 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .vb-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ai); }
 .vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
-/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 (점 6개 = AI 6곳, 채운 점은 그 브랜드를 먼저 말한 AI, 빈 점은 아직인 AI) */
-.sp-key { gap: 14px; color: var(--ink-2); }
+/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 */
 .sp-lead { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .sp-lead strong { color: var(--ai); font-weight: 800; }
 .sp-case { margin: var(--gap-step) 0 var(--gap-ref); }
@@ -1814,14 +1821,10 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .sp-list li { padding: 10px 0 14px; border-top: 1px solid var(--line); }
 .sp-list li:first-child { border-top: 0; }
 .sp-q { display: flex; align-items: center; min-height: 44px; color: var(--ink); font-size: var(--fs-md); font-weight: 700; text-decoration: none; word-break: keep-all; overflow-wrap: anywhere; }
-.sp-who { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.45; }
+.sp-who { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.45; word-break: keep-all; }
 .sp-who strong { color: var(--ink); font-weight: 700; }
-.sp-dots { flex: none; display: inline-flex; gap: 4px; }
-.sp-dots i { width: 10px; height: 10px; border-radius: 50%; background: #c9cdd5; }
-.sp-dots i.on { background: var(--ai); }
-.sp-dots i.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .sp-buy { width: 100%; }
-/* 보기 아래 단서: 다른 AI가 지난주 먼저 말한 답과 따라 말한 비율. 보기 줄에는 이름 바로 뒤에 '지난주 답' 또는 '다른 AI 5곳' */
+/* 보기 아래 단서: 다른 AI가 지난주 먼저 말한 답과 따라 말한 비율. 보기 줄에는 이름 바로 뒤에 '지난주 답' 또는 '다른 AI 5곳의 답' */
 .pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 6px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
 .pd-sp-who strong { color: var(--ink); font-weight: 700; }
 @media (max-width: 1023.98px) { .pd-sp-who > span { flex: 1 0 100%; } } /* 휴대폰은 늘 두 줄: 글꼴이 늦게 와도 아래가 밀리지 않게 */
