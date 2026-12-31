@@ -81,7 +81,7 @@
           : ' 한 주 동안 이 값으로 사고팔아요.'}`],
         share: ['AI 점유율', `AI ${N_AI}곳에 이 업종 질문을 했을 때, 답에 나온 브랜드 점수 가운데 이 브랜드가 차지한 몫이에요. 클수록 값이 높아요.`],
         listed: ['상장 종목', `이번 주 GenRank 순위 ${CFG.listTop}위 안에 든 브랜드예요. 상장 종목만 새로 살 수 있어요. 순위 밖으로 나간 종목도 가지고 있으면 팔 수 있어요.`],
-        theme: ['테마 시장', '매주 바뀌어 열리는 업종이에요. 열린 주에만 살 수 있고, 이미 가진 종목은 언제든 팔 수 있어요.'],
+        theme: ['이번 주 테마주', `이벤트, 조직, 동물 업종 ${DATA.categories.filter((c) => c.kind === 'theme').length}곳을 매주 ${CFG.themeCount}곳씩 돌아가며 골라 보여 드려요. 다른 업종처럼 늘 사고팔 수 있어요.`],
         leader: ['대장주', '업종에서 GenRank 순위 1위인 종목이에요. 시황의 숫자는 GenRank.com이 공개한 순위와 AI 답변으로 이 증시가 직접 세었어요.'],
         vix: ['AI 변덕 지수', `GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 그때 첫 번째로 말한 브랜드가 지난주와 하나도 겹치지 않은 (질문, AI) 쌍의 비율이에요. 40이면 10쌍 중 4쌍의 첫 번째 답이 바뀐 거예요. 지수가 오르면 AI가 그 주에 더 자주 마음을 바꾼 거예요. GenRank.com 측정으로 이 게임이 계산한 값이에요.`],
         predict: ['다음 주 AI의 답 맞히기', `GenRank.com은 매주 같은 질문을 AI ${N_AI}곳에 다시 물어요. 그 AI가 다음 주 그 질문에서 첫 번째로 말할 브랜드를 맞히면 1만 원을 받아요. 보기 옆 값은 그 AI가 지난 주들에 첫 번째로 말한 답으로 이 게임이 정한 값(게임 가격)이에요. 최근에 자주 먼저 말한 답일수록 비싸서 맞혀도 덜 남고, 보기 값을 모두 더하면 1만 원이에요. '친구와 내기'로 고른 답을 보내면 친구 화면의 같은 보기에 '친구'가 표시되고, 같은 결과로 누가 맞혔는지 나와요. 예측은 가입 없이 이 기기에 저장되고, 브랜드 주식(가상 돈 1,000만 원)과 따로 세요.`],
@@ -352,7 +352,7 @@
       // 업종 화면 줄은 왼쪽 숫자가 GenRank 순위라 'GenRank N위' 대신 이것만 적습니다.
       const fc = !opts.find && firstPairs(s.cat, w) ? M.firstCount(s, w) : null;
       const first = fc != null ? `AI 첫 답 ${countText(fc)}` : '';
-      const sub = opts.showCat ? (first ? first + ', ' : '') + cat.name + (opts.find && !M.isOpen(s.cat, w) ? ', 이번 주 쉬는 테마' : '') + (n ? ` · 오늘 ${n}명` : '')
+      const sub = opts.showCat ? (first ? first + ', ' : '') + cat.name + (opts.find && !M.isOpen(s.cat, w) ? ', 이번 주 측정 없음' : '') + (n ? ` · 오늘 ${n}명` : '')
         : rank != null ? first || `GenRank ${rank}위` : '순위권 밖' + (fc ? `, ${first}` : '');
       const lead = opts.showRank
         ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>${pic(s.cat)}`
@@ -477,7 +477,7 @@
       }
       const cats = r.cats.length ? `<h3 class="search-group">업종</h3><ul class="list search-hits">${r.cats.map(({ c, m }) => {
         const n = M.ranking(c.key, LAST).filter((s) => s.ranks[LAST] <= CFG.listTop).length;
-        const sub = M.isOpen(c.key, LAST) ? `상장 종목 ${n}개` : '이번 주에는 열리지 않은 테마 시장';
+        const sub = M.isOpen(c.key, LAST) ? `상장 종목 ${n}개` : '이번 주 측정이 없어 쉬는 업종';
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">${pic(c.key)}<span class="row-main"><span class="row-name">${markName(c.name, m)}</span><span class="row-sub">${esc(sub)}</span></span></a></li>`;
       }).join('')}</ul>` : '';
       const more = r.total - r.stocks.length;
@@ -944,28 +944,25 @@
       return rs.reduce((a, b) => a + b, 0) / rs.length;
     }
 
-    // 시장 화면에 쓸 값: 이번 주 열린 테마 업종, 분야별 기본 업종, 업종 줄 그리기
+    // 시장 화면에 쓸 값: 이번 주 테마 업종, 분야별 업종(기본 업종은 펼쳐서, 테마 업종은 접어서), 업종 줄 그리기
     function marketPre(ctx) {
       const w = ctx.w;
       const open = M.openCategories(w);
-      const themes = open.filter((c) => c.kind === 'theme');
-      const core = open.filter((c) => c.kind !== 'theme');
-      const bySector = new Map();
-      for (const c of core) {
-        if (!bySector.has(c.sector)) bySector.set(c.sector, []);
-        bySector.get(c.sector).push(c);
-      }
-      const chOf = new Map(core.map((c) => [c.key, catChange(c.key, w)]));
+      const bySector = (cats) => {
+        const m = new Map();
+        for (const c of cats) m.set(c.sector, (m.get(c.sector) || []).concat(c));
+        return [...m];
+      };
       const catRow = (c) => {
         const top = M.ranking(c.key, w)[0];
-        const ch = chOf.has(c.key) ? chOf.get(c.key) : catChange(c.key, w);
+        const ch = catChange(c.key, w);
         return `<li><a class="row" href="${esc(catHref(ctx, c.key))}">
           ${pic(c.key)}
           <span class="row-main"><span class="row-name">${esc(c.name)}</span><span class="row-sub">1위 ${esc(top ? top.name : '–')}</span></span>
           <span class="row-end">${ch == null ? '' : `<span class="row-chg"><small class="row-chg-k">평균</small> ${changeText(ch)}</span>`}</span>
         </a></li>`;
       };
-      return { themes, bySector, catRow, w };
+      return { themes: M.featured(w), core: bySector(open.filter((c) => c.kind !== 'theme')), more: bySector(open.filter((c) => c.kind === 'theme')), catRow, w };
     }
 
     // 실시간 상태 글자: '● 실시간', '휴장'
@@ -1013,9 +1010,10 @@
       return p.live + p.themes + p.movers + p.cats;
     }
 
-    // 시장 화면 조각: 테마 시장, 많이 움직인 종목, 업종 목록 (PC에서 칸을 나눠 담습니다)
+    // 시장 화면 조각: 이번 주 테마주, 많이 움직인 종목, 업종 목록 (PC에서 칸을 나눠 담습니다)
     function marketParts(ctx, tab) {
-      const { themes, bySector, catRow, w } = marketPre(ctx);
+      const { themes, core, more, catRow, w } = marketPre(ctx);
+      const sectors = (list) => list.map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>${srcLine(ctx, 'GenRank.com 업종 순위', cats.map((c) => [genrank.cat(c.key), c.name]))}`).join('');
       return {
         live: liveMovers(ctx, ctx.liveTab),
         themes: themes.length ? `<section class="sec">
@@ -1037,8 +1035,8 @@
       </section>`,
         cats: `<section class="sec" id="cats">
         <div class="week-head"><h2 class="sec-title">업종별 브랜드 주식</h2><span class="week-date">${esc(measured(w))}</span></div>
-        ${bySector.size ? [...bySector].map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>${srcLine(ctx, 'GenRank.com 업종 순위', cats.map((c) => [genrank.cat(c.key), c.name]))}`).join('')
-          : '<p class="empty">이번 주에 열린 업종이 없어요. 새 측정 결과가 들어오면 다시 열려요.</p>'}
+        ${core.length || more.length ? sectors(core) : '<p class="empty">이번 주 측정 결과가 아직 없어요. 들어오면 다시 열려요.</p>'}
+        ${more.length ? `<details class="more-cats"><summary>${more.map(([, cats]) => cats[0].name).join(', ')} 등 업종 ${more.reduce((a, [, cats]) => a + cats.length, 0)}곳 더 보기</summary>${sectors(more)}</details>` : ''}
       </section>`,
       };
     }
@@ -2118,10 +2116,10 @@
       const twice = !!card && !!catMainQ(key) && (catMarket(key) || {}).q === catMainQ(key); // 바로 아래 예측 칸이 같은 질문이면 위 상자는 뺌
       return `${topbar(c.name, back, [up])}${sampleNotice()}${practiceNote(ctx)}
       ${cols(`<section class="sec">
-        <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}</span>
+        <div class="cat-meta"><span>${esc(SECTOR_NAME.get(c.sector) || '')} 분야${M.featured(w).includes(c) ? '<span class="badge">이번 주 테마</span>' : ''}</span>
           ${ch != null ? `<span>상장 종목 평균 ${changeText(ch)}</span>` : ''}</div>
         ${c.question && !twice ? `<p class="ask"><small>AI에게 이렇게 물었어요</small>${esc(c.question)}</p>` : ''}
-        ${!open ? '<p class="small" style="margin:12px 0 0;color:var(--warn);font-weight:600">이번 주에는 열리지 않은 테마 시장이에요. 가진 종목은 팔 수 있어요.</p>' : ''}
+        ${!open ? '<p class="small" style="margin:12px 0 0;color:var(--warn);font-weight:600">이번 주 GenRank.com 측정에 이 업종이 없어서 쉬어요. 가진 종목은 마지막 값으로 팔 수 있어요.</p>' : ''}
       </section>
       ${card}
       <section class="sec">
@@ -2218,6 +2216,7 @@
       const prevRank = w > 0 ? s.ranks[w - 1] : null;
       const share = M.share(s, w);
       const drift = M.expectedDrift(s, w);
+      const [fair0, fair1] = [w - 1, w].map((x) => (x < 0 ? null : M.fairShare(s, x)));
       const listed = M.isListed(s, w);
       const pos = ctx.pf ? ctx.pf.pos[s.id] : null;
       const myOrders = ctx.pf && ctx.pf.orders ? ctx.pf.orders.filter((o) => o.id === s.id) : [];
@@ -2240,20 +2239,20 @@
           </dl></section>`;
       })() : '';
 
-      // 이번 주에 살 수 없는 종목(쉬는 테마, 순위 밖)에서 막다른 길이 되지 않게: 지금 살 수 있는 곳으로
+      // 이번 주에 살 수 없는 종목(측정이 없는 업종, 순위 밖)에서 막다른 길이 되지 않게: 지금 살 수 있는 곳으로
+      const notNow = listed ? '' : M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주 GenRank.com 측정에 이 업종이 없어서 지금은 살 수 없어요.';
       const canBuyNow = M.isOpen(s.cat, w)
         ? `<a class="btn" href="${esc(catHref(ctx, s.cat))}">${esc(c.name)}에서 살 수 있는 종목</a>`
-        : `<a class="btn" href="${esc(isPractice(ctx) ? link.practice() : link.home() + '#cats')}">이번 주 열린 업종 보기</a>`;
+        : `<a class="btn" href="${esc(isPractice(ctx) ? link.practice() : link.home() + '#cats')}">살 수 있는 업종 보기</a>`;
       let cta;
       if (ctx.mode === 'guest') {
-        const why = listed ? '' : M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
         cta = `<div class="cta-bar">
-          ${why ? `<p class="cta-note">${esc(why)}</p>${canBuyNow}` : `<div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 닉네임만 정하면 돼요.</p></div>
+          ${notNow ? `<p class="cta-note">${esc(notNow)}</p>${canBuyNow}` : `<div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 닉네임만 정하면 돼요.</p></div>
           <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}" data-action="start" data-then="buy:${esc(s.id)}">가상 돈으로 ${esc(s.name)} 사기</a>`}</div>`;
       } else {
         let note = '';
         if (!ctx.canTrade) note = ctx.closedReason;
-        else if (!listed) note = M.isOpen(s.cat, w) ? `${IS_SAMPLE ? '' : 'GenRank '}${CFG.listTop}위 밖이라 지금은 살 수 없어요.` : '이번 주에 열리지 않은 테마 시장이라 살 수 없어요.';
+        else if (!listed) note = notNow;
         const canBuy = ctx.canTrade && listed && p != null;
         const canSell = ctx.canTrade && !!pos && p != null;
         // 휴장(일요일, 결과 대기): 다음 장에 사고팔도록 예약만
@@ -2311,7 +2310,7 @@
       const mini = p != null ? `<span class="topbar-price num" aria-hidden="true"${L ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>` : '';
       return `${topbar(s.name, catHref(ctx, s.cat), [up, { href: catHref(ctx, s.cat), label: c.name }], mini)}${sampleNotice()}${practiceNote(ctx)}
       ${cols(`<section class="stock-head">
-        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${c.kind === 'theme' ? '<span class="badge">테마</span>' : ''}${watchBtn(ctx, s)}</p>
+        <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${M.featured(w).includes(c) ? '<span class="badge">이번 주 테마</span>' : ''}${watchBtn(ctx, s)}</p>
         <p class="stock-price num" id="big-price"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</p>
         <p class="stock-chg" id="big-chg">${p0 ? '<span class="stock-when">지난주보다</span> ' : ''}<span${L ? ` data-pdiff="${esc(s.id)}"` : ''}>${diffText(p, p0, 2)}</span></p>
         ${L ? `<p class="live-line" data-live-line="${esc(s.id)}">${liveLine(L, s)}</p>` : `<p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>`}
@@ -2335,10 +2334,12 @@
           <summary>시세는 이렇게 정해져요</summary>
           <div class="explain-body">
             <p style="margin:0 0 8px">GenRank는 매주 AI ${N_AI}곳에 같은 질문을 하고, 답에 나온 브랜드에 점수를 매겨요. 이 게임은 그 점수가 업종 상위 50개 브랜드 점수 합에서 차지하는 비율(AI 점유율)로 시세를 계산해요.</p>
-            <p style="margin:0 0 8px">시세 = ${esc(num(CFG.basePrice / 10000))}만 원 × {(AI 점유율 + ${esc((CFG.shareAdd * 100).toFixed(1))}%p) × 흐름 반영}<sup>업종 민감도</sup>, 호가 단위로 반올림</p>
+            <p style="margin:0 0 8px">이번 주 기준가 = 지난주 기준가 × (점유율이 바뀐 배수)<sup>업종 민감도</sup>. 한 주에 위아래 ${Math.round(CFG.weekCap * 100)}%까지만 움직이고, 호가 단위로 반올림해요. 점유율은 (AI 점유율 + ${esc((CFG.shareAdd * 100).toFixed(1))}%p) × 흐름 반영이에요.</p>
             <div class="formula num">
               <div><span>AI 점유율</span><strong>${share != null ? (share * 100).toFixed(2) + '%' : '–'}</strong></div>
               <div><span>최근 흐름 반영</span><strong>${esc(pct(Math.exp(drift) - 1, 1))}</strong></div>
+              ${p0 && fair0 && fair1 ? `<div><span>지난주 기준가</span><strong>${won(p0)}</strong></div>
+              <div><span>점유율이 바뀐 배수</span><strong>${esc((fair1 / fair0).toFixed(3))}</strong></div>` : ''}
               <div><span>업종 민감도</span><strong>${esc(M.gammaOf(s.cat).toFixed(2))}</strong></div>
               <div><span>이번 주 기준가</span><strong>${M.price(s, w) != null ? won(M.price(s, w)) : '–'}</strong></div>
             </div>

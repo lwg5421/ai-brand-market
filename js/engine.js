@@ -7,6 +7,7 @@
  *   GenRank 점수는 같은 카테고리·같은 주 안에서만 비교할 수 있어서, 주마다 점유율로 바꿔 씁니다.
  *   민감도 = 업종마다 따로 (cfg.gammaByCat, data/balance.js). 업종마다 한 주 움직임 폭이 비슷해지게 맞춘 값이고,
  *   없으면 cfg.gamma를 씁니다.
+ *   위 식으로는 한 주의 값(cfg.anchorWeek)만 매기고, 나머지 주는 지난주 값 × (점유율 변화)^민감도로 잇습니다. 한 주에 위아래 cfg.weekCap까지만 움직입니다.
  *   흐름 반영 = cfg.priceModel
  *     'window4': GenRank 점수는 4주 합산이라 (1) 꾸준한 변화는 몇 주에 나눠 들어오고 (2) 한 주짜리 우연은 4주 뒤 빠집니다.
  *                점유율을 "꾸준한 수준 + 한 주짜리 우연"의 4주 평균으로 보고, 칼만 필터로 지금의 꾸준한 수준을 추정해 씁니다.
@@ -43,6 +44,11 @@
     return cnt;
   }
 
+  // 규칙 값 + 업종마다 맞춘 값(data/balance.js). 화면, 서버, 도구가 모두 이것으로 같은 규칙을 만듭니다.
+  function rules(balance, byCat) {
+    return Object.assign({}, balance, { gammaByCat: (byCat && byCat.gamma) || {}, levelByCat: (byCat && byCat.level) || {} });
+  }
+
   // 미리 계산해 둔 값(data/pre.js)을 써도 되는지 가리는 열쇠: 데이터를 받은 때 + 규칙 값 전체. 하나라도 다르면 쓰지 않고 직접 셉니다.
   function preKey(data, cfg) {
     const s = JSON.stringify([data.generatedAt, data.asOf, data.stocks.length, cfg]);
@@ -62,7 +68,6 @@
       if (!stocksByCat.has(s.cat)) stocksByCat.set(s.cat, []);
       stocksByCat.get(s.cat).push(s);
     }
-    const priceCache = new Map();
     const PRICED = pre && Array.isArray(pre.price) && pre.price.length === data.stocks.length && pre.key === preKey(data, cfg)
       ? new Map(data.stocks.map((s, i) => [s, pre.price[i]])) : null;
 
@@ -71,6 +76,8 @@
       const g = cfg.gammaByCat && cfg.gammaByCat[catKey];
       return typeof g === 'number' && g > 0 ? g : cfg.gamma;
     }
+    // 기준 주의 값에 쓰는 민감도: 민감도를 새로 맞춘 업종도 그날 값은 예전 민감도로 매긴 그대로 둡니다 (움직이는 폭만 새 민감도)
+    const levelOf = (catKey) => (cfg.levelByCat && cfg.levelByCat[catKey] > 0 ? cfg.levelByCat[catKey] : gammaOf(catKey));
 
     function share(stock, w) {
       const total = data.totals[stock.cat] && data.totals[stock.cat][w];
@@ -282,26 +289,56 @@
 
     // 호가 단위: 한국거래소처럼 값이 클수록 단위가 큽니다 (cfg.ticks = [[이 값 미만이면, 단위], ...]).
     // 고정 10원 단위면 2,000원짜리 종목은 반올림만으로 0.5%가 움직이지만, 이 방식은 0.25% 안쪽입니다.
-    function roundTick(p) {
+    function unitAt(p) {
       // below가 null이면 끝없음(Infinity): JSON으로 옮기면 Infinity가 null이 되므로 같은 뜻으로 읽습니다.
       const t = (cfg.ticks || [[Infinity, cfg.tick || 10]]).find(([below]) => below == null || p < below);
-      const unit = t ? t[1] : 1;
+      return t ? t[1] : 1;
+    }
+    function roundTick(p) {
+      const unit = unitAt(p);
       return Math.round(p / unit) * unit;
+    }
+    // p를 [lo, hi] 안의 호가로 (반올림해서 한도를 넘으면 한 단위 안쪽으로)
+    function tickIn(p, lo, hi) {
+      const r = Math.max(cfg.minPrice, roundTick(Math.min(hi, Math.max(lo, p))));
+      return r > hi ? Math.max(cfg.minPrice, r - unitAt(r)) : r < lo ? r + unitAt(r) : r;
+    }
+
+    // 한 종목의 모든 주 값. 처음 순위에 든 주부터 있고(한 번도 못 들었으면 첫 측정부터), 업종 측정이 없는 주에는 앞 주 값을 그대로 둡니다.
+    const CAP = cfg.weekCap > 0 ? cfg.weekCap - 1e-9 : Infinity;
+    const ANCHOR = cfg.anchorWeek ? weeks.indexOf(cfg.anchorWeek) : -1;
+    const pathCache = new Map();
+    function pricePath(stock) {
+      if (pathCache.has(stock.id)) return pathCache.get(stock.id);
+      const out = new Array(weeks.length).fill(null);
+      const at = []; // 측정이 있는 주
+      const f = [];
+      for (let w = Math.max(0, stock.scores.findIndex((v) => v != null)); w < weeks.length; w++) {
+        const v = fairShare(stock, w);
+        if (v != null) { at.push(w); f.push(v); }
+      }
+      if (at.length) {
+        const g = gammaOf(stock.cat);
+        let k = ANCHOR < 0 ? 0 : at.length - 1;
+        while (k > 0 && at[k] > ANCHOR) k--;
+        out[at[k]] = Math.max(cfg.minPrice, roundTick(cfg.basePrice * Math.pow(f[k], levelOf(stock.cat))));
+        for (let i = k + 1; i < at.length; i++) {
+          const p = out[at[i - 1]];
+          out[at[i]] = tickIn(p * Math.pow(f[i] / f[i - 1], g), p * (1 - CAP), p * (1 + CAP));
+        }
+        for (let i = k - 1; i >= 0; i--) {
+          const p = out[at[i + 1]];
+          out[at[i]] = tickIn(p / Math.pow(f[i + 1] / f[i], g), p / (1 + CAP), CAP < 1 ? p / (1 - CAP) : Infinity);
+        }
+        for (let w = at[0] + 1; w < weeks.length; w++) if (out[w] == null) out[w] = out[w - 1];
+      }
+      pathCache.set(stock.id, out);
+      return out;
     }
 
     function price(stock, w) {
-      const row = PRICED && PRICED.get(stock);
-      if (row && w >= 0 && w < row.length) return row[w];
-      const key = stock.id + '@' + w;
-      if (priceCache.has(key)) return priceCache.get(key);
-      const sh = fairShare(stock, w);
-      let p = null;
-      if (sh != null) {
-        p = roundTick(cfg.basePrice * Math.pow(sh, gammaOf(stock.cat)));
-        p = Math.max(cfg.minPrice, p);
-      }
-      priceCache.set(key, p);
-      return p;
+      if (!(w >= 0 && w < weeks.length)) return null;
+      return ((PRICED && PRICED.get(stock)) || pricePath(stock))[w];
     }
 
     function change(stock, w) {
@@ -312,12 +349,15 @@
       return b / a - 1;
     }
 
+    // 그 주에 GenRank.com 측정이 있는 업종은 모두 사고팔 수 있습니다
     function isOpen(catKey, w) {
-      const c = catByKey.get(catKey);
-      if (!c) return false;
-      if (c.kind !== 'theme') return true;
-      const open = data.themes[weeks[w]] || [];
-      return open.includes(catKey);
+      return catByKey.has(catKey) && !!(data.totals[catKey] && data.totals[catKey][w]);
+    }
+
+    // 이번 주 테마주: 테마 업종을 매주 몇 곳씩 돌아가며 골라 보여 줍니다. 사고파는 데는 상관없습니다.
+    function featured(w) {
+      const keys = (data.themes && data.themes[weeks[w]]) || [];
+      return data.categories.filter((c) => keys.includes(c.key) && isOpen(c.key, w));
     }
 
     function isListed(stock, w) {
@@ -394,7 +434,7 @@
     return {
       data, cfg, weeks, last,
       stockById, catByKey, stocksByCat,
-      share, priceShare, weeklyRate, rate4, hasWeekly, model: MODEL, logStep, expectedDrift, fairShare, gammaOf, windowOf, price, roundTick, change, isOpen, isListed, listed, ranking, openCategories,
+      share, priceShare, weeklyRate, rate4, hasWeekly, model: MODEL, logStep, expectedDrift, fairShare, gammaOf, windowOf, price, roundTick, change, isOpen, featured, isListed, listed, ranking, openCategories,
       indexReturn, indexLevel, firstCount, dividend,
     };
   }
@@ -925,5 +965,5 @@
   };
 
   const curve = { rules: liveRules, decay, buyMove, buyCost, sellMove, sellQty };
-  return { createMarket, preKey, countFirsts, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
+  return { createMarket, rules, preKey, countFirsts, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
 });

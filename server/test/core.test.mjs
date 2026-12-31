@@ -21,6 +21,26 @@ test('장: 평일은 열고, 일요일과 결과가 늦은 날은 닫음', () =>
   assert.equal(late.stale, true);
 });
 
+test('주간 시세: 한 주에 ±30%까지, 기준 주 값은 식 그대로, 측정이 없는 주에는 지난주 값 그대로', () => {
+  const { M, CFG, weeks, DATA } = g;
+  for (const s of DATA.stocks) {
+    const first = Math.max(s.scores.findIndex((v) => v != null), DATA.totals[s.cat].findIndex((v) => v));
+    weeks.forEach((_, w) => assert.equal(M.price(s, w) != null, w >= first, `${s.id} ${weeks[w]}: 처음 순위에 든 주부터 늘 값이 있음`));
+    for (let w = 1; w <= g.LAST; w++) {
+      const c = M.change(s, w);
+      if (c == null) continue;
+      assert.ok(Math.abs(c) <= CFG.weekCap, `${s.id} ${weeks[w]} ${c}`);
+      if (!M.isOpen(s.cat, w)) assert.equal(c, 0, `${s.id} ${weeks[w]}: 측정이 없으면 그대로`);
+      const f = [w - 1, w].map((x) => M.fairShare(s, x));
+      if (f[0] && f[1] && Math.abs(c) < CFG.weekCap - 0.01) assert.ok(Math.abs((1 + c) / (f[1] / f[0]) ** M.gammaOf(s.cat) - 1) < 0.01, `${s.id} ${weeks[w]}: 지난주 값 × 점유율 배수^민감도`);
+    }
+  }
+  const a = weeks.indexOf(CFG.anchorWeek);
+  if (a >= 0) for (const s of M.listed(a)) assert.equal(M.price(s, a), Math.max(CFG.minPrice, M.roundTick(CFG.basePrice * M.fairShare(s, a) ** CFG.levelByCat[s.cat])), `${s.id} 기준 주`);
+  assert.equal(M.openCategories(g.LAST).length, DATA.categories.filter((c) => DATA.totals[c.key][g.LAST]).length, '측정이 있는 업종은 모두 사고팖');
+  assert.ok(M.featured(g.LAST).length > 0 && M.featured(g.LAST).length <= CFG.themeCount && M.featured(g.LAST).every((c) => c.kind === 'theme'));
+});
+
 test('사기: 서버가 시세·수수료를 계산하고, 휴장일과 한도를 지킴', () => {
   const pf = g.E.newPortfolio(g.CFG, g.weeks[g.LAST]);
   const s = firstListed(g.LAST);

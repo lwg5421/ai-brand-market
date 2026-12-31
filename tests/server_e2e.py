@@ -200,7 +200,7 @@ with sync_playwright() as p:
     # 서버 없는 판에서 하던 기록처럼: 그 주 시세로 체결한 거래로 만듦
     # (서버판 거래는 참가자 거래로 움직인 실시간 값으로 체결되므로, 서버 기록을 복사하면 '옛 기록'이 아님)
     old_live = pc.evaluate("""() => {
-      const CFG = Object.assign({}, window.BALANCE, { gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {} });
+      const CFG = window.Engine.rules(window.BALANCE, window.BALANCE_BY_CAT);
       const M = Engine.createMarket(window.MARKET_DATA, CFG);
       const w = M.last;
       let pf = Engine.newPortfolio(CFG, M.weeks[w]);

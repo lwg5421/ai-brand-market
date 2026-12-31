@@ -427,8 +427,8 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
 test('미리 센 값(data/pre.js)은 직접 센 값과 같고, 데이터나 규칙이 다르면 쓰지 않음', () => {
   const load = (file, name) => { const c = { window: {} }; vm.runInNewContext(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), c); return c.window[name]; };
   const DATA = load('data/market.js', 'MARKET_DATA');
-  const CFG = Object.assign({}, require('../js/config.js'), { gammaByCat: (load('data/balance.js', 'BALANCE_BY_CAT') || {}).gamma || {} });
   const Engine = require('../js/engine.js');
+  const CFG = Engine.rules(require('../js/config.js'), load('data/balance.js', 'BALANCE_BY_CAT'));
   const M = Engine.createMarket(DATA, CFG);
   const P = Predict.create({ DATA, M });
   const pre = JSON.parse(JSON.stringify({ key: Engine.preKey(DATA, CFG), price: DATA.stocks.map((s) => DATA.weeks.map((_, w) => M.price(s, w))), predict: P.pre() }));

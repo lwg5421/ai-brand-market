@@ -280,6 +280,7 @@ const W = data.weeks.length;
 const BAL_FILE = opt('--balance') ? path.resolve(opt('--balance')) : path.join(ROOT, 'data', 'balance.js');
 const balance = fs.existsSync(BAL_FILE) ? loadJs(BAL_FILE, 'BALANCE_BY_CAT') || { gamma: {} } : { gamma: {} };
 cfg.gammaByCat = has('--no-cat') ? {} : Object.assign({}, balance.gamma);
+cfg.levelByCat = has('--no-cat') ? {} : Object.assign({}, balance.level);
 cfg.windowByCat = has('--no-cat') || !has('--cat-window') ? {} : Object.assign({}, balance.window || {});
 
 /* ---------- 맞추기 ---------- */
@@ -924,12 +925,15 @@ if (has('--calibrate-cats')) {
     log(`업종별 4주 합산 모형: ${Object.keys(cfg.windowByCat).length}개 업종`);
   }
   const r = fitCats(cfg, W, has('--refit') ? {} : cfg.gammaByCat);
+  // 민감도를 새로 정해도 기준 주(cfg.anchorWeek)의 값은 그대로: 그 값은 예전 민감도로 매깁니다
+  for (const k of Object.keys(r.gamma)) if (!cfg.levelByCat[k]) cfg.levelByCat[k] = cfg.gammaByCat[k] || cfg.gamma;
   cfg.gammaByCat = r.gamma;
   log(r.added.length ? `업종 민감도를 정했어요 (${r.added.length}개): ${r.added.join(', ')}` : '새로 정할 업종이 없어요.');
   if (WRITE && (DEFAULT_DATA || opt('--balance'))) {
-    const body = { version: 1, generatedAt: new Date().toISOString(), target: cfg.catMove, gamma: r.gamma, window: cfg.windowByCat };
+    const body = { version: 1, generatedAt: new Date().toISOString(), target: cfg.catMove, gamma: r.gamma, level: cfg.levelByCat, window: cfg.windowByCat };
     fs.writeFileSync(BAL_FILE, '// 자동 생성 파일입니다. 직접 고치지 마세요. (node tools/simulate.js --calibrate-cats)\n'
-      + '// 업종마다 한 주 움직임 폭이 비슷해지도록 정한 시세 민감도입니다. 한 번 정한 값은 바꾸지 않습니다(지난 시세가 바뀌지 않게).\n'
+      + '// gamma: 업종마다 한 주 움직임 폭이 비슷해지도록 정한 시세 민감도. level: 기준 주(js/config.js anchorWeek)의 값을 매긴 민감도.\n'
+      + '// 한 번 정한 값은 바꾸지 않습니다(지난 시세가 바뀌지 않게).\n'
       + 'window.BALANCE_BY_CAT = ' + JSON.stringify(body) + ';\n');
     log('→ ' + path.relative(ROOT, BAL_FILE));
   }

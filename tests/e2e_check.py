@@ -1109,7 +1109,7 @@ const fs=require('fs'),vm=require('vm'),path=require('path');const R=process.arg
 const load=(f,n)=>{const c={window:{}};vm.runInNewContext(fs.readFileSync(path.join(R,f),'utf8'),c);return c.window[n];};
 const CFG0=require(path.join(R,'js/config.js')),E=require(path.join(R,'js/engine.js')),Vw=require(path.join(R,'js/views.js')),P=require(path.join(R,'js/predict.js'));
 const D=load('data/market.js','MARKET_DATA');const bp=path.join(R,'data/balance.js');const B=fs.existsSync(bp)?load('data/balance.js','BALANCE_BY_CAT'):null;
-const CFG=Object.assign({},CFG0,{gammaByCat:(B&&B.gamma)||{}});const M=E.createMarket(D,CFG);
+const CFG=E.rules(CFG0,B);const M=E.createMarket(D,CFG);
 const VV=Vw.create({DATA:D,CFG,E,M,Predict:P,root:'./',server:false,prerender:true});const PD=VV.PD;
 const hm=VV.heroMarket();let ok=false;
 if(hm)for(let mi=0;mi<D.models.length;mi++){if(mi===hm.mi)continue;const mk=PD.market(hm.q,mi,PD.LAST);if(!mk)continue;
@@ -1391,7 +1391,7 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     # 두 주 전에 시작해 첫 답이 많은 종목 두 개를 산 기록 (배당은 아직): 같은 엔진으로 만들고, 받을 배당도 같은 엔진으로 계산
     _dv = page.evaluate("""() => {
-      const CFG = Object.assign({}, window.BALANCE, { gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {} });
+      const CFG = window.Engine.rules(window.BALANCE, window.BALANCE_BY_CAT);
       const M = Engine.createMarket(window.MARKET_DATA, CFG);
       const w0 = M.last - 2;
       const picks = M.listed(w0).filter((s) => M.firstCount(s, w0 + 1) > 0).sort((a, b) => M.firstCount(b, w0 + 1) - M.firstCount(a, w0 + 1)).slice(0, 2);

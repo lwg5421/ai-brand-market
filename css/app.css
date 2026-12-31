@@ -1725,6 +1725,12 @@ details.pd-basis summary::-webkit-details-marker { display: none; }
 details.pd-basis summary::after { content: "열기"; color: var(--ink-3); font-weight: 500; }
 details.pd-basis[open] summary::after { content: "닫기"; }
 details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
+/* 업종 목록: 이벤트·조직·동물 업종은 접어 둠 */
+details.more-cats { margin: 12px 0 0; }
+details.more-cats summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; cursor: pointer; list-style: none; color: var(--ink); font-size: var(--fs-md); font-weight: 600; }
+details.more-cats summary::-webkit-details-marker { display: none; }
+details.more-cats summary::after { content: "열기"; flex: none; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; }
+details.more-cats[open] summary::after { content: "닫기"; }
 /* 친구와 내기: 친구가 고른 보기에 '친구', 그 시장 보기 위에 한 줄 (AI 초록은 AI 데이터에만 쓰므로 먹색 테두리) */
 .pd-friend { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--ink-2); border-radius: 999px; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; white-space: nowrap; }
 .pd-vs { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.55; }

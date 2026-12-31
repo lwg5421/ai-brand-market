@@ -14,10 +14,8 @@
 
   const DATA = window.MARKET_DATA;
   // 규칙 값 + 업종 민감도(data/balance.js, 없으면 모든 업종 기본값)
-  const CFG = window.BALANCE && Object.assign({}, window.BALANCE, {
-    gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {},
-  });
   const E = window.Engine;
+  const CFG = window.BALANCE && E && E.rules(window.BALANCE, window.BALANCE_BY_CAT);
   const app = document.getElementById('app');
   const sheetRoot = document.getElementById('sheet-root');
   const toastEl = document.getElementById('toast');
@@ -2988,7 +2986,7 @@
   }
 
   // 종목 화면에서 바로 사기(#buy): 시작했으면 사기 창, 아니면 닉네임 한 칸 뒤 사기 창.
-  // 지금 살 수 없으면(휴장, 순위권 밖, 열리지 않은 테마) 화면의 주문 안내를 알려 줍니다.
+  // 지금 살 수 없으면(휴장, 순위권 밖, 측정이 없는 업종) 화면의 주문 안내를 알려 줍니다.
   function openBuy() {
     if (S) {
       const btn = app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])');

@@ -8,7 +8,7 @@ import E from '../js/engine.js';
 
 /** data: { DATA, BALANCE, BY_CAT } (tools/build_server_data.mjs가 만든 값) */
 export function makeGame({ DATA, BALANCE, BY_CAT }) {
-  const CFG = Object.assign({}, BALANCE, { gammaByCat: (BY_CAT && BY_CAT.gamma) || {} });
+  const CFG = E.rules(BALANCE, BY_CAT);
   const M = E.createMarket(DATA, CFG);
   const weeks = M.weeks;
   const LAST = M.last;

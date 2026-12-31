@@ -156,7 +156,7 @@ def run(p):
     check(P["week"] == weeks[weeks.index(P["startWeek"]) + 1], "연습 주가 한 주 뒤로")
     # AI 첫 답 배당: 넘어간 주 결과에서 AI가 첫 번째로 말한 만큼, 산 2주에 배당 (같은 엔진으로 계산한 값과 비교)
     _exp = page.evaluate("""([sid, wk]) => {
-      const CFG = Object.assign({}, window.BALANCE, { gammaByCat: (window.BALANCE_BY_CAT && window.BALANCE_BY_CAT.gamma) || {} });
+      const CFG = window.Engine.rules(window.BALANCE, window.BALANCE_BY_CAT);
       const M = Engine.createMarket(window.MARKET_DATA, CFG);
       return Math.round(2 * M.dividend(M.stockById.get(sid), M.weeks.indexOf(wk)));
     }""", [sid, P["week"]])
