@@ -144,13 +144,8 @@ class Visitor:
                                   'dim': [f"{t['t']} {t['ratio']}" for t in m['text'] if t['ratio'] < t['need']][:3]})
 
     def buy_stock(self):
-        self.tap('.cta-bar a.btn, .cta-bar button[data-side=buy]')
-        self.g.wait_for_selector('.tour-sheet, #amt')
-        if self.g.locator('.tour-sheet').count():
-            self.tap('button[form=start-form]')
-        self.g.wait_for_selector('#amt')
-        self.tap('.sheet button:has-text("10%")')
-        self.g.wait_for_timeout(150)
+        self.tap('.cta-bar a.btn.rise')          # 처음 사는 사람: 닉네임 창 없이 사기 창, 100만 원어치쯤 들어 있음
+        self.g.wait_for_selector('#trade-go:not([disabled])')
         self.tap('#trade-go')
         self.g.wait_for_function("() => !document.querySelector('#trade-go') || /샀/.test(document.body.innerText)", timeout=8000)
         self.r['stockTaps'] = self.r['taps']
@@ -187,23 +182,11 @@ class Visitor:
         self.g.locator('input:visible').first.fill(want['name'][:6])
         self.g.wait_for_selector('#search-results a.row')
         row = self.g.locator(f"#search-results a.row[href*='/{urllib.parse.quote(want['slug'])}/']").first
-        self.r['resting'] = '이번 주 쉬는 테마' in row.inner_text()
         self.tap(row)
         self.g.wait_for_selector('#big-price')
         self.g.wait_for_function(READY)
         self.look('종목')
-        if not self.r['resting']:
-            return self.buy_stock()
-        # 이번 주 쉬는 테마의 종목이면 살 수 없습니다. 화면이 권하는 대로 열린 업종에서 다른 종목을 삽니다(하려던 일은 못 한 것으로 셈).
-        self.tap('.cta-bar a.btn')
-        self.g.wait_for_url('**/#cats')
-        self.g.wait_for_function(READY)
-        self.g.wait_for_timeout(400)
-        self.tap('#cats a.row')
-        self.g.wait_for_url('**/c/**')
-        self.g.wait_for_function(READY)
-        self.r['swapped'] = self.pick_from_category() and self.buy_stock()
-        return False
+        return self.buy_stock()
 
     def duel(self):
         self.g.evaluate("navigator.share = undefined; Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.__copied = t; return Promise.resolve(); } } })")
@@ -340,7 +323,7 @@ def report(R):
     saw = [r for r in R if 'see' in r]
     broken = [(r['no'], s['name'], s['over'], s['broken']) for r, s in screens if s['over'] > 0 or s['broken']]
     mon = [r for r in R if 'monday' in r]
-    undone = [(r['no'], r['goal'], r.get('want', ''), '쉬는 테마라 다른 종목을 삼' if r.get('swapped') else r.get('fail', '')[:120]) for r in R if not r.get('done')]
+    undone = [(r['no'], r['goal'], r.get('want', ''), r.get('fail', '')[:120]) for r in R if not r.get('done')]
     line = (f"자동 시험 {n}번(화면 크기 {len({(r['w'], r['h']) for r in R})}가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 것 {sum(bool(r.get('first')) and r['firstTaps'] == 1 for r in R)}번, "
             f"화면 {len(screens)}장 중 넘침·잘림·겹침 {len(broken)}장, 누르는 곳 가장 작은 변 {min(s['tap'] for _, s in screens)}px, 가장 작은 글자 {min(s['font'] for _, s in screens):g}px, 화면 오류 {sum(len(r['err']) for r in R)}건")
     print(line)
@@ -353,11 +336,10 @@ def report(R):
     print(f"  월요일 결과: {len(mon)}명 가운데 숫자가 맞음 {sum(r['monday'] for r in mon)}명, 한 번 눌러 다음 주 보기로 {sum(r['next'] for r in mon)}명, 결과 창이 한 번만 뜸 {sum(r['once'] for r in mon)}명, 예측 기록이 남음 {sum(bool(r.get('kept')) for r in R)}/{n}명")
     for x in broken[:8]:
         print('  깨진 화면', x)
-    stuck = [u for u in undone if u[3] != '쉬는 테마라 다른 종목을 삼']
     if n == 100 and line not in (ROOT / 'README.md').read_text(encoding='utf-8').split('\n'):
         print('  README.md의 자동 시험 줄이 위 첫 줄과 다름')
         return False
-    return not broken and not stuck and all(r.get('first') and r.get('kept') and not r['err'] for r in R) and all(r['monday'] and r['next'] and r['once'] for r in mon)
+    return not broken and not undone and all(r.get('first') and r.get('kept') and not r['err'] for r in R) and all(r['monday'] and r['next'] and r['once'] for r in mon)
 
 
 def main():

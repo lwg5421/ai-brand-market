@@ -1,4 +1,4 @@
-"""시험 13개를 한 번에: python tests/run_all.py [이름 …]   (예: python tests/run_all.py e2e mobile)
+"""시험 13개(e2e는 셋으로 나눠 15개로)를 한 번에: python tests/run_all.py [이름 …]   (예: python tests/run_all.py e2e mobile)
 
 사이트(_site)를 한 번만 만들고 모든 시험이 그 폴더를 읽기만 합니다(SITE_BUILT=1이면 build_site.mjs가 다시 만들지 않음).
 화면 시험은 서버 주소(포트)를 저마다 비어 있는 것으로 받아 서로 부딪히지 않으므로 네 개씩 함께 돌립니다.
@@ -64,13 +64,13 @@ ALL = {
     'mobile': py('mobile_check'),
     'unit:server': ['node', '--test', 'server/test/core.test.mjs'], 'unit:quote': node('quote_unit'), 'unit:predict': node('predict_unit'),
     # 나머지는 오래 걸리는 것부터 넣어야 끝나는 시각이 고르게 맞음
-    'panel': py('panel_check', True), 'trade': py('trade_check', closed), 'e2e': py('e2e_check'), 'practice': py('practice_check'),
+    'panel': py('panel_check', True), 'trade': py('trade_check', closed), **{f'e2e:{k}': py('e2e_check') for k in (3, 2, 1)}, 'practice': py('practice_check'),
     'state': py('state_check', True), 'watch': py('watch_check'), 'search': py('search_check', True),
     'readme': py('readme_check'),
     'unit:search': node('search_unit'),
 }
-want = sys.argv[1:] or list(ALL)
-bad = [n for n in want if n not in ALL]
+want = [n for w in sys.argv[1:] or ALL for n in ALL if n == w or n.startswith(w + ':')]  # 'e2e'라고 적으면 e2e:1~3 모두
+bad = [w for w in sys.argv[1:] if not any(n == w or n.startswith(w + ':') for n in ALL)]
 if bad:
     sys.exit(f"없는 시험: {', '.join(bad)} (있는 것: {', '.join(ALL)})")
 
@@ -87,7 +87,8 @@ env['SITE_BUILT'] = '1'
 
 def one(name):
     t = time.time()
-    r = subprocess.run(ALL[name], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+    part = {'E2E_PART': name[4:]} if name.startswith('e2e:') else {}
+    r = subprocess.run(ALL[name], cwd=ROOT, env={**env, **part}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
     (LOGS / f"{name.replace(':', '_')}.log").write_text(r.stdout, encoding='utf-8')
     lines = [x for x in r.stdout.strip().splitlines() if x.strip()]
     fails = [x.strip() for x in lines if re.match(r'\s*(✗|✖|FAIL|실패 )', x)]

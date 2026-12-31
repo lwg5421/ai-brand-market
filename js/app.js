@@ -221,6 +221,12 @@
       quickBuy: (s) => quickQuote(s.id),  // 1주 바로 사기 버튼의 금액
     }, liveHooks(S.live));
   }
+  const newGame = (nick, live) => ({ v: 1, nick, createdAt: new Date().toISOString(), live, seenWeek: M.weeks[LAST] });
+  // 처음 사는 사람(서버가 없는 사이트): 닉네임 창 없이 사기 창부터 엽니다. 사는 순간 1,000만 원으로 시작한 것이 되고, 그냥 닫으면 아무것도 남지 않습니다.
+  const firstCtx = () => Object.assign({
+    mode: 'live', first: true, w: LAST, pf: E.newPortfolio(CFG, M.weeks[LAST]), canTrade: true,
+    setPf(pf) { S = newGame(suggestNick(), pf); save(); },
+  }, liveHooks(null));
   // 둘러보는 사람도 실시간 값을 봅니다
   const guestLive = () => Object.assign(V.guestCtx(), { watch: watchIds() }, liveHooks(null));
   // 연습(js/practice.js): 지난 몇 주의 실제 결과로 한 주씩 넘겨 보는 모드. 기록은 실전과 따로, 시작 전에도 할 수 있어요.
@@ -1080,6 +1086,7 @@
     }, opener, () => { if (cleanup) cleanup(); });
   }
 
+  const FIRST_BUY = CFG && CFG.startCash / 10; // 처음 사는 사람에게 미리 넣어 두는 금액
   // again: 창을 다시 열 때 이어 받을 입력 { value, all, msg } (창을 연 뒤 체결하는 곳이 바뀌었을 때)
   function openTrade(ctx, id, side, opener, again) {
     const s = M.stockById.get(id);
@@ -1160,7 +1167,8 @@
     const p0 = nowPx();
     const html = `<h2 id="sheet-title">${esc(s.name)} ${isBuy ? '얼마나 살까요?' : '얼마나 팔까요?'}</h2>
       <p class="sheet-sub num">1주 <span${live ? ` data-px="${esc(id)}"` : ''}>${won(p0)}</span>${pos ? `, 가진 금액 <span${live ? ` data-pv="${esc(id)}"` : ''}>${won(pos.qty * p0)}</span>` : ''}${live ? ` ${V.livePill(ctx.live)}` : ''}</p>
-      ${ctx.mode === 'practice' ? '<p class="small muted practice-kind">연습에서는 그 주의 시세로 바로 사고팔아요.</p>' : kindSeg('market')}
+      ${ctx.mode === 'practice' ? '<p class="small muted practice-kind">연습에서는 그 주의 시세로 바로 사고팔아요.</p>'
+        : ctx.first ? `<p class="small muted practice-kind">가상 돈 1,000만 원을 받고 사요. 가입은 없어요. 우선 ${num(FIRST_BUY / 10000)}만&nbsp;원어치쯤 넣어 두었어요.</p>` : kindSeg('market')}
       <div class="seg unit-seg" role="group" aria-label="주문 단위">
         <button type="button" data-unit="qty" aria-pressed="${tradeUnit === 'qty'}">수량</button>
         <button type="button" data-unit="won" aria-pressed="${tradeUnit === 'won'}">금액</button>
@@ -1334,7 +1342,7 @@
         }
         // 창을 연 뒤 체결하는 곳이 바뀌었으면(서버에 올리기가 끝남, 실시간이 끊김) 그 기준으로 새로 열어 다시 보여 줍니다
         if (live !== (ctx.mode === 'live' && liveFills())) {
-          openTrade(liveCtx(), id, side, opener, { value: $('#amt').value, all: sellAll, msg: MOVED_MSG });
+          openTrade(S ? liveCtx() : firstCtx(), id, side, opener, { value: $('#amt').value, all: sellAll, msg: MOVED_MSG });
           return;
         }
         const spec = specNow();
@@ -1400,6 +1408,7 @@
         if (ctx.mode === 'live') afterOwnTrade();
       });
       update();
+      if (ctx.first && !again) again = { value: unit === 'qty' ? String(Math.max(1, Math.floor(FIRST_BUY / p0))) : String(FIRST_BUY) };
       if (again) {
         sellAll = !!again.all;
         $('#amt').value = again.value || '';
@@ -1727,6 +1736,7 @@
       }).join('')}</ul>` : '<p class="empty">아직 거래가 없어요.</p>'}
     </section>
     <section class="sec me-links">
+      ${SERVER ? '' : '<button class="link-btn" data-action="rename">닉네임 바꾸기</button>'}
       <button class="link-btn" data-action="tour">사용법 보기</button>
       <button class="link-btn" data-action="reset-live">처음부터 다시 하기</button>
     </section>`)}
@@ -2909,13 +2919,14 @@
   // 닉네임은 미리 채워 두어 한 번 누르면 시작합니다(바꿔도 됨).
   const suggestNick = () => '개미' + String(1000 + Math.floor(Math.random() * 9000));
 
-  // then: 시작한 뒤 할 일. 'buy:<종목 id>'면 보던 종목의 사기 창을 바로 엽니다.
+  // then: 시작한 뒤 할 일. 'buy:<종목 id>'면 보던 종목의 사기 창을 바로 엽니다(서버가 없는 사이트에서는 시작 창도 없이).
   // mode: 'quick'(기본) 닉네임 장부터 엽니다. 시세 설명은 그 장의 '시세가 어떻게 움직이는지 먼저 보기'로 봅니다.
   //       'tour' 설명 첫 장부터(첫 화면 '이렇게 해요'의 그림 보기), 'review' 이미 시작한 사람이 설명만 다시 봄(닉네임 장 없음)
   function openStart(opener, then, mode = 'quick') {
     const review = mode === 'review';
     if (S && !review) { if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/'; return; }
     const buyS = then && then.startsWith('buy:') ? M.stockById.get(then.slice(4)) : null;
+    if (buyS && !SERVER && !V.tradeStopped()) { openTrade(firstCtx(), buyS.id, 'buy', opener); return; }
     const cta = buyS ? (buyS.name.length <= 12 ? `1,000만 원 받고 ${buyS.name} 사기` : '1,000만 원 받고 바로 사기') : '1,000만 원 받고 시작하기';
     openSheet(V.tour({ live: !!(LS && LS.active()), review, nick: review ? '' : suggestNick() }), (sheet) => {
       sheet.classList.add('tour-sheet');
@@ -2985,12 +2996,35 @@
     }, opener);
   }
 
-  // 종목 화면에서 바로 사기(#buy): 시작했으면 사기 창, 아니면 닉네임 한 칸 뒤 사기 창.
+  // 닉네임 바꾸기: 바로 사서 시작한 사람은 닉네임이 '개미1234'처럼 정해져 있습니다
+  function openRename(opener) {
+    openSheet(`<h2 id="sheet-title">닉네임 바꾸기</h2>
+      <form data-form="rename" novalidate>
+        <div class="field"><label for="nick">닉네임</label><input id="nick" name="nick" maxlength="12" autocomplete="nickname" enterkeyhint="done" value="${esc(S.nick)}" aria-describedby="rename-err"></div>
+        <p class="form-error" id="rename-err" role="alert"></p>
+        <button class="btn block" type="submit">바꾸기</button>
+      </form>`, (sheet) => {
+      const f = sheet.querySelector('form');
+      f.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const nick = f.nick.value.trim();
+        if (!nick) { sheet.querySelector('.form-error').textContent = '닉네임을 넣어 주세요.'; f.nick.focus(); return; }
+        S.nick = nick;
+        save();
+        closeSheet();
+        render();
+        if (!storageBroken) toast(`${nick}님으로 바꿨어요`);
+      });
+      setTimeout(() => f.nick.select(), 50);
+    }, opener);
+  }
+
+  // 종목 화면에서 바로 사기(#buy): 바로 사기 창 (휴장이면 예약 창, 서버가 있는 사이트에 처음 왔으면 닉네임 한 칸 뒤).
   // 지금 살 수 없으면(휴장, 순위권 밖, 측정이 없는 업종) 화면의 주문 안내를 알려 줍니다.
   function openBuy() {
     if (S) {
       const btn = app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])');
-      if (btn) { openTrade(liveCtx(), PAGE.id, 'buy', btn); return; }
+      if (btn) { btn.click(); return; }
       const note = app.querySelector('.cta-note');
       if (note && note.textContent.trim()) toast(note.textContent.trim());
       return;
@@ -3005,7 +3039,7 @@
     if (!f.nick.value.trim()) { err.textContent = '닉네임을 넣어 주세요.'; f.nick.focus(); return; }
     err.textContent = '';
     const nick = f.nick.value.trim().slice(0, 12);
-    const fresh = { v: 1, nick, createdAt: new Date().toISOString(), live: E.newPortfolio(CFG, M.weeks[LAST]), seenWeek: M.weeks[LAST] };
+    const fresh = newGame(nick, E.newPortfolio(CFG, M.weeks[LAST]));
     if (SERVER) {
       if (btn.disabled) return;
       btn.disabled = true;
@@ -3032,7 +3066,7 @@
     // 종목 화면에서 "가상 돈으로 ○○ 사기"를 눌렀으면 바로 사기 창으로
     const buyId = then && then.startsWith('buy:') ? then.slice(4) : null;
     const buyBtn = buyId && PAGE.kind === 'stock' ? app.querySelector('[data-action="trade"][data-side="buy"]:not([disabled])') : null;
-    if (buyBtn && !storageBroken) { openTrade(liveCtx(), buyId, 'buy', buyBtn); return; }
+    if (buyBtn && !storageBroken) { buyBtn.click(); return; }
     toast(storageBroken ? STORAGE_MSG : `${nick}님, 1,000만 원을 받았어요`);
     if ((!PAGE.kind || PAGE.kind === 'home') && !route().length) window.scrollTo(0, 0);
   }
@@ -3098,6 +3132,7 @@
     else if (a === 'search') openSearch(el);
     else if (a === 'start') { ev.preventDefault(); openStart(el, el.dataset.then); }
     else if (a === 'tour') openStart(el, null, S ? 'review' : 'tour');
+    else if (a === 'rename') { if (S) openRename(el); }
     else if (a === 'move-out') { if (S) openMoveOut(el); }
     else if (a === 'pair-out') { if (serverPlay()) openPairOut(el); }
     else if (a === 'pair-in') openPairIn(el);

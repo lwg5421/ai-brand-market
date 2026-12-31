@@ -2247,7 +2247,7 @@
       let cta;
       if (ctx.mode === 'guest') {
         cta = `<div class="cta-bar">
-          ${notNow ? `<p class="cta-note">${esc(notNow)}</p>${canBuyNow}` : `<div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원으로 시작하면 바로 살 수 있어요. 가입 없이 닉네임만 정하면 돼요.</p></div>
+          ${notNow ? `<p class="cta-note">${esc(notNow)}</p>${canBuyNow}` : `<div class="cta-info"><p class="cta-head">주문</p><p class="small muted" style="margin:0">가상 돈 1,000만 원을 받고 바로 살 수 있어요. ${SERVER ? '가입 없이 닉네임만 정하면 돼요.' : '가입은 없어요.'}</p></div>
           <a class="btn rise" href="${esc(link.start(link.paths.stock(s)))}" data-action="start" data-then="buy:${esc(s.id)}">가상 돈으로 ${esc(s.name)} 사기</a>`}</div>`;
       } else {
         let note = '';

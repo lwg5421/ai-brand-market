@@ -7,7 +7,7 @@ node tools/build_site.mjs 로 _site/ 를 만들고, 그 폴더를 이 컴퓨터 
 통과 조건 (docs/기준.md):
   정적 페이지: 페이지마다 내용이 HTML에 미리 들어 있고, 제목·설명·공유 그림·대표 주소가 따로 있음. robots.txt, sitemap.xml.
   처음 오면 시작 창(시세가 왜·어떻게 바뀌는지 → 닉네임)이 한 번 저절로 열림. 닫으면 다시 열리지 않음.
-  가입 전 둘러보기: 첫 화면 → 업종 → 종목 → "가상 돈으로 ○○ 사기" → 시작 창 → 닉네임 → 그 자리에서 사기 창.
+  가입 전 둘러보기: 첫 화면 → 업종 → 종목 → "가상 돈으로 ○○ 사기" → 닉네임 창 없이 그 자리에서 사기 창 → 사는 순간 시작됨.
   내 자산 → 공유, 질문 페이지, 옛 주소(#/cat/…) 이동.
   콘솔 오류 0개, 가로 넘침 없음, 일요일에는 사기 버튼이 잠김.
 필요: pip install playwright (Edge 또는 Chrome이 설치돼 있으면 따로 내려받지 않습니다)
@@ -741,9 +741,8 @@ if Q:
     q_html = raw(f"q/{Q['slug']}/")
     check(Q["text"] in q_html and q_html.count('class="answer"') == len(Q["answers"]), "질문 페이지 HTML에 질문과 AI마다 꼽은 순서가 들어 있음")
 
-with sync_playwright() as p:
-    browser = launch(p)
 
+def first_visit(browser):
     # ---------- 휴대폰 크기, 처음 온 사람 ----------
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
     ctx.add_init_script(TUESDAY)
@@ -787,6 +786,18 @@ with sync_playwright() as p:
     page.keyboard.press("Escape")
     page.wait_for_selector(".tour-sheet", state="detached")
     check(page.locator("form[data-form=start]").count() == 0, "첫 화면에는 닉네임 칸을 따로 두지 않음 (시작 창에서 정함)")
+    page.click(".intro-cta[data-action=start]")
+    page.wait_for_selector(".tour-sheet")
+    check(page.locator("#nick").is_visible() and page.input_value("#nick") != "", "[닉네임만 정하고 시작]: 설명 없이 닉네임 칸부터 열리고, 닉네임은 미리 채워져 있음")
+    page.click("[data-tour=first]")
+    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "'시세가 어떻게 움직이는지 먼저 보기'를 누르면 설명 첫 장으로")
+    page.click("[data-tour=skip]")
+    check(page.locator("#nick").is_visible() and not page.locator("[data-tour=first]").is_visible(), "설명을 본 뒤 닉네임 장으로 오면 '먼저 보기'는 감춤")
+    page.fill("#nick", "")
+    page.click("button[form=start-form]")
+    check(page.inner_text("#start-err") == "닉네임을 넣어 주세요.", "닉네임이 비면 시작하지 않고 알려 줌")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".tour-sheet", state="detached")
     check("연습" not in page.inner_text(".tabbar"), "탭에 연습이 없음")
     page.screenshot(path=str(OUT / "01_첫화면.png"), full_page=True)
     no_overflow(page, "첫 화면")
@@ -816,23 +827,22 @@ with sync_playwright() as p:
     start = page.locator(".cta-bar a.btn")
     check(start.count() == 1 and "가상 돈으로" in start.inner_text() and "사기" in start.inner_text(), f"가입 전 종목 화면의 버튼은 가상 돈으로 산다는 것을 먼저 밝힘: {start.inner_text()}")
     start.click()
-    page.wait_for_selector(".tour-sheet")
-    check(page.url == stock_url, "시작하기를 누르면 보던 종목 페이지에서 바로 시작 창이 열림")
-    check(page.locator("#nick").is_visible() and page.input_value("#nick") != "", "시작 창은 설명 없이 닉네임 칸부터 열리고, 닉네임은 미리 채워져 있음")
-    check("사기" in page.inner_text("button[form=start-form]"), f"시작 버튼에 이 종목 사기가 적혀 있음 ({page.inner_text('button[form=start-form]')})")
-    page.click("[data-tour=first]")
-    check("AI 점유율" in page.inner_text(".tour-step:not([hidden])"), "'시세가 어떻게 움직이는지 먼저 보기'를 누르면 설명 첫 장으로")
-    page.click("[data-tour=skip]")
-    check(page.locator("#nick").is_visible() and not page.locator("[data-tour=first]").is_visible(), "설명을 본 뒤 닉네임 장으로 오면 '먼저 보기'는 감춤")
-    page.fill("#nick", "")
-    page.click("button[form=start-form]")
-    check(page.inner_text("#start-err") == "닉네임을 넣어 주세요.", "닉네임이 비면 시작하지 않고 알려 줌")
-    page.fill("#nick", "순위탐험대")
-    page.click("button[form=start-form]")
     page.wait_for_selector("#amt")
-    check(page.url == stock_url, "시작하면 보던 종목 페이지에서 그 종목 사기 창이 바로 열림")
+    check(page.url == stock_url and page.locator(".tour-sheet").count() == 0, "누르면 닉네임 창 없이 보던 종목 페이지에서 그 종목 사기 창이 바로 열림")
+    first_sum, first_one = (int("".join(ch for ch in page.inner_text(sel) if ch.isdigit())) for sel in ("#sum", ".sheet-sub span"))
+    check(1_000_000 - first_one < first_sum <= max(1_000_000, first_one) and page.is_enabled("#trade-go") and "가상 돈 1,000만 원" in page.inner_text(".sheet") and "가입은 없어요" in page.inner_text(".sheet"),
+          f"처음 사는 사람에게는 100만 원어치쯤 넣어 두고, 가상 돈이라는 것과 가입이 없다는 것을 밝힘 ({first_sum:,}원)")
+    check(page.locator(".sheet [data-kind]").count() == 0, "처음 살 때는 지정가·예약을 감춰 고를 것을 줄임")
+    page.screenshot(path=str(OUT / "05a_첫사기.png"))
     page.keyboard.press("Escape")
-    page.wait_for_selector("button[data-side=buy]")
+    page.wait_for_selector("#amt", state="detached")
+    check(page.evaluate("localStorage.getItem('ai-brand-market.v1')") is None and page.locator(".cta-bar a.btn.rise").count() == 1, "사지 않고 닫으면 아무것도 시작되지 않음")
+    page.locator(".cta-bar a.btn").click()
+    page.click("#trade-go")
+    page.wait_for_selector("button[data-side=sell]")
+    first_game = page.evaluate("JSON.parse(localStorage.getItem('ai-brand-market.v1'))")
+    check(first_game["nick"].startswith("개미") and first_game["live"]["tx"][0]["amount"] == first_sum and len(first_game["live"]["tx"]) == 1 and first_game["live"]["cash"] < 10_000_000 - first_sum,
+          f"사기를 누르면 바로 시작되고 보인 금액 그대로 삼 ({first_game['nick']})")
     price_before = page.inner_text("#big-price")
     box = page.locator("[data-chart=stock]").bounding_box()
     if box:
@@ -903,6 +913,17 @@ with sync_playwright() as p:
     check("샀어요" in page.inner_text("#toast"), "산 뒤 알림")
     check(page.locator("button[data-side=sell]").count() == 1, "산 뒤 팔기 버튼이 생김")
 
+    print("닉네임 바꾸기")
+    page.goto(URL + "#/me")
+    page.click("[data-action=rename]")
+    page.fill("#nick", "  ")
+    page.click("form[data-form=rename] button")
+    check(page.inner_text("#rename-err") == "닉네임을 넣어 주세요.", "빈 닉네임은 받지 않음")
+    page.fill("#nick", "순위탐험대")
+    page.click("form[data-form=rename] button")
+    page.wait_for_selector("form[data-form=rename]", state="detached")
+    check("순위탐험대님의 자산" in page.inner_text(".asset-label"), "내 자산에서 닉네임을 바꾸면 바로 보임")
+
     print("시장")
     page.goto(URL)
     page.wait_for_selector(".week-strip")
@@ -964,6 +985,8 @@ with sync_playwright() as p:
     check(not errors, "콘솔 오류 없음" + ("" if not errors else f": {errors[:3]}"))
     ctx.close()
 
+
+def predictions(browser):
     # ---------- 다음 주 AI의 답 맞히기: 고르기·취소·저장, 오늘의 5문제(지난주 시장), 정산, 일요일 ----------
     if _QF:
         print("다음 주 AI의 답 맞히기")
@@ -1349,6 +1372,8 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
               "멈춘 동안에는 지난 주가 된 '…주' 날짜를 예측 제목 옆에 붙이지 않음")
         ctx.close()
 
+
+def the_rest(browser):
     # ---------- 바로 사기: 첫 화면·시황의 [사기] → 종목 화면에서 사기 창 ----------
     print("바로 사기 (#buy)")
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
@@ -1360,15 +1385,13 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     name = page.locator(".buy-now li.has-buy .row-name").first.inner_text()
     page.locator(".buy-now .row-buy").first.click()
-    page.wait_for_selector(".tour-sheet")
+    page.wait_for_selector("form[data-form=trade]")
     check(re.search(STOCK_RE, page.url.split("#")[0].replace(URL, "")) is not None and "#buy" not in page.url,
           f"처음 온 사람이 [사기]를 누르면 그 종목 화면으로 가고 주소의 #buy는 지움 ({page.url.replace(URL, '')})")
-    check(name in page.inner_text("button[form=start-form]") or "바로 사기" in page.inner_text("button[form=start-form]"),
-          f"시작 버튼이 '1,000만 원 받고 {name} 사기'")
-    page.click("button[form=start-form]")
-    page.wait_for_selector("form[data-form=trade]")
-    check(name in page.inner_text("#sheet-title"), "닉네임 한 칸 뒤 바로 그 종목 사기 창이 열림")
-    page.keyboard.press("Escape")
+    check(name in page.inner_text("#sheet-title") and page.locator(".tour-sheet").count() == 0, "닉네임 창 없이 바로 그 종목 사기 창이 열림")
+    page.click("#trade-go")
+    page.wait_for_selector("button[data-side=sell]")
+    check("샀어요" in page.inner_text("#toast"), f"첫 화면에서 두 번 눌러 {name} 주식을 삼")
     page.goto(URL)
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     act = page.locator('.report .rep-act a.rise[href*="#buy"]').first
@@ -1432,6 +1455,17 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
 
     # ---------- 일요일 휴장 ----------
     print("일요일 휴장")
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
+    ctx.add_init_script(SUNDAY)
+    page = ctx.new_page()
+    page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    page.locator(".buy-now .row-buy").first.click()
+    page.wait_for_selector(".tour-sheet")
+    page.click("button[form=start-form]")
+    page.wait_for_selector("form[data-form=order]")
+    check("예약해서 살까요?" in page.inner_text("#sheet-title"), "일요일에 처음 온 사람이 [사기]를 누르면 닉네임 한 칸 뒤, 지금은 못 사는 사기 창이 아니라 예약 창이 열림")
+    ctx.close()
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR")
     ctx.add_init_script(SUNDAY)
     page = ctx.new_page()
@@ -1627,6 +1661,14 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
     check(True, "같은 기록에 바른 배당 줄을 넣은 링크는 가져오기 창을 엶")
     page.click("text=가져오지 않기")
     ctx.close()
+
+
+# 서로 상관없는 세 부분: E2E_PART=1~3이면 그 부분만 (tests/run_all.py가 함께 돌림)
+PARTS = [first_visit, predictions, the_rest]
+with sync_playwright() as p:
+    browser = launch(p)
+    for part in [PARTS[int(os.environ["E2E_PART"]) - 1]] if os.environ.get("E2E_PART") else PARTS:
+        part(browser)
     browser.close()
 server.shutdown()
 
