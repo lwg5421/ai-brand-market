@@ -230,6 +230,10 @@ if len(sec) == 2:
             check(parts and all(x in src for x in parts), f'화면 글 「{say[:30]}…」이 코드에 있음', '코드에서 못 찾음: ' + '; '.join(x for x in parts if x not in src))
 check(n_say >= 6, f'화면 글 표에서 글 {n_say}개를 찾음', '표를 못 찾음')
 
+# 13. 글꼴: 화면에 나올 수 있는 글자가 모두 기본 글꼴 파일(fonts/abm-sans.woff2)에 있음 (새 데이터에 새 글자가 오면 tools/make_font.py로 다시 만듦)
+font = subprocess.run([sys.executable, '-X', 'utf8', str(ROOT / 'tools' / 'make_font.py'), '--check'], capture_output=True, encoding='utf-8')
+check(font.returncode == 0, '글꼴 ' + (font.stdout.strip().splitlines() or ['확인'])[0], (font.stdout + font.stderr).strip()[-200:])
+
 check(refs > 0, f'README가 가리키는 코드 줄 {refs}곳을 찾음', '하나도 못 찾음')
 fails = results.count(False)
 print(f'\n결과: {"모두 통과" if not fails else f"실패 {fails}개"} ({len(results)}개 확인)')

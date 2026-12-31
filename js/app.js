@@ -43,7 +43,9 @@
   const PAGE = window.PAGE || { kind: 'home', root: './' };
   const FILE_MODE = location.protocol === 'file:';
   const SERVER = !!(window.SITE && window.SITE.api) && !FILE_MODE;
-  const M = E.createMarket(DATA, CFG);
+  // 사이트를 만들 때 같은 코드로 미리 센 값(data/pre.js). 데이터나 규칙이 다르면 쓰지 않고 여기서 직접 셉니다.
+  const PREP = window.MARKET_PRE && E.preKey && window.MARKET_PRE.key === E.preKey(DATA, CFG) ? window.MARKET_PRE : null;
+  const M = E.createMarket(DATA, CFG, PREP);
   // 미리보기: 이 컴퓨터(localhost)에서 ?preview=1로 열면 가짜 거래와 예시 글로 실시간 화면과 커뮤니티를 봅니다.
   // 화면에 늘 '미리보기'라고 보이고, 배포한 사이트에서는 켜지지 않습니다. ?preview=0이면 끕니다.
   const PREVIEW = (() => {
@@ -58,7 +60,7 @@
   const LS = LV ? LV.createStore({ M, CFG }) : null; // 평일 실시간 값 (서버 또는 미리보기에서 받음)
   const COMMUNITY = PREVIEW && !!window.Community;   // 서버 커뮤니티를 붙이면 SERVER일 때도 켭니다
   let comm = null;
-  const V = window.Views.create({ DATA, CFG, E, M, root: PAGE.root || './', fileMode: FILE_MODE, server: SERVER, community: COMMUNITY });
+  const V = window.Views.create({ DATA, CFG, E, M, pre: PREP && PREP.predict, root: PAGE.root || './', fileMode: FILE_MODE, server: SERVER, community: COMMUNITY });
   const { esc, won, num, sign, pct, qtyFmt, weekDate, ICON, link } = V;
   const LAST = M.last;
   const IS_SAMPLE = V.IS_SAMPLE;
@@ -1946,23 +1948,8 @@
     app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(!!cur && cur.k === b.dataset.k)));
     app.querySelectorAll('[data-slot="vix-mine"]').forEach((slot) => { slot.innerHTML = V.vixMine(PD.vixMine()); });
   }
-  // '다음 주 AI의 답 맞히기'의 지난 답(주별 칸)은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨,
-  // 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에 보기가 모두 들어가고, 질문 페이지의 AI 6곳 줄도 두 줄로 접히지 않게 합니다.
-  function fitHist(root) {
-    (root || app).querySelectorAll('.pd-hist').forEach((ol) => {
-      const items = [...ol.children];
-      if (items.length < 2) return;
-      items.forEach((li) => { li.hidden = false; });
-      const last = items[items.length - 1];
-      let shown = items.length;
-      for (let i = 0; i < items.length - 1 && items[i].offsetTop < last.offsetTop; i++) { items[i].hidden = true; shown--; }
-      const label = ol.getAttribute('aria-label');
-      if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
-      // 보기 위 머리글('지난 6주 …의 첫 번째 답')도 보이는 칸 수에 맞춤
-      const head = ol.previousElementSibling;
-      if (head && head.classList.contains('pd-hist-head')) head.textContent = head.textContent.replace(/지난 \d+주/, `지난 ${shown}주`);
-    });
-  }
+  // 지난 답(주별 칸)을 한 줄에 맞춤 (views.js fitHist)
+  const fitHist = (root) => { if (V.fitHist) V.fitHist(root || app); };
   // 위 '뒤로'(<): 이 사이트의 다른 화면에서 왔으면 온 곳으로(브라우저 뒤로), 링크로 바로 열었으면 한 단계 위 화면으로
   const LOAD_LEN = history.length;
   document.addEventListener('click', (e) => {
@@ -2436,6 +2423,46 @@
     return n && /^(c|q)\/[^?#:\\]+\/$/.test(n) && !n.includes('..') ? n : null;
   }
 
+  // 처음 그릴 때는 미리 그려 둔 HTML(tools/build_site.mjs)과 견줘 다른 칸만 바꿉니다. 처음 온 사람은 요일 표시 말고는 거의 같아서,
+  // 느린 휴대폰이 같은 화면을 두 번 계산하지 않습니다. 그다음부터는 통째로 그립니다.
+  let painted = false;
+  function paint(html) {
+    const note = document.getElementById('slow-note');
+    if (note) note.remove();
+    if (painted || !app.children.length) { painted = true; app.classList.remove('settling'); app.innerHTML = html; return; }
+    painted = true;
+    const t = document.createElement('template');
+    t.innerHTML = html;
+    patchKids(app, t.content, 8);
+    settle();
+  }
+  // 처음에는 보이는 칸만 계산해 보여 줬으니(css .settling), 한가할 때마다 아래 칸을 하나씩 계산해 둡니다
+  function settle() {
+    if (!app.classList.contains('settling')) return;
+    const rest = [...app.querySelectorAll('.col-a > :nth-child(n+2), .col-b > .sec')].concat([...app.children].filter((e, i) => (i > 1 && e.matches('.sec')) || e.matches('.foot')));
+    const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 60);
+    const step = () => {
+      const el = app.classList.contains('settling') ? rest.shift() : null;
+      if (el) { el.style.contentVisibility = 'visible'; el.getBoundingClientRect(); idle(step); return; }
+      app.classList.remove('settling');
+      app.querySelectorAll('[style*="content-visibility"]').forEach((e) => { e.style.contentVisibility = ''; if (!e.getAttribute('style')) e.removeAttribute('style'); });
+    };
+    idle(step);
+  }
+  const ownText = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('\n');
+  function patchKids(a, b, depth) {
+    if (a.children.length !== b.children.length || ownText(a) !== ownText(b)) { a.replaceChildren(...b.childNodes); return; }
+    const kids = [...b.children];
+    [...a.children].forEach((x, i) => patchNode(x, kids[i], depth));
+  }
+  function patchNode(x, y, depth) {
+    if (x.isEqualNode(y)) return;
+    if (depth < 1 || x.tagName !== y.tagName || !x.children.length) { x.replaceWith(y); return; }
+    for (const { name } of [...x.attributes]) if (!y.hasAttribute(name)) x.removeAttribute(name);
+    for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+    patchKids(x, y, depth - 1);
+  }
+
   let moversTab = 'up';
   let lastHash = null;
   function render() {
@@ -2496,7 +2523,7 @@
         if (attrs.length) refocus = fa.tagName.toLowerCase() + attrs.map((a) => `[${a}="${CSS.escape(fa.getAttribute(a))}"]`).join('');
       }
     }
-    app.innerHTML = html;
+    paint(html);
     app.classList.toggle('has-cta', hasCta);
     // 종목 화면(휴대폰)은 토스처럼 아래 탭 대신 사기·팔기 버튼만 둡니다
     app.dataset.page = pageAttr;

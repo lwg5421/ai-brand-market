@@ -15,6 +15,7 @@
 // 페이지 내용은 브라우저와 같은 코드(js/views.js)로 그립니다. 검색엔진과 자바스크립트 없이 연 사람도 내용을 읽을 수 있고,
 // 브라우저에서는 js/app.js가 내 기록에 맞춰 다시 그립니다.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -57,6 +58,8 @@ const NOINDEX = V0.IS_SAMPLE;
 
 /* ---------- 파일 ---------- */
 
+// 시험을 함께 돌릴 때(tests/run_all.py)는 한 번 만든 _site를 모두가 읽습니다. 하나가 다시 만들면 다른 시험이 읽던 파일이 사라집니다.
+if (process.env.SITE_BUILT === '1' && fs.existsSync(path.join(OUT, 'index.html'))) process.exit(0);
 fs.rmSync(OUT, { recursive: true, force: true });
 const write = (rel, text) => {
   const f = path.join(OUT, rel);
@@ -68,8 +71,19 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/predict.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/predict.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'fonts/abm-sans.woff2', 'fonts/abm-sans-more.woff2', 'fonts/OFL.txt']) copy(f);
 if (BAL) copy('data/balance.js');
+// 브라우저가 첫 화면을 열 때마다 시세 8천 개와 시장 천여 개를 다시 세지 않게, 같은 코드로 센 값을 같이 둡니다.
+// 데이터나 규칙이 다르면 열쇠(Engine.preKey)가 달라 쓰지 않습니다. 내용이 바뀌면 주소의 ?v=도 바뀝니다.
+const PRE_JS = `// 자동 생성 파일입니다 (tools/build_site.mjs). GenRank.com 측정 결과로 이 게임이 계산한 값
+window.MARKET_PRE = ${JSON.stringify({
+  key: Engine.preKey(DATA, CFG),
+  price: DATA.stocks.map((s) => DATA.weeks.map((_, w) => M.price(s, w))),
+  predict: V0.PD ? V0.PD.pre() : null,
+})};
+`;
+write('data/pre.js', PRE_JS);
+const PRE_V = crypto.createHash('sha256').update(PRE_JS).digest('hex').slice(0, 10);
 fs.writeFileSync(path.join(OUT, '.nojekyll'), ''); // GitHub Pages가 _로 시작하는 파일을 숨기지 않게
 
 /* ---------- 페이지 틀 ---------- */
@@ -81,6 +95,16 @@ const jsonScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 const PANEL_BOOT = "(function(){var d=document.documentElement,p=null;d.classList.add('has-rail');try{p=localStorage.getItem('abm.panel')}catch(e){}if(p!=='closed'&&matchMedia('(min-width: 1600px)').matches)d.classList.add('rp-open','rp-push')})()";
 // 데이터 파일(약 0.8MB)이 8초 안에 오지 않으면, 미리 그려 둔 내용 위에 받는 중이라고 알립니다. 다 받아 그리면(js/app.js) 사라집니다.
 const SLOW_NOTE = "setTimeout(function(){if(document.documentElement.dataset.ready)return;var a=document.getElementById('app');if(!a||document.getElementById('slow-note'))return;var p=document.createElement('p');p.id='slow-note';p.className='notice';p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요. 그동안 이 화면의 내용은 읽을 수 있어요.';a.insertBefore(p,a.firstChild)},8000)";
+
+// 글꼴: Pretendard에서 이 사이트가 쓰는 글자만 담은 한 파일 (tools/make_font.py). 둘째 파일은 새 글자가 나올 때만 받습니다.
+// 다른 글꼴로 먼저 그렸다가 바뀌면 줄이 다시 접혀 화면이 밀립니다. 그래서 글꼴이 오고 지난 답 줄을 맞출 때까지(READY), 길어야 0.3초만 첫 표시를 기다립니다(늦으면 기기 글꼴로 먼저).
+// 조각 19개를 CDN에서 받던 때는 조각이 올 때마다 화면 전체를 다시 계산했습니다.
+const fontHead = (root) => `<link rel="preload" href="${root}fonts/abm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <style>@font-face{font-family:"ABM Sans";src:url("${root}fonts/abm-sans.woff2") format("woff2");font-weight:45 930;font-display:swap}@font-face{font-family:"ABM Sans More";src:url("${root}fonts/abm-sans-more.woff2") format("woff2");font-weight:45 930;font-display:swap}.font-wait body{visibility:hidden}</style>
+  <script>(function(d,h){var n=0,t=setTimeout(go,300);h.classList.add('font-wait');function go(){clearTimeout(t);h.classList.remove('font-wait');if(window.fitFirst)fitFirst()}window.READY=function(){if(++n===2)go()};d.fonts&&d.fonts.load?d.fonts.load('700 16px "ABM Sans"').then(READY,READY):READY()})(document,document.documentElement)</script>`;
+// 본문 바로 뒤: 지난 답을 한 줄에 맞추는 화면 코드(views.js fitHist)를 그대로 넣고, 글꼴까지 오면 첫 화면을 보여 줍니다.
+// 주소에 #이 있거나 새로 고침·뒤로 가기로 왔으면 스크롤 자리가 맞아야 하므로 아래 칸도 처음부터 다 계산합니다(settling 없앰).
+const FIT_FIRST = `(function(a,n){if(location.hash||(n&&n.type!=='navigate'))a.classList.remove('settling')})(document.getElementById('app'),performance.getEntriesByType&&performance.getEntriesByType('navigation')[0]);window.fitFirst=function(){(${V(0).fitHist})(document)};READY()`;
 
 function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta }) {
   const root = depth ? '../'.repeat(depth) : './';
@@ -114,13 +138,13 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <link rel="icon" href="${ICON}">
   <link rel="manifest" href="${root}manifest.webmanifest">
   <link rel="apple-touch-icon" href="${root}icons/apple-touch-icon.png">
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  ${fontHead(root)}
   <link rel="stylesheet" href="${root}css/app.css">
   ${ld}
 </head>
 <body>
-  <main id="app" class="app${hasCta ? ' has-cta' : ''}">${body}</main>
+  <main id="app" class="app${hasCta ? ' has-cta' : ''} settling" data-page="${kind === 'stock' ? 'stock' : ''}">${body}</main>
+  <script>${FIT_FIRST}</script>
   <div id="sheet-root"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <noscript><p class="notice" style="margin:0">사고팔기와 내 자산은 자바스크립트를 켜야 쓸 수 있어요.</p></noscript>
@@ -129,6 +153,7 @@ function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta 
   <script src="${root}js/config.js"></script>
   <script src="${root}data/market.js"></script>
   ${BAL ? `<script src="${root}data/balance.js"></script>` : ''}
+  <script src="${root}data/pre.js?v=${PRE_V}"></script>
   <script src="${root}js/engine.js"></script>
   <script src="${root}js/pics.js"></script>
   <script src="${root}js/predict.js"></script>
@@ -257,9 +282,9 @@ function ogMarket(file, kind, title, mk, who) {
 // GitHub Pages는 /저장소이름/ 아래, 서버(Cloudflare Worker)는 도메인 맨 앞(/)에서 열립니다.
 const base = SERVER_MODE ? '/' : new URL(SITE).pathname;
 write('404.html', `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>찾을 수 없어요 | AI 브랜드 증시</title><meta name="robots" content="noindex"><link rel="stylesheet" href="${base}css/app.css"></head>
+<title>찾을 수 없어요 | AI 브랜드 증시</title><meta name="robots" content="noindex">${fontHead(base)}<link rel="stylesheet" href="${base}css/app.css"></head>
 <body><main class="app"><section class="sec" style="padding-top:48px"><h1>찾을 수 없는 주소예요</h1>
-<p>종목이 순위권 밖으로 나갔거나 주소가 바뀌었을 수 있어요.</p><a class="btn block" href="${base}">시장으로 가기</a></section></main></body></html>
+<p>종목이 순위권 밖으로 나갔거나 주소가 바뀌었을 수 있어요.</p><a class="btn block" href="${base}">시장으로 가기</a></section></main><script>READY()</script></body></html>
 `);
 
 // 검색엔진용 목록

@@ -35,7 +35,7 @@
     const QUESTION_BY_SLUG = new Map(QUESTIONS.map((q) => [q.slug, q]));
     // 다음 주 AI 답 맞히기 (js/predict.js). 질문별 AI 첫 번째 답 기록(questions[].first)이 있을 때만 엽니다.
     const PredictLib = env.Predict || (typeof self !== 'undefined' ? self.Predict : null);
-    const PD = PredictLib && QUESTIONS.some((q) => q.first) ? PredictLib.create({ DATA, M }) : null;
+    const PD = PredictLib && QUESTIONS.some((q) => q.first) ? PredictLib.create({ DATA, M, pre: env.pre }) : null;
 
     /* ---------- 글자·숫자 ---------- */
 
@@ -1304,9 +1304,41 @@
     // 그다음 주에 거는 동안(일요일, 결과를 받기 전 월요일): 값이 어느 주까지의 답으로 매겨졌는지
     const pdLag = () => (pdTarget() > PD.NEXT ? ` ${weekDate(PD.weekOf(PD.NEXT))} 주 답은 아직 받는 중이라, 값은 ${weekDate(M.weeks[LAST])} 주까지의 답으로 매겼어요.` : '');
     // 보기 버튼: 브랜드 이름과 게임 가격. 누르면 app.js가 이 기기에 저장합니다(다시 누르면 취소).
+    // 보기 줄 안의 점: 지난주 그 답을 첫 번째로 말한 AI 하나가 점 하나 (다른 AI는 채운 점, 이 시장의 AI는 빈 점).
+    // 여러 답을 함께 첫 번째로 말한 AI는 그 답마다 반쪽 점입니다.
+    // 버튼만 봐도 AI들이 지난주 어느 답으로 쏠렸는지 보입니다. 뜻은 질문 아래 한 줄(pdSpreadWho)의 점이 알려 줍니다.
+    function pdDots(mk, o) {
+      const named = mk.opts.map((x) => x.k).filter((k) => k !== PD.OTHER);
+      const at = (j) => PD.firstAt(mk.q, j, mk.T - 1) || [];
+      const said = DATA.models.map((_, j) => j).filter((j) => at(j).some((k) => (o.k === PD.OTHER ? !named.includes(k) : k === o.k)));
+      if (!said.length) return '';
+      const others = said.filter((j) => j !== mk.mi).length;
+      const tied = (j) => at(j).length > 1;
+      const dot = (j) => `<i${j === mk.mi ? ' class="me"' : tied(j) ? ' class="half"' : ''}></i>`;
+      const say = [others ? `지난주 다른 AI ${others}곳의 첫 번째 답` : '', said.includes(mk.mi) ? `지난주 ${aiName(mk.mi)}의 첫 번째 답` : ''].filter(Boolean).join(', ');
+      return `<span class="pd-dots">${said.slice().sort((a, b) => tied(a) - tied(b)).map(dot).join('')}<span class="visually-hidden">${esc(say)}</span></span>`;
+    }
     function pdOpts(mk, opts = {}) {
       const dis = opts.closed ? ' disabled' : '';
-      return `<div class="pd-opts" role="group" aria-label="다음 주 ${esc(aiName(mk.mi))}의 첫 번째 답 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="${opts.act || 'pick'}" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}" data-k="${esc(o.k)}" aria-pressed="false"${dis} style="--p:${Math.round(o.px / 100)}%"><span class="pd-name">${esc(o.name)}${o.incl ? `<small class="pd-incl">(${esc(o.incl)} 등)</small>` : ''}</span><span class="pd-px">${won(o.px)}</span></button>`).join('')}</div>`;
+      return `<div class="pd-opts" role="group" aria-label="다음 주 ${esc(aiName(mk.mi))}의 첫 번째 답 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="${opts.act || 'pick'}" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}" data-k="${esc(o.k)}" aria-pressed="false"${dis} style="--p:${Math.round(o.px / 100)}%"><span class="pd-name">${esc(o.name)}${o.incl ? `<small class="pd-incl">(${esc(o.incl)} 등)</small>` : ''}</span>${opts.dots ? pdDots(mk, o) : ''}<span class="pd-px">${won(o.px)}</span></button>`).join('')}</div>`;
+    }
+    // 지난 답(주별 칸)은 한 줄만 보여 줍니다. 넘치면 오래된 주부터 숨겨, 어떤 질문이 걸려도 휴대폰 첫 화면(아래 탭 위)에
+    // 보기가 모두 들어가고, 질문 페이지의 AI 6곳 줄도 두 줄로 접히지 않게 합니다.
+    // tools/build_site.mjs가 이 함수를 그대로 페이지에 넣습니다. 첫 표시 전에 맞춰 두어야 화면이 밀리지 않습니다.
+    function fitHist(root) {
+      root.querySelectorAll('.pd-hist').forEach((ol) => {
+        const items = [...ol.children];
+        if (items.length < 2) return;
+        items.forEach((li) => { li.hidden = false; });
+        const last = items[items.length - 1];
+        let shown = items.length;
+        for (let i = 0; i < items.length - 1 && items[i].offsetTop < last.offsetTop; i++) { items[i].hidden = true; shown--; }
+        const label = ol.getAttribute('aria-label');
+        if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
+        // 보기 위 머리글('지난 6주 …의 첫 번째 답')도 보이는 칸 수에 맞춤
+        const head = ol.previousElementSibling;
+        if (head && head.classList.contains('pd-hist-head')) head.textContent = head.textContent.replace(/지난 \d+주/, `지난 ${shown}주`);
+      });
     }
     // 지난 몇 주의 첫 번째 답 (오래된 것부터)
     function pdHist(mk, n = 6) {
@@ -1384,12 +1416,12 @@
       if (!b || b.n < SPREAD_MIN) return '';
       return `<p class="pd-note pd-spread">다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)}부터 말했어요. GenRank.com 기록에서 이럴 때 다음 주 이 AI도 따라 말한 비율은 ${spPct(b)}%예요.</p>`;
     }
-    // 첫 화면 카드: 다른 AI 3곳 이상이 지난주 먼저 말한 보기가 있으면 질문 아래 점 6개와 한 줄 (그 비율은 '보기 값의 근거'의 pdSpread)
+    // 첫 화면 카드: 다른 AI 3곳 이상이 지난주 먼저 말한 보기가 있으면 질문 아래 한 줄. 줄 안의 점이 보기 줄의 점(pdDots)이 무슨 뜻인지도 알려 줍니다
     function pdSpreadWho(mk) {
       if (!PD || !mk || mk.T !== PD.NEXT) return '';
       const s = PD.spreadOpt(mk, 3);
       if (!s) return '';
-      return `<p class="sp-who pd-sp-who">${spDots({ ...s, mi: mk.mi })}<span>다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)}, <strong>${esc(aiName(mk.mi))}</strong>만 아직 ${esc(s.now.join('·'))}</span></p>`;
+      return `<p class="pd-sp-who"><span><i class="pd-dot"></i>다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)},</span> <span><i class="pd-dot me"></i><strong>${esc(aiName(mk.mi))}</strong>만 아직 ${esc(s.now.join('·'))}</span></p>`;
     }
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
@@ -1440,11 +1472,14 @@
     const spBuyNote = () => `<p class="pd-note">누르면 가상 돈으로 사요. 맞으면 1만 원, 결과는 월요일 아침에 나와요.</p>`;
     const SP_CAVEAT = '서로 베낀 것인지, 같은 자료를 보고 같은 쪽으로 움직인 것인지는 이 기록만으로는 알 수 없어요.';
     // 지난주 기록: 그 전 주까지의 답만으로 고른 옮겨 갈 답이 마지막 측정에서 실제로 옮겨 갔는지 (PD.spreadRecord)
+    // 견줄 기준: 아무 (질문, AI, 브랜드)나 골랐을 때 맞은 비율 = spread()에서 센 것 전부의 비율
+    const spAny = () => { const sp = PD.spread(); return sp.n >= 1000 ? Math.round((sp.bins.reduce((a, b) => a + b.win, 0) / sp.n) * 100) : 0; };
+    const spAnyText = () => (spAny() ? ` 아무 브랜드나 골랐다면 ${spAny()}%예요.` : '');
     function spRecord() {
       const r = PD.spreadRecord(LAST);
       if (!r || r.n < SPREAD_MIN) return '';
       const top = [...r.bins].reverse().find((b) => b.n >= 10);
-      return `<p class="pd-note sp-record">지난주 기록: ${esc(weekDate(M.weeks[LAST]))} 주 측정 전의 답만으로 고른 옮겨 갈 답 ${num(r.n)}개 가운데 ${num(r.win)}개(${Math.round((r.win / r.n) * 100)}%)가 실제로 옮겨 갔어요.${top ? ` 다른 AI ${top.k}곳${top.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답은 ${num(top.n)}개 가운데 ${num(top.win)}개였어요.` : ''}</p>`;
+      return `<p class="pd-note sp-record">지난주 기록: ${esc(weekDate(M.weeks[LAST]))} 주 측정 전의 답만으로 고른 옮겨 갈 답 ${num(r.n)}개 가운데 ${num(r.win)}개(${Math.round((r.win / r.n) * 100)}%)가 실제로 옮겨 갔어요.${spAnyText()}${top ? ` 다른 AI ${top.k}곳${top.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답은 ${num(top.n)}개 가운데 ${num(top.win)}개였어요.` : ''}</p>`;
     }
     // 보기 값에 이 비율이 들어 있는지: 지난 주들의 시장을 다시 매겨, 다른 AI k곳이 먼저 말한 보기의 평균 값과 실제로 맞은 비율 (PD.spreadCalib)
     function spCalib(k) {
@@ -1665,12 +1700,13 @@
       if (!mk) return '';
       const c = M.catByKey.get(mk.q.cat);
       const closed = pdClosed();
+      const who = opts.home ? pdSpreadWho(mk) : '';
       return `<section class="sec predict" id="predict" aria-labelledby="predict-title">
         <div class="week-head"><h2 class="sec-title" id="predict-title">${esc(title)}${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="ask pd-ask"><small>${esc(opts.label || `GenRank.com이 매주 AI ${N_AI}곳에 묻는 ${c ? c.name + ' ' : ''}질문`)}</small>‘${esc(mk.q.text)}’</p>
-        ${opts.home ? pdSpreadWho(mk) : ''}
+        ${who}
         <p class="pd-who">다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
-        ${pdOpts(mk, { closed })}
+        ${pdOpts(mk, { closed, dots: !!who })}
         <p class="pd-note pd-lead">${closed ? `${esc(closed)} 그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.` : `누르면 가상 돈으로 사요. 맞으면 1만 원, 결과는 월요일 아침에 나와요.`}</p>
         <p class="pd-hist-head">지난 ${PD.strip(mk.q, mk.mi, mk.T, 6).length}주 ${esc(aiName(mk.mi))}의 첫 번째 답</p>
         ${pdHist(mk)}
@@ -1724,7 +1760,7 @@
       return `<section class="sec predict-q" id="predict" aria-labelledby="pdq-title">
         <div class="week-head"><h2 class="sec-title" id="pdq-title">다음 주 AI의 답 맞히기${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="sec-sub">${closed ? esc(closed) : `‘${esc(q.text)}’ AI마다 다음 주 첫 번째로 말할 브랜드를 가상 돈으로 사 보세요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.${esc(pdLag())}`}</p>
-        <div data-slot="pd-mine"></div>
+        <div data-slot="pd-mine">${predictMine([])}</div>
         ${mks.slice().sort((a, b) => Math.max(...a.opts.map((o) => o.px)) - Math.max(...b.opts.map((o) => o.px))).map((mk) => `<div class="pd-row">
           <h3 class="answer-who">${esc(aiName(mk.mi))}</h3>
           ${pdHabit(mk.mi)}
@@ -2538,7 +2574,7 @@
       countText, SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
       practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport, spreadList, spreadPanel, spreadShare, spreadStats, viewSpread, heroMarket,
       // 다음 주 AI의 답 맞히기
-      PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, pdTrend, predictHero, questionPredict, predictMine, vixMine, vixPanel, vixData, viewVix, firstPairs, countText,
+      PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, fitHist, pdTrend, predictHero, questionPredict, predictMine, vixMine, vixPanel, vixData, viewVix, firstPairs, countText,
       // 조각
       topbar, tabbar, sampleNotice, footer, changeText, diffText, stockRow, sparkline, chartGeom, chartSvg, chartTable, priceSeries, candleGeom, candleSvg, weekCandles, stockWeekCandles, weekCandleOpts, liveCandleOpts, CHART_TABS, searchAll, searchResults, idRows, stockRanges, candleTable,
       assetCard, moversList, marketSections, marketParts, cols, catHref, stockHref, pic, livePill, liveLine, liveMovers, liveMoversList, COMMUNITY,

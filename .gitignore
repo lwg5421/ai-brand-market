@@ -11,8 +11,9 @@ Thumbs.db
 # 원본 응답 캐시(키로 받은 데이터 원문)
 tools/cache/
 
-# 점검 스크린샷
+# 점검 스크린샷, 시험 기록
 tests/shots/
+tests/logs/
 
 # 정적 사이트 결과물 (node tools/build_site.mjs)
 _site/

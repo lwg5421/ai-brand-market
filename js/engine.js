@@ -43,7 +43,16 @@
     return cnt;
   }
 
-  function createMarket(data, cfg) {
+  // 미리 계산해 둔 값(data/pre.js)을 써도 되는지 가리는 열쇠: 데이터를 받은 때 + 규칙 값 전체. 하나라도 다르면 쓰지 않고 직접 셉니다.
+  function preKey(data, cfg) {
+    const s = JSON.stringify([data.generatedAt, data.asOf, data.stocks.length, cfg]);
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return `${(h >>> 0).toString(36)}-${s.length}`;
+  }
+
+  // pre: 사이트를 만들 때(tools/build_site.mjs) 이 코드로 미리 매긴 시세. 첫 화면에서 종목 수백 개의 시세를 다시 매기지 않게 합니다.
+  function createMarket(data, cfg, pre) {
     const weeks = data.weeks;
     const last = weeks.length - 1;
     const catByKey = new Map(data.categories.map((c) => [c.key, c]));
@@ -54,6 +63,8 @@
       stocksByCat.get(s.cat).push(s);
     }
     const priceCache = new Map();
+    const PRICED = pre && Array.isArray(pre.price) && pre.price.length === data.stocks.length && pre.key === preKey(data, cfg)
+      ? new Map(data.stocks.map((s, i) => [s, pre.price[i]])) : null;
 
     // 업종 민감도: 순위가 잘 안 바뀌는 업종은 크게, 자주 바뀌는 업종은 작게 해서 업종마다 움직임 폭을 맞춥니다.
     function gammaOf(catKey) {
@@ -279,6 +290,8 @@
     }
 
     function price(stock, w) {
+      const row = PRICED && PRICED.get(stock);
+      if (row && w >= 0 && w < row.length) return row[w];
       const key = stock.id + '@' + w;
       if (priceCache.has(key)) return priceCache.get(key);
       const sh = fairShare(stock, w);
@@ -912,5 +925,5 @@
   };
 
   const curve = { rules: liveRules, decay, buyMove, buyCost, sellMove, sellQty };
-  return { createMarket, countFirsts, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
+  return { createMarket, preKey, countFirsts, newPortfolio, positionValue, totalValue, payDividends, dividendOf, dividendSum, maxBuy, buyLimit, quote, buy, sell, kstWeekday, isClosed, expectedWeek, curve, orders };
 });

@@ -2,6 +2,8 @@
 //   node --test tests/predict_unit.mjs   (npm run test:predict)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -416,4 +418,32 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const pre = { T: P5.LAST, n: 7, win: 3, bins: [] };
   const P6 = Predict.create({ DATA: { models: M4, questions: [q5], predictStats: { key: Predict.STATS_KEY, spreadRecord: pre } }, M: M0 });
   assert.equal(P6.spreadRecord(P6.LAST), pre, '데이터에 미리 센 마지막 주 기록을 씀');
+});
+
+test('미리 센 값(data/pre.js)은 직접 센 값과 같고, 데이터나 규칙이 다르면 쓰지 않음', () => {
+  const load = (file, name) => { const c = { window: {} }; vm.runInNewContext(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), c); return c.window[name]; };
+  const DATA = load('data/market.js', 'MARKET_DATA');
+  const CFG = Object.assign({}, require('../js/config.js'), { gammaByCat: (load('data/balance.js', 'BALANCE_BY_CAT') || {}).gamma || {} });
+  const Engine = require('../js/engine.js');
+  const M = Engine.createMarket(DATA, CFG);
+  const P = Predict.create({ DATA, M });
+  const pre = JSON.parse(JSON.stringify({ key: Engine.preKey(DATA, CFG), price: DATA.stocks.map((s) => DATA.weeks.map((_, w) => M.price(s, w))), predict: P.pre() }));
+  const M2 = Engine.createMarket(DATA, CFG, pre);
+  const P2 = Predict.create({ DATA, M: M2, pre: pre.predict });
+  const prices = (m) => DATA.stocks.map((s) => DATA.weeks.map((_, w) => m.price(s, w)));
+  assert.deepEqual(prices(M2), prices(M), '시세 전체가 같음');
+  const mk = (x) => { const m = x.mk || x; return [m.q.slug, m.mi, m.T, m.opts.map((o) => [o.k, o.px])]; };
+  const hero = (p) => { const h = p.spreadHero(p.NEXT); return h && [mk(h), h.o.k, h.k, h.now]; };
+  const view = (p) => ({ hero: hero(p), spread: p.spread(), list: p.spreading(p.NEXT, 3).map((x) => [mk(x), x.o.k, x.k]), feat: p.featured(p.NEXT, 6, {}).map(mk) });
+  assert.deepEqual(view(P2), view(P), '맨 위 시장, 따라 말한 비율, 옮겨 갈 답, 보여 줄 시장이 같음');
+  // 정말 미리 센 값을 읽는지: 값을 하나 바꿔 넣으면 그대로 나옴
+  const odd = JSON.parse(JSON.stringify(pre)); odd.price[0][0] = 123456; odd.predict.spreading = [];
+  assert.equal(Engine.createMarket(DATA, CFG, odd).price(DATA.stocks[0], 0), 123456);
+  assert.equal(Predict.create({ DATA, M, pre: odd.predict }).spreading(P.NEXT, 3).length, 0);
+  // 규칙이나 데이터를 받은 때가 다르면 쓰지 않음
+  assert.notEqual(Engine.preKey(DATA, { ...CFG, gamma: CFG.gamma + 0.01 }), pre.key);
+  assert.notEqual(Engine.preKey({ ...DATA, generatedAt: 'x' }, CFG), pre.key);
+  assert.equal(Engine.createMarket(DATA, CFG, { ...odd, key: 'old' }).price(DATA.stocks[0], 0), M.price(DATA.stocks[0], 0));
+  assert.equal(Predict.create({ DATA, M, pre: { ...odd.predict, key: 'old' } }).spreading(P.NEXT, 3).length, P.spreading(P.NEXT, 3).length);
+  assert.equal(Predict.create({ DATA, M, pre: { ...odd.predict, next: P.NEXT - 1 } }).spreading(P.NEXT, 3).length, P.spreading(P.NEXT, 3).length);
 });

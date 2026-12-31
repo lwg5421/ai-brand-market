@@ -184,8 +184,13 @@ if (sb.length >= 3) {
   // 지난주 기록(PD.spreadRecord): 마지막 측정 전의 답만으로 고른 옮겨 갈 답이 실제로 옮겨 갔는지
   const rec = PD.spreadRecord(LAST);
   const rt = rec && [...rec.bins].reverse().find((b) => b.n >= 10);
-  if (rec && rec.n && rt) add('옮는 답 지난주 기록', String.raw`지난주 기록: \d+월 \d+일 주 측정 전의 답만으로 고른 옮겨 갈 답 [\d,]+개 가운데 [\d,]+개\(\d+%\)가 실제로 옮겨 갔고, 다른 AI \d+곳(?: 모두가|이) 먼저 말한 답은 [\d,]+개 가운데 [\d,]+개였습니다`,
-    `지난주 기록: ${wd(LAST)} 주 측정 전의 답만으로 고른 옮겨 갈 답 ${num(rec.n)}개 가운데 ${num(rec.win)}개(${Math.round((rec.win / rec.n) * 100)}%)가 실제로 옮겨 갔고, 다른 AI ${rt.k}곳${rt.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답은 ${num(rt.n)}개 가운데 ${num(rt.win)}개였습니다`);
+  const any = Math.round((sp.bins.reduce((x, y) => x + y.win, 0) / sp.n) * 100); // 화면의 '아무 브랜드나 골랐다면 N%'와 같은 셈
+  if (rec && rec.n && rt) {
+    add('옮는 답 지난주 기록', String.raw`\d+월 \d+일 주 측정 전의 답만 보고 고른 옮겨 갈 답은 [\d,]+개 가운데 [\d,]+개\(\d+%\)가 맞았고, 아무 브랜드나 고르면 \d+%입니다`,
+      `${wd(LAST)} 주 측정 전의 답만 보고 고른 옮겨 갈 답은 ${num(rec.n)}개 가운데 ${num(rec.win)}개(${Math.round((rec.win / rec.n) * 100)}%)가 맞았고, 아무 브랜드나 고르면 ${any}%입니다`);
+    add('옮는 답 지난주 기록 (가장 많이 몰린 답)', String.raw`지난주에는 다른 AI \d+곳(?: 모두가|이) 먼저 말한 답 [\d,]+개 가운데 [\d,]+개가 맞았습니다`,
+      `지난주에는 다른 AI ${rt.k}곳${rt.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답 ${num(rt.n)}개 가운데 ${num(rt.win)}개가 맞았습니다`);
+  }
   // 첫 화면 '이번 주 옮겨 갈 답' 첫째 (spreadList는 맨 위 질문과 같은 시장을 뺍니다)
   const ex = V.spreadList(Math.min(3, top.k), 1)[0];
   if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`\[다음 주 첫 답 [^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[다음 주 첫 답 ${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);

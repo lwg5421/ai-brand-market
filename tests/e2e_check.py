@@ -376,6 +376,27 @@ if _QF:
     _rn = [int(x.replace(",", "")) for x in _rec[0]] if _rec else []
     check(len(_rec) == 2 and _rec[0] == _rec[1] and _rn[1] <= _rn[0] and round(_rn[1] * 100 / _rn[0]) == _rn[2] and len(_cal) == 2 and _cal[0] == _cal[1],
           f"옮는 답 지난주 기록과 값 검사 줄이 첫 화면·/spread/에 같은 숫자로 ({_rec[:1]}, {_cal[:1]})")
+    # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
+    _any = _spc(_stot, sum(w for _, w in _sb.values()))
+    check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
+    # 첫 화면 보기 줄의 점: 지난주 그 답을 먼저 말한 AI마다 하나 (이 시장의 AI는 빈 점, 여러 답을 함께 말한 다른 AI는 반쪽 점)
+    _hero = home_html[home_html.find('id="predict"'):]
+    _hero = _hero[:_hero.find("</section>")]
+    _hb = re.findall(r'<button class="pd-opt" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"[^>]*>(.*?)</button>', _hero, re.S)
+    _hq = next((q for q in _QF if _hb and q["slug"] == _hb[0][0]), None)
+    _dgot, _dwant = [], []
+    if _hq and "pd-sp-who" in _hero:
+        _mi = int(_hb[0][1])
+        _said = [_at(_hq, j, _last) or set() for j in range(len(_models))]
+        _named = {html_lib.unescape(b[2]) for b in _hb} - {"x"}
+        for _b in _hb:
+            _k = html_lib.unescape(_b[2])
+            _who = [j for j, a in enumerate(_said) if (a - _named if _k == "x" else a & {_k})]
+            _half = sum(1 for j in _who if j != _mi and len(_said[j]) > 1)
+            _dwant.append((int(_mi in _who), _half, len(_who) - _half - int(_mi in _who)))
+            _d = re.findall(r'<i( class="(?:me|half)")?></i>', _b[3])
+            _dgot.append((_d.count(' class="me"'), _d.count(' class="half"'), _d.count("")))
+    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄의 점이 지난주 AI 답과 같음 (보기마다 이 AI·반쪽·다른 AI: 화면 {_dgot}, 데이터 {_dwant})")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)

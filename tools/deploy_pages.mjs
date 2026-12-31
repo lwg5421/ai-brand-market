@@ -54,10 +54,15 @@ const email = cfg('user.email', '41898282+github-actions[bot]@users.noreply.gith
 const pushTo = inActions && process.env.GITHUB_TOKEN ? `https://x-access-token:${process.env.GITHUB_TOKEN}@github.com/${owner}/${repo}.git` : remote;
 const head = out('git', ['rev-parse', '--short', 'HEAD']);
 const g = (...a) => run('git', a, { cwd: dest });
-g('init', '-q', '-b', 'gh-pages');
-g('config', 'user.name', name);
-g('config', 'user.email', email);
-g('add', '-A');
-g('commit', '-q', '-m', `사이트 (main ${head})`);
-g('push', '-q', '-f', pushTo, 'gh-pages');
+try {
+  g('init', '-q', '-b', 'gh-pages');
+  g('config', 'user.name', name);
+  g('config', 'user.email', email);
+  g('add', '-A');
+  g('commit', '-q', '-m', `사이트 (main ${head})`);
+  g('push', '-q', '-f', pushTo, 'gh-pages');
+} finally {
+  // 올린 사본(약 100MB)은 바로 치움. 두면 배포할 때마다 임시 폴더에 쌓임
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.warn(`임시 폴더를 치우지 못했어요: ${dir}`); }
+}
 console.log(`올렸어요: ${SITE}  (GitHub Pages가 1~2분 뒤에 새 사이트를 보여 줘요)`);

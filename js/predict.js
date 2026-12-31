@@ -40,6 +40,8 @@
     const BY_SLUG = new Map(QS.map((q) => [q.slug, q]));
     const LAST = M.last;
     const NEXT = LAST + 1; // 다음 주(아직 측정 전)
+    // 사이트를 만들 때 같은 코드로 미리 센 것 (아래 pre(), data/pre.js). 값 규칙이 다르면 쓰지 않습니다.
+    const PREP = env.pre && env.pre.key === STATS_KEY && env.pre.next === NEXT ? env.pre : null;
 
     // 브랜드를 주가 바뀌어도 같게 가리키는 열쇠: 종목이면 종목 id, 아니면 이름
     const keyOf = (q, i) => { const e = q.first.e[i]; return e ? (e.id || 'n:' + e.name) : OTHER; };
@@ -70,7 +72,16 @@
 
     // 목표 주 T의 시장. T보다 앞선 주의 답만 씁니다(연습에서 정답을 미리 보지 않게).
     // → { q, mi, model, T, opts: [{ k, name, id, p, px }], obs } 또는 null
+    // 다음 주 시장은 여러 칸이 함께 쓰므로 한 번 만든 것을 다시 씁니다.
+    const NEXT_MK = new Map();
     function market(q, mi, T) {
+      if (T !== NEXT || !q) return makeMarket(q, mi, T);
+      let row = NEXT_MK.get(q);
+      if (!row) NEXT_MK.set(q, (row = []));
+      if (row[mi] === undefined) row[mi] = makeMarket(q, mi, T);
+      return row[mi];
+    }
+    function makeMarket(q, mi, T) {
       if (!q || !q.first || !models[mi]) return null;
       const obs = observed(q, mi, T);
       if (obs.length < MIN_OBS) return null;
@@ -170,12 +181,17 @@
     const FEAT = new Map();
     function featured(T, n = 5, opt = {}) {
       const ck = `${T}|${opt.cat || ''}|${opt.loose ? 1 : 0}|${opt.q || ''}`;
-      if (!FEAT.has(ck)) FEAT.set(ck, featuredCands(T, opt));
+      if (!FEAT.has(ck)) {
+        FEAT.set(ck, PREP && ck === `${NEXT}||0|`
+          ? PREP.feat.map(([i, mi]) => ({ q: QS[i], get mk() { return market(QS[i], mi, NEXT); } }))
+          : featuredCands(T, opt));
+      }
       const out = [];
       const cats = new Set();
       for (const c of FEAT.get(ck)) {
-        if (cats.has(c.mk.q.cat)) continue;
-        cats.add(c.mk.q.cat);
+        const cat = (c.q || c.mk.q).cat;
+        if (cats.has(cat)) continue;
+        cats.add(cat);
         out.push(c.mk);
         if (out.length >= n) break;
       }
@@ -288,7 +304,7 @@
     // 다른 AI가 먼저 말한 답은 옮겨 오는지: 주 w-1에 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다
     // 같은 주 다른 AI 몇 곳(k)이 그 브랜드를 첫 번째로 말했는지로 나눠, 주 w에 이 AI가 그 브랜드를 첫 번째로 말한 비율.
     // 두 주 모두 이 AI를 잰 경우만 셉니다. → { bins: [{ k, n, win }] (k = 0 ~ AI 수-1), weeks, n }
-    let SPREAD = null;
+    let SPREAD = PREP && PREP.spread ? PREP.spread : null;
     function spread() {
       if (SPREAD) return SPREAD;
       const bins = Array.from({ length: Math.max(1, models.length) }, (_, k) => ({ k, n: 0, win: 0 }));
@@ -340,7 +356,17 @@
     }
     // 지금 옮겨 갈 답: 목표 주 T의 시장 가운데 다른 AI min곳 이상이 먼저 말한 보기가 있는 곳 (다른 AI 수가 많은 순, 같으면 값이 높은 순)
     // → [{ mk, q, mi, o, k, from, now }]
+    const SPREADING = new Map();
     function spreading(T = NEXT, min = 3) {
+      const ck = `${T}|${min}`;
+      if (!SPREADING.has(ck)) {
+        SPREADING.set(ck, PREP && T === NEXT && min === 3
+          ? PREP.spreading.map(([i, mi]) => { const mk = market(QS[i], mi, NEXT); return { mk, q: QS[i], mi, ...spreadOpt(mk, 3) }; })
+          : findSpreading(T, min));
+      }
+      return SPREADING.get(ck).slice();
+    }
+    function findSpreading(T, min) {
       const out = [];
       for (const q of QS) {
         for (let mi = 0; mi < models.length; mi++) {
@@ -356,6 +382,11 @@
     const HERO = new Map();
     function spreadHero(T = NEXT) {
       if (HERO.has(T)) return HERO.get(T);
+      if (PREP && T === NEXT) {
+        const x = PREP.hero && { q: QS[PREP.hero[0]], mi: PREP.hero[1], mk: market(QS[PREP.hero[0]], PREP.hero[1], NEXT) };
+        HERO.set(T, x ? { ...x, ...spreadOpt(x.mk, 3) } : null);
+        return HERO.get(T);
+      }
       const list = spreading(T, 3).filter((x) => {
         const named = x.mk.opts.filter((o) => o.k !== OTHER);
         return named.length >= 2 && named[0].id && !named.some((o) => o.name.length > 14 || /[()]/.test(o.name)) && !overlap(named.map((o) => o.name));
@@ -677,8 +708,16 @@
     }
     const duels = () => { const picks = load(); return duelLoad().list.map((d) => duelResult(d, picks)); };
 
+    // 첫 화면을 열 때마다 시장 천여 개를 훑지 않게, 사이트를 만들 때 미리 세어 두는 것 (tools/build_site.mjs → data/pre.js):
+    // 따라 말한 비율, 첫 화면 맨 위 시장, 이번 주 옮겨 갈 답, 보여 줄 만한 시장의 순서. 시장은 [질문 번호, AI 번호]로 적습니다.
+    function pre() {
+      const at = (x) => { const m = x.mk || x; return [QS.indexOf(m.q), m.mi]; };
+      const h = spreadHero(NEXT);
+      return { key: STATS_KEY, next: NEXT, spread: spread(), hero: h ? at(h) : null, spreading: spreading(NEXT, 3).map(at), feat: featuredCands(NEXT, {}).map(at) };
+    }
+
     return {
-      PAY, OTHER, NEXT, LAST,
+      PAY, OTHER, NEXT, LAST, pre,
       questions: QS, bySlug: BY_SLUG,
       firstAt, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero, spreadRecord,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,

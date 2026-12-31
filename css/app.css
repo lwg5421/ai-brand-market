@@ -31,8 +31,12 @@
   --fs-2xl: 27px;
   --fs-3xl: 34px;
 
+  --gap-in: 6px;     /* 서로 견주는 것 사이 (보기와 보기, 지난 답과 지난 답) */
+  --gap-step: 12px;  /* 다음에 볼 것까지 (질문 → 누가 말했나 → 보기 → 안내) */
+  --gap-ref: 20px;   /* 고르는 자리와 참고할 것(지난 답) 사이 */
+
   --tab-h: 64px;
-  --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font: "ABM Sans", "ABM Sans More", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -72,6 +76,11 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
   background: var(--bg);
 }
 .app.has-cta { padding-bottom: calc(var(--tab-h) + 120px + env(safe-area-inset-bottom)); }
+/* 휴대폰에서 처음 열 때(.settling)는 보이는 칸만 계산해 먼저 보여 줍니다. 아래 칸은 첫 표시 뒤 한가할 때 js/app.js settle이 하나씩 계산하고,
+   다 되면 settling을 떼어 보통 화면이 됩니다. 만 픽셀짜리 화면을 한 번에 계산하면 느린 휴대폰에서 첫 표시가 1초 넘게 늦어집니다. */
+@media (max-width: 1023.98px) {
+  .settling .col-a > :nth-child(n+2), .settling .col-b > .sec, .settling > .sec:nth-child(n+3), .settling > .foot { content-visibility: auto; contain-intrinsic-size: auto 800px; }
+}
 .cat-meta { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-3); }
 .sec {
   background: var(--surface);
@@ -1671,18 +1680,18 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 
 /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
 /* 보기는 호가창처럼 줄로: 이름, 게임 가격, 뒤에 옅은 막대(값/1만 원 = 이 게임이 본 확률). 카드 격자로 두지 않습니다. */
-.pd-ask { margin-top: 12px; }
-.pd-who { margin: 12px 0 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; }
-.pd-hist-head { margin: 16px 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; }
-.pd-hist-head + .pd-hist { margin-top: 6px; }
-.pd-hist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-ask { margin-top: var(--gap-step); }
+.pd-who { margin: var(--gap-step) 0 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; }
+.pd-hist-head { margin: var(--gap-ref) 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; }
+.pd-hist-head + .pd-hist { margin-top: var(--gap-in); }
+.pd-hist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--gap-in); }
 .pd-hist li { flex: none; display: grid; gap: 1px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); font-weight: 600; line-height: 1.3; }
 .pd-hist li small { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 500; }
 .pd-hist li.none { color: var(--ink-3); font-weight: 500; }
 .pd-hist li[hidden] { display: none; }
 .pd-hist li:last-child { background: var(--ai-bg); }
 .pd-hist li:last-child small { color: var(--ai); }
-.pd-opts { display: grid; gap: 6px; margin: 12px 0 0; }
+.pd-opts { display: grid; gap: var(--gap-in); margin: var(--gap-step) 0 0; }
 .pd-opt { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-md); font-weight: 600; text-align: left; cursor: pointer; overflow: hidden; -webkit-tap-highlight-color: transparent; }
 .pd-opt::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); background: var(--press); }
 .pd-opt > span { position: relative; }
@@ -1695,7 +1704,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-opt[aria-pressed="true"] .pd-name::after,
 .pd-opt.is-pick .pd-name::after { content: '내 예측'; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--ink); color: #fff; font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; }
 .pd-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
-.pd-note.pd-lead { margin: 12px 0 0; color: var(--ink); font-weight: 600; }
+.pd-note.pd-lead { margin: var(--gap-step) 0 0; color: var(--ink); font-weight: 600; }
 .pd-cal { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pd-cal .btn { flex: 1 1 auto; }
 .pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
@@ -1809,7 +1818,15 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .sp-dots i.on { background: var(--ai); }
 .sp-dots i.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .sp-buy { width: 100%; }
-.predict .pd-sp-who { margin: 12px 0 0; }
+/* 첫 화면 카드의 점: 하나가 지난주 그 답을 첫 번째로 말한 AI 하나, 빈 점은 이 시장의 AI. 보기 줄에서는 이름 바로 뒤 */
+.pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 8px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
+.pd-sp-who strong { color: var(--ink); font-weight: 700; }
+.pd-dots { flex: none; display: inline-flex; gap: 3px; margin-right: auto; }
+.pd-dots i, .pd-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ai); }
+.pd-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.pd-dots i.me, .pd-dot.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
+.pd-dots i.half { overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ai); }
+.pd-dots i.half::before { content: ''; display: block; width: 4px; height: 8px; background: var(--ai); }
 .vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-more { margin-top: 18px; }
 a.vix-tick { position: relative; text-decoration: none; }

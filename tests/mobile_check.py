@@ -142,15 +142,21 @@ LAYOUT = r"""() => {
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
     ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
-    spWho: y(q('.predict .pd-sp-who')), spDots: [...document.querySelectorAll('.predict .pd-sp-who .sp-dots i')].map((e) => (e.classList.contains('me') ? '◎' : e.classList.contains('on') ? '●' : '○')).join(''),
-    spWhoText: txt(q('.predict .pd-sp-who')),
+    spWho: y(q('.predict .pd-sp-who')),
+    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map((e) => (e.querySelector('.pd-dot.me') ? '○ ' : '● ') + txt(e)).join(' '),
+    gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
+      const steps = [['.pd-ask', '.pd-sp-who'], ['.pd-sp-who', '.pd-who'], ['.pd-who', '.pd-opts'], ['.pd-opts', '.pd-lead']].map(([a, c]) => g(b(a), b(c)));
+      return { steps, ref: g(b('.pd-lead'), b('.pd-hist-head')), same: g(b('.pd-hist-head'), b('.pd-hist')) }; })(),
+    seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
+      const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
+      return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
     hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden]) > span')].map(txt),
     note: y(q('.predict .pd-lead')), noteText: txt(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), px: txt(e.querySelector('.pd-px')),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: [...e.querySelectorAll('.pd-dots i')].map((d) => (d.classList.contains('me') ? '○' : d.classList.contains('half') ? '◐' : '●')).join(''), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
@@ -167,12 +173,13 @@ def drawing(L, w, h, cells=10):
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 (y 위치 px)']
     row = lambda y, t: out.append(f'{y:>7}  {t}')
-    nw = max([cols(o['name']) for o in L['opts']] or [0])
+    label = lambda o: o['name'] + (f" {o['dots']}" if o['dots'] else '')
+    nw = max([cols(label(o)) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
              (L['ask'], f"질문(민트 바탕) {L['askText']}"),
-             (L['spWho'], f"{L['spDots']} {L['spWhoText']}"),
+             (L['spWho'], L['spWhoText']),
              (L['who'], f"{L['whoText']} {L['whoFont']}"),
              (L['note'], f"안내({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
              (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' → '.join(L['histNames'])}"),
@@ -181,13 +188,17 @@ def drawing(L, w, h, cells=10):
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
         n = max(0, min(cells, round(o['p'] * cells)))
-        t = f"[{o['name']}{' ' * (nw - cols(o['name']))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]"
+        t = f"[{label(o)}{' ' * (nw - cols(label(o)))}  {'█' * n}{'░' * (cells - n)}  {o['px']}]"
         if k == 0:
-            t += f"  높이 {L['optH']}px, 사이 {L['gap']}px, 글자 {L['optFont']}"
+            t += f"  높이 {L['optH']}px, 글자 {L['optFont']}"
         items.append((o['y'], t))
     for y, t in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
         row(sp(y), t)
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
+    g, s = L['gaps'], L['seen']
+    steps = sorted({x for x in g['steps'] if x is not None})
+    out.append(f"여백: 견주는 것끼리 {L['gap']}px, 다음에 볼 것까지 {'·'.join(map(str, steps))}px, 고르는 자리와 지난 답 사이 {g['ref']}px")
+    out.append(f"이 화면에 있는 것: 살 수 있는 답 {s['buy']}개, 순위표 {s['rank']}개, 차트 {s['chart']}개, 검색·채팅 칸 {s['ask']}개")
     return out
 
 
@@ -210,8 +221,10 @@ with sync_playwright() as p:
         ctx.add_init_script(FIXED_NOW)
         ctx.add_init_script(CLS_INIT)
         pg = ctx.new_page()
-        errors = []
+        errors, outside = [], []
         pg.on('pageerror', lambda e: errors.append(str(e)))
+        # 다른 사이트에서 받는 파일과, 화면 글자가 기본 글꼴 파일에 없을 때만 받는 둘째 글꼴 파일
+        pg.on('request', lambda rq: outside.append(rq.url) if (rq.url.startswith('http') and not rq.url.startswith(BASE)) or 'abm-sans-more' in rq.url else None)
         for name, path in PAGES:
             pg.goto(BASE + path)
             pg.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=60000)
@@ -244,13 +257,14 @@ with sync_playwright() as p:
                 check(f'390×844 첫 화면: 보기 {f and f["n"]}개가 아래 탭 위에 다 들어감 ({f and f["last"]}px ≤ {f and f["tab"]}px)', bool(f) and f['n'] >= 4 and f['last'] <= f['tab'], str(f))
                 layout = pg.evaluate(LAYOUT)
         check('화면 오류 없음', not errors, str(errors[:3]))
+        check('다른 사이트에서 받는 파일 없음, 화면 글자가 모두 글꼴 한 파일 안에 있음', not outside, str(outside[:3]))
         ctx.close()
     browser.close()
 server.shutdown()
 
 sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
-            f"(12px 미만 {summary['font11']}곳), 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
-design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳(무채색 페이드 {', '.join(sorted(design['plain'])) or '없음'}), "
+            f", 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
+design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳, "
                f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
 draw = drawing(layout, 390, 844) if layout else []
 print()

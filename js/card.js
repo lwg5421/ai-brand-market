@@ -13,7 +13,7 @@
     ink: '#15171c', ink2: '#4e5461', ink3: '#8a909c', line: '#e7e9ee', bg: '#f4f5f8',
     rise: '#e0323c', fall: '#2c64e3', warn: '#8a5a00', warnBg: '#fff4dc',
   };
-  const FAMILY = '"Pretendard Variable", Pretendard, system-ui, -apple-system, "Malgun Gothic", sans-serif';
+  const FAMILY = '"ABM Sans", "ABM Sans More", system-ui, -apple-system, "Malgun Gothic", sans-serif';
   const font = (weight, px) => `${weight} ${px}px ${FAMILY}`;
   const tone = (x) => (x > 0.00005 ? C.rise : x < -0.00005 ? C.fall : C.ink3);
 
