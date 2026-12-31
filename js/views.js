@@ -1293,6 +1293,16 @@
     /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
 
     const aiName = (mi) => MODEL_NAME.get(DATA.models[mi].id) || DATA.models[mi].id;
+    // 이름 뒤 조사 (Tab은, Luna는, Briefing은, 5.5는): 한글은 받침으로, 영문·숫자는 읽는 소리로. tools/readme_numbers.mjs도 씁니다
+    function josa(w, a, b) {
+      const s = String(w).replace(/[\s)\]’'"]+$/, '');
+      const c = s.charCodeAt(s.length - 1);
+      let fin = false;
+      if (c >= 0xac00 && c <= 0xd7a3) fin = (c - 0xac00) % 28 > 0;
+      else if (/\d$/.test(s)) fin = '013678'.includes(s.slice(-1));
+      else if (/[a-z]$/i.test(s)) fin = /ng$/i.test(s) || /[bcklmnpt]$/i.test(s);
+      return fin ? a : b;
+    }
     // 지금 고를 수 있는 주(PD.target): 일요일과 새 결과를 받기 전 월요일에는 그다음 주. 미리 그리는 HTML은 시간을 모르니 다음 주.
     const pdTarget = () => (PRE ? PD.NEXT : PD.target(now()));
     const pdWeek = () => PD.weekOf(pdTarget() ?? PD.NEXT);
@@ -1421,7 +1431,8 @@
       if (!PD || !mk || mk.T !== PD.NEXT) return '';
       const s = PD.spreadOpt(mk, 3);
       if (!s) return '';
-      return `<p class="pd-sp-who"><span><i class="pd-dot"></i>다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)},</span> <span><i class="pd-dot me"></i><strong>${esc(aiName(mk.mi))}</strong>만 아직 ${esc(s.now.join('·'))}</span></p>`;
+      const ai = aiName(mk.mi);
+      return `<p class="pd-sp-who"><span><i class="pd-dot me"></i><strong>${esc(ai)}</strong>${josa(ai, '은', '는')} 지난주 ${esc(s.now.join('·'))},</span> <span><i class="pd-dot"></i>다른 AI ${s.k}곳은 ${esc(s.o.name)}</span></p>`;
     }
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
@@ -1834,7 +1845,7 @@
     function stockPart() {
       return `<section class="part" aria-labelledby="part-stock">
         <h2 class="part-title" id="part-stock">브랜드 주식</h2>
-        <p class="part-sub">AI가 더 많이 꼽은 브랜드는 월요일에 오르고 덜 꼽은 브랜드는 내려요. AI가 첫 번째로 말한 횟수만큼 배당도 줘요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
+        <p class="part-sub">AI가 그 브랜드를 첫 번째로 말한 횟수만큼 배당을 주는 주식이에요. AI가 더 많이 꼽은 브랜드는 월요일에 오르고, 덜 꼽은 브랜드는 내려요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
       </section>`;
     }
 
@@ -2583,7 +2594,7 @@
       esc, won, num, sign, pct, pp, arrow, qtyFmt, weekDate, md, measured, sideAsset, indexPanel, indexSeries, idxFmt,
       // 상태
       countText, SERVER, isStale, isClosed, tradeStopped, nextResultText, CLOSED_REASON, STALE_REASON, guestCtx, pfValue, weekIndex, indexReturn, orderList, orderText, nextOpenText, endText,
-      practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport, spreadList, spreadPanel, spreadShare, spreadStats, viewSpread, heroMarket,
+      practiceStart, practiceWeeks, isPractice, agreeList, aiRows, reportFacts, marketReport, spreadList, spreadPanel, spreadShare, spreadStats, viewSpread, heroMarket, josa,
       // 다음 주 AI의 답 맞히기
       PD, aiName, catMarket, pdTarget, pdWeek, pdMonday, pdClosed, pdOpts, pdHist, fitHist, pdTrend, predictHero, questionPredict, predictMine, vixMine, vixPanel, vixData, viewVix, firstPairs, countText,
       // 조각

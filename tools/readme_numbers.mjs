@@ -45,16 +45,8 @@ const dayAfter = (iso, d) => {
   t.setUTCDate(t.getUTCDate() + d);
   return `${t.getUTCMonth() + 1}월 ${t.getUTCDate()}일`;
 };
-// 이름 뒤 조사: 한글은 받침으로, 영문·숫자는 읽는 소리로 (Tab은, Luna는, Briefing은, 6은)
-function josa(w, a, b) {
-  const s = String(w).replace(/[\s)\]’'"]+$/, '');
-  const c = s.charCodeAt(s.length - 1);
-  let fin = false;
-  if (c >= 0xac00 && c <= 0xd7a3) fin = (c - 0xac00) % 28 > 0;
-  else if (/\d$/.test(s)) fin = '013678'.includes(s.slice(-1));
-  else if (/[a-z]$/i.test(s)) fin = /ng$/i.test(s) || /[bcklmnpt]$/i.test(s);
-  return w + (fin ? a : b);
-}
+// 이름 뒤 조사 (화면과 같은 규칙, js/views.js)
+const josa = (w, a, b) => w + V.josa(w, a, b);
 
 /* ---------- 문장 ---------- */
 
@@ -84,6 +76,8 @@ add('시황 두 사실 (데이터 표)', String.raw`'첫 번째 답은 매주 \d
 // 값이 맞는지 (calibration)
 const cal = PD.calibration();
 const bin = (i) => pct(cal.bins[i].win, cal.bins[i].n);
+add('값 검사 (둘째 문단)', String.raw`지난 \d+주 시장을 그때까지의 답만으로 다시 열어 보면 3,000원대 보기는 \d+%, 7,000원대 보기는 \d+%가 맞았습니다\(보기 [\d,]+개`,
+  `지난 ${cal.weeks}주 시장을 그때까지의 답만으로 다시 열어 보면 3,000원대 보기는 ${bin(3)}%, 7,000원대 보기는 ${bin(7)}%가 맞았습니다(보기 ${num(cal.bins.reduce((x, b) => x + b.n, 0))}개`);
 add('값 검사 (비교 표)', String.raw`지난 \d+주 검사: 3,000원대 보기 \d+%, 7,000원대 \d+% 맞음`, `지난 ${cal.weeks}주 검사: 3,000원대 보기 ${bin(3)}%, 7,000원대 ${bin(7)}% 맞음`);
 add('값 검사 (자세히)', String.raw`지난 \d+주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 \d+%, 3,000원대 \d+%, 5,000원대 \d+%, 7,000원대 \d+%, 9,000원대 \d+%였습니다\(보기 [\d,]+개\)`,
   `지난 ${cal.weeks}주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 ${bin(1)}%, 3,000원대 ${bin(3)}%, 5,000원대 ${bin(5)}%, 7,000원대 ${bin(7)}%, 9,000원대 ${bin(9)}%였습니다(보기 ${num(cal.bins.reduce((a, b) => a + b.n, 0))}개)`);

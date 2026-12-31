@@ -195,11 +195,15 @@ def drawing(L, w, h, cells=10):
     for y, t in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
         row(sp(y), t)
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
-    g, s = L['gaps'], L['seen']
-    steps = sorted({x for x in g['steps'] if x is not None})
-    out.append(f"여백: 견주는 것끼리 {L['gap']}px, 다음에 볼 것까지 {'·'.join(map(str, steps))}px, 고르는 자리와 지난 답 사이 {g['ref']}px")
+    s = L['seen']
     out.append(f"이 화면에 있는 것: 살 수 있는 답 {s['buy']}개, 순위표 {s['rank']}개, 차트 {s['chart']}개, 검색·채팅 칸 {s['ask']}개")
     return out
+
+
+def gaps(L):
+    """첫 칸의 여백 세 가지. README '휴대폰 첫 화면과 디자인'의 여백 줄이 이 문장을 그대로 씁니다"""
+    steps = sorted({x for x in L['gaps']['steps'] if x is not None})
+    return f"견주는 보기끼리 {L['gap']}px, 다음에 볼 것 {'·'.join(map(str, steps))}px, 이미 지난 답 {L['gaps']['ref']}px"
 
 
 results = []
@@ -274,5 +278,7 @@ for ln in draw + [design_line, sum_line]:
 readme = [ln.strip() for ln in (ROOT / 'README.md').read_text(encoding='utf-8').splitlines()]
 missing = [ln for ln in draw + [design_line, sum_line] if ln.strip() not in readme]
 check(f'README.md의 첫 화면 배치 그림({len(draw)}줄)·디자인·요약 줄이 이번에 잰 값과 같음', bool(draw) and not missing, '; '.join(missing[:3]))
+gap_line = gaps(layout) if layout else ''
+check(f'README.md의 여백 줄이 이번에 잰 값과 같음 ({gap_line})', bool(gap_line) and any(gap_line in ln for ln in readme))
 print('결과:', '모두 통과' if all(results) else f'실패 {results.count(False)}개')
 sys.exit(0 if all(results) else 1)
