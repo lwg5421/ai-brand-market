@@ -351,8 +351,12 @@ if _QF:
         _k = html_lib.unescape(_k)
         _prev = _at(_q, _mi, _last) if _q else None
         _cnt = sum(1 for _j in range(len(_models)) if _j != _mi and _k in (_at(_q, _j, _last) or set())) if _q else 0
-        _sok = _sok and _prev is not None and _k not in _prev and _cnt >= 3 and f"다른 AI {_cnt}곳은 {_name(_q, _k)}" in html_lib.unescape(_sp)
-    check(len(_sbtn) >= 1 and _sok, f"'이번 주 옮겨 갈 답' {len(_sbtn)}개: 그 AI는 지난주 그 브랜드를 첫 번째로 말하지 않았고 다른 AI 3곳 이상은 말함 (데이터와 같음)")
+        _sok = _sok and _prev is not None and _k not in _prev and _cnt >= 3
+        # 줄의 글과 점: 'AI 이름, 지난주 답에서 새 답으로?'와 먼저 말한 AI 수만큼 채운 점
+        _row = re.search(r'<p class="sp-who"><span class="sp-dots" aria-hidden="true">((?:<i[^>]*></i>)+)</span><span><strong>([^<]+)</strong>, ([^<]*)에서 ([^<]*?)(?:으로|로)\?</span></p>\s*<button class="pd-opt sp-buy" type="button" data-action="pick" data-q="' + re.escape(_slug) + f'" data-m="{_m}"', _sp)
+        _rt = [html_lib.unescape(x) for x in _row.groups()] if _row else None
+        _sok = _sok and bool(_rt) and _rt[0].count('class="on"') == _cnt and _rt[1] == _names[_models[_mi]] and all(_name(_q, x) in _rt[2] for x in _prev) and _rt[3] == _name(_q, _k)
+    check(len(_sbtn) >= 1 and _sok, f"'이번 주 옮겨 갈 답' {len(_sbtn)}개: 그 AI는 지난주 그 브랜드를 첫 번째로 말하지 않았고 다른 AI 3곳 이상은 말함 (글과 점의 수가 데이터와 같음)")
     # 옮는 답 페이지 /spread/: 따로 열리는 주소, 제목·설명·공유 그림이 이 사실이고, 막대와 옮겨 갈 답이 데이터와 같음
     _spf = ROOT / "_site" / "spread" / "index.html"
     _sph = _spf.read_text(encoding="utf-8") if _spf.exists() else ""
@@ -391,7 +395,7 @@ if _QF:
     # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
     _any = _spc(_stot, sum(w for _, w in _sb.values()))
     check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
-    # 첫 화면 보기 줄의 점: 지난주 그 답을 먼저 말한 AI마다 하나 (이 시장의 AI는 빈 점, 여러 답을 함께 말한 다른 AI는 반쪽 점)
+    # 첫 화면 보기 줄의 점: 지난주 그 답을 먼저 말한 AI마다 하나 (여러 답을 함께 말한 AI는 반쪽 점), 이 시장의 AI가 한 답은 '지난주 답'
     _hero = home_html[home_html.find('id="predict"'):]
     _hero = _hero[:_hero.find("</section>")]
     _hb = re.findall(r'<button class="pd-opt" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"[^>]*>(.*?)</button>', _hero, re.S)
@@ -406,9 +410,18 @@ if _QF:
             _who = [j for j, a in enumerate(_said) if (a - _named if _k == "x" else a & {_k})]
             _half = sum(1 for j in _who if j != _mi and len(_said[j]) > 1)
             _dwant.append((int(_mi in _who), _half, len(_who) - _half - int(_mi in _who)))
-            _d = re.findall(r'<i( class="(?:me|half)")?></i>', _b[3])
-            _dgot.append((_d.count(' class="me"'), _d.count(' class="half"'), _d.count("")))
+            _d = re.findall(r'<i( class="half")?></i>', _b[3])
+            _dgot.append((_b[3].count('<small class="pd-was">지난주 답</small>'), _d.count(' class="half"'), _d.count("")))
     check(_hb and _dgot == _dwant, f"첫 화면 보기 줄의 점이 지난주 AI 답과 같음 (보기마다 이 AI·반쪽·다른 AI: 화면 {_dgot}, 데이터 {_dwant})")
+    # 질문 아래 단서 줄: 다른 AI가 가장 많이 먼저 말한 보기와 그 수, 그때 옮겨 간 비율이 데이터와 같음
+    _cl = re.search(r'<p class="pd-sp-who"><span><strong>([^<]+)</strong>(으로|로) 옮겨 갈까요\?</span> <span><i class="pd-dot"></i>다른 AI (\d+)곳이 먼저 말한 답은 (\d+)%가 옮겨 갔어요\.</span></p>', _hero)
+    if _hq and _cl:
+        _ck = next((html_lib.unescape(b[2]) for b in _hb if f'<span class="pd-name">{_cl.group(1)}</span>' in b[3]), None)
+        _cn = sum(1 for j, a in enumerate(_said) if j != _mi and _ck in a)
+        check(_ck and _ck not in _said[_mi] and _cn == int(_cl.group(3)) and _spc(*_sb[_cn]) == int(_cl.group(4)),
+              f"질문 아래 단서 줄이 데이터와 같음 ({html_lib.unescape(_cl.group(1))}{_cl.group(2)} 옮겨 갈까요? 다른 AI {_cn}곳이 먼저 말한 답은 {_cl.group(4)}%)")
+    else:
+        check("pd-sp-who" not in _hero, "단서 줄의 문장 모양이 시험과 같음")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)

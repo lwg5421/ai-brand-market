@@ -1805,6 +1805,7 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 .vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
 /* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 (점 6개 = AI 6곳, 채운 점은 그 브랜드를 먼저 말한 AI, 빈 점은 아직인 AI) */
+.sp-key { gap: 14px; color: var(--ink-2); }
 .sp-lead { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .sp-lead strong { color: var(--ai); font-weight: 800; }
 .sp-case { margin: var(--gap-step) 0 var(--gap-ref); }
@@ -1827,10 +1828,12 @@ details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
 /* 첫 화면 카드의 점: 하나가 지난주 그 답을 첫 번째로 말한 AI 하나, 빈 점은 이 시장의 AI. 보기 줄에서는 이름 바로 뒤 */
 .pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 8px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
 .pd-sp-who strong { color: var(--ink); font-weight: 700; }
-.pd-dots { flex: none; display: inline-flex; gap: 3px; margin-right: auto; }
+@media (max-width: 1023.98px) { .pd-sp-who > span { flex: 1 0 100%; } } /* 휴대폰은 늘 두 줄: 글꼴이 늦게 와도 아래가 밀리지 않게 */
+.pd-dots { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-right: auto; }
+.pd-was { margin-right: 3px; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
 .pd-dots i, .pd-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ai); }
 .pd-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
-.pd-dots i.me, .pd-dot.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
+.pd-dot.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .pd-dots i.half { overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ai); }
 .pd-dots i.half::before { content: ''; display: block; width: 4px; height: 8px; background: var(--ai); }
 .vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }

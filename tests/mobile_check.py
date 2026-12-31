@@ -143,9 +143,9 @@ LAYOUT = r"""() => {
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
     ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '',
     spWho: y(q('.predict .pd-sp-who')),
-    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map((e) => (e.querySelector('.pd-dot.me') ? '○ ' : '● ') + txt(e)).join(' '),
+    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map((e) => (e.querySelector('.pd-dot') ? '● ' : '') + txt(e)).join(' '),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      const steps = [['.pd-ask', '.pd-sp-who'], ['.pd-sp-who', '.pd-who'], ['.pd-who', '.pd-opts'], ['.pd-opts', '.pd-lead']].map(([a, c]) => g(b(a), b(c)));
+      const steps = [['.pd-ask', '.pd-who'], ['.pd-who', '.pd-sp-who'], ['.pd-sp-who', '.pd-opts'], ['.pd-opts', '.pd-lead']].map(([a, c]) => g(b(a), b(c)));
       return { steps, ref: g(b('.pd-lead'), b('.pd-hist-head')), same: g(b('.pd-hist-head'), b('.pd-hist')) }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
@@ -156,7 +156,7 @@ LAYOUT = r"""() => {
     basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
     mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
     acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: [...e.querySelectorAll('.pd-dots i')].map((d) => (d.classList.contains('me') ? '○' : d.classList.contains('half') ? '◐' : '●')).join(''), px: txt(e.querySelector('.pd-px')),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), dots: [...e.querySelectorAll('.pd-dots i')].map((d) => (d.classList.contains('half') ? '◐' : '●')).join(''), was: txt(e.querySelector('.pd-was')), px: txt(e.querySelector('.pd-px')),
       p: parseFloat(getComputedStyle(e, '::before').width) / ob[i].width })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
@@ -173,7 +173,7 @@ def drawing(L, w, h, cells=10):
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 (y 위치 px)']
     row = lambda y, t: out.append(f'{y:>7}  {t}')
-    label = lambda o: o['name'] + (f" {o['dots']}" if o['dots'] else '')
+    label = lambda o: ' '.join(x for x in (o['name'], o['was'], o['dots']) if x)
     nw = max([cols(label(o)) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {L['h1Font']} 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
@@ -267,7 +267,7 @@ with sync_playwright() as p:
 server.shutdown()
 
 sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누르는 곳 {summary['taps']}개 가장 작은 변 {summary['minTap']}px, 가장 작은 글자 {summary['minFont']:g}px"
-            f", 가장 낮은 명암비 {summary['minRatio']}:1, CLS 최대 {summary['maxCls']:.3f}")
+            f", 가장 낮은 명암비 {summary['minRatio']}:1, " + ('CLS 모두 0.01 미만' if summary['maxCls'] < 0.01 else f"CLS 최대 {summary['maxCls']:.3f}"))
 design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳, "
                f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
 draw = drawing(layout, 390, 844) if layout else []

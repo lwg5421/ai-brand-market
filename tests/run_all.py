@@ -60,11 +60,14 @@ closed = datetime.datetime.now(KST).weekday() in (6, 0)  # 일요일 휴장, 월
 node = lambda f: ['node', '--test', f'tests/{f}.mjs']
 py = lambda f, clock=False: [sys.executable, '-X', 'utf8', 'tests/run_all.py', '--at', SAT, f'tests/{f}.py'] if clock else [sys.executable, '-X', 'utf8', f'tests/{f}.py']
 ALL = {
-    # 오래 걸리는 것부터 넣어야 끝나는 시각이 고르게 맞음
+    # 화면 밀림과 첫 표시를 재는 mobile은 컴퓨터가 덜 바쁠 때 (금방 끝나는 시험들과 함께 맨 앞에서)
+    'mobile': py('mobile_check'),
+    'unit:server': ['node', '--test', 'server/test/core.test.mjs'], 'unit:quote': node('quote_unit'), 'unit:predict': node('predict_unit'),
+    # 나머지는 오래 걸리는 것부터 넣어야 끝나는 시각이 고르게 맞음
     'panel': py('panel_check', True), 'trade': py('trade_check', closed), 'e2e': py('e2e_check'), 'practice': py('practice_check'),
-    'mobile': py('mobile_check'), 'state': py('state_check', True), 'watch': py('watch_check'), 'search': py('search_check', True),
+    'state': py('state_check', True), 'watch': py('watch_check'), 'search': py('search_check', True),
     'readme': py('readme_check'),
-    'unit:server': ['node', '--test', 'server/test/core.test.mjs'], 'unit:search': node('search_unit'), 'unit:quote': node('quote_unit'), 'unit:predict': node('predict_unit'),
+    'unit:search': node('search_unit'),
 }
 want = sys.argv[1:] or list(ALL)
 bad = [n for n in want if n not in ALL]

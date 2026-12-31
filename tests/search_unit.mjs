@@ -167,3 +167,12 @@ test('검색 결과 화면 조각: 맞은 부분을 <mark>로, 이름의 특수�
   assert.ok(found(m[1], (x) => x.s && x.s.name === m[2]), `예시 ${m[1]} → ${m[2]}`);
   assert.ok(!/<script/i.test(V.searchResults(ctx, '<script>').html));
 });
+
+// 이름 뒤 조사 (views.js josa): 한글은 받침으로, 영문·숫자는 읽는 소리로, '으로'는 ㄹ 받침이면 '로'
+test('이름 뒤 조사가 읽는 소리에 맞음', () => {
+  const has = (w, a, b) => w + V.josa(w, a, b);
+  assert.deepEqual(['하녀', '기생충', '서울', 'TVING', 'Netflix', 'KT', 'SBS', 'IBM', 'Mail', 'G7', 'Python 3', '환경운동연합', '폭설 (미스터리 영화)'].map((w) => has(w, '으로', '로')),
+    ['하녀로', '기생충으로', '서울로', 'TVING으로', 'Netflix로', 'KT로', 'SBS로', 'IBM으로', 'Mail로', 'G7로', 'Python 3으로', '환경운동연합으로', '폭설 (미스터리 영화)로']);
+  assert.deepEqual(['GPT-6 Luna', 'Naver AI Briefing', 'Claude Haiku 5.5', 'Gemini 3.5 Flash-Lite', 'Google AI Overviews', 'Naver AI Tab'].map((w) => has(w, '은', '는')),
+    ['GPT-6 Luna는', 'Naver AI Briefing은', 'Claude Haiku 5.5는', 'Gemini 3.5 Flash-Lite는', 'Google AI Overviews는', 'Naver AI Tab은']);
+});
