@@ -341,7 +341,7 @@ def report(R):
     broken = [(r['no'], s['name'], s['over'], s['broken']) for r, s in screens if s['over'] > 0 or s['broken']]
     mon = [r for r in R if 'monday' in r]
     undone = [(r['no'], r['goal'], r.get('want', ''), '쉬는 테마라 다른 종목을 삼' if r.get('swapped') else r.get('fail', '')[:120]) for r in R if not r.get('done')]
-    line = (f"가상 참가자 {n}명(화면 크기 {len({(r['w'], r['h']) for r in R})}가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 사람 {sum(bool(r.get('first')) and r['firstTaps'] == 1 for r in R)}명, "
+    line = (f"자동 시험 {n}번(화면 크기 {len({(r['w'], r['h']) for r in R})}가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 것 {sum(bool(r.get('first')) and r['firstTaps'] == 1 for r in R)}번, "
             f"화면 {len(screens)}장 중 넘침·잘림·겹침 {len(broken)}장, 누르는 곳 가장 작은 변 {min(s['tap'] for _, s in screens)}px, 가장 작은 글자 {min(s['font'] for _, s in screens):g}px, 화면 오류 {sum(len(r['err']) for r in R)}건")
     print(line)
     print(f"  질문과 보기 2개 이상이 스크롤 없이 보임 {sum(r['see'][0] and r['see'][1] >= 2 for r in saw)}명, 보기 4개 모두 {sum(r['see'][1] >= min(4, r['see'][2]) for r in saw)}명, "
@@ -355,7 +355,7 @@ def report(R):
         print('  깨진 화면', x)
     stuck = [u for u in undone if u[3] != '쉬는 테마라 다른 종목을 삼']
     if n == 100 and line not in (ROOT / 'README.md').read_text(encoding='utf-8').split('\n'):
-        print('  README.md의 가상 참가자 줄이 위 첫 줄과 다름')
+        print('  README.md의 자동 시험 줄이 위 첫 줄과 다름')
         return False
     return not broken and not stuck and all(r.get('first') and r.get('kept') and not r['err'] for r in R) and all(r['monday'] and r['next'] and r['once'] for r in mon)
 
