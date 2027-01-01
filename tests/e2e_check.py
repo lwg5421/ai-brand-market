@@ -160,8 +160,15 @@ check("오늘의 5문제 풀기" in home_html, "첫 화면 HTML에 '오늘의 5�
 check("값은 이 AI의 최근 첫 번째 답으로" not in home_html.split('id="predict"')[1].split("</section>")[0],
       "첫 화면 예측 카드에는 값 설명 줄을 두지 않음(ⓘ에), 보기와 한 문장만")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
-_rb = re.findall(r'<span class="row-name">([^<]+)</span>.*?<a class="row-buy" href="[^"]+#buy"><span class="visually-hidden">([^<]+) </span><span class="num">[\d,]+원</span>에 사기</a>', home_html, re.S)
-check(len(_rb) >= 3 and len(_rb) == home_html.count('class="row-buy"') and all(a == b for a, b in _rb), f"첫 화면 HTML '업종 1위 대장주' {len(_rb)}줄마다 값이 적힌 버튼 [N원에 사기], 읽어 주는 이름은 그 종목")
+# 대장주 줄: 증권 앱처럼 이름 아래 지금 값과 등락, 오른쪽에 [사기]. 값과 등락은 그 종목 화면의 것과 같음
+_rb = re.findall(r'<a class="row" href="\./([^"]+)"><span class="pic"(?:(?!</a>).)*?<span class="row-name">([^<]+)</span><span class="row-sub"><span class="row-won num">([\d,]+원)</span> <span><span class="[a-z ]+">([^<]+)</span></span></span></span></a>\s*<a class="row-buy" href="\./([^"]+)#buy"><span class="visually-hidden">([^<]+) </span>사기</a>', home_html, re.S)
+def _lead_ok(href, px, chg):
+    h = raw(href)
+    big = re.search(r'id="big-price"[^>]*>([\d,]+원)<', h)
+    c = re.search(r'class="stock-chg".*?\(([+-]?[\d.]+)%\)', h, re.S)
+    return bool(big) and big.group(1) == px and (not c or abs(float(c.group(1)) - float(chg.rstrip('%'))) <= 0.051)
+check(len(_rb) >= 3 and len(_rb) == home_html.count('class="row-buy"') and all(a[0] == a[4] and a[1] == a[5] for a in _rb) and all(_lead_ok(a[0], a[2], a[3]) for a in _rb),
+      f"첫 화면 HTML '업종 1위 대장주' {len(_rb)}줄마다 값·등락이 그 종목 화면과 같고 [사기]가 그 종목을 가리킴 ({', '.join(f'{a[1]} {a[2]} {a[3]}' for a in _rb[:2])} …)")
 def _sec_links(h, sec_id):
     i = h.find(f'id="{sec_id}"')
     if i < 0:
@@ -447,38 +454,28 @@ if _QF:
     # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
     _any = _spc(_stot, sum(w for _, w in _sb.values()))
     check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
-    # 첫 화면 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '지난주 답', 다른 AI가 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답'
+    # 첫 화면 보기 줄에는 이름과 값만('다른 답'에만 '그 밖의 브랜드'). 누가 지난주에 무슨 답을 했는지는 보기 아래 단서 한 곳에서 이름 그대로:
+    # 이 AI의 지난주 답, 다른 AI가 가장 많이 먼저 말한 보기와 그 AI 수, 그럴 때 다음 주에 답이 같아진 비율(10번 중 몇 번)
     _hero = home_html[home_html.find('id="predict"'):]
     _hero = _hero[:_hero.find("</section>")]
     _hb = re.findall(r'<button class="pd-opt" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"[^>]*>(.*?)</button>', _hero, re.S)
     _hq = next((q for q in _QF if _hb and q["slug"] == _hb[0][0]), None)
-    _dgot, _dwant = [], []
-    if _hq and "pd-clue" in _hero:
+    _ot = [b[3] for b in _hb if b[2] == "x"]
+    check(len(_ot) == 1 and sum(t in _ot[0] for t in ('<small class="pd-tag">그 밖의 브랜드</small>', '<small class="pd-incl">')) == 1 and not any("<small" in b[3] for b in _hb if b[2] != "x"),
+          "첫 화면 보기 줄에는 이름과 값만, '다른 답' 줄에만 무엇을 사는 것인지 한마디 (그 밖의 브랜드)")
+    _cl = re.search(r'<p class="pd-clue"><span>지난주 답은 ([^<]+), 다른 AI (\d+)곳은 (모두 )?([^<]+?)(?:이었|였)어요\.</span> <span>(혼자 다르면|이럴 때) <strong>10번 중 (\d+)번</strong>은 <span class="nb">다음 주에</span> 같아졌어요\.</span></p>', _hero)
+    if _hq and _cl:
         _mi = int(_hb[0][1])
         _said = [_at(_hq, j, _last) or set() for j in range(len(_models))]
-        _named = {html_lib.unescape(b[2]) for b in _hb} - {"x"}
-        _oth = {}
-        for _b in _hb:
-            _k = html_lib.unescape(_b[2])
-            _who = [j for j, a in enumerate(_said) if (a - _named if _k == "x" else a & {_k})]
-            _oth[_k] = 0 if _k == "x" or _mi in _who else len(_who)  # '다른 답'과 이 AI가 이미 한 답은 옮겨 갈 답이 아님
-            _dwant.append([int(_mi in _who), 0])
-            _d = re.search(r'<small class="pd-tag ai">다른 AI (\d+)곳의 답</small>', _b[3])
-            _dgot.append([_b[3].count('<small class="pd-tag">지난주 답</small>'), int(_d.group(1)) if _d else 0])
-        _best = max(_oth, key=_oth.get)
-        _dwant[[html_lib.unescape(b[2]) for b in _hb].index(_best)][1] = _oth[_best]
-    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄: '지난주 답'과, 가장 많은 다른 AI가 먼저 말한 답 하나에만 '다른 AI N곳의 답', 데이터와 같음 (화면 {_dgot}, 데이터 {_dwant})")
-    _ot = [b[3] for b in _hb if b[2] == "x"]
-    check(len(_ot) == 1 and sum(t in _ot[0] for t in ('<small class="pd-tag">지난주 답</small>', '<small class="pd-tag">그 밖의 브랜드</small>', '<small class="pd-incl">')) == 1,
-          "첫 화면 '다른 답' 줄에도 무엇을 사는 것인지 한마디 (그 밖의 브랜드)")
-    # 보기 바로 아래 단서: 지난주에 이 AI만 답이 달랐는지(아니면 몇 곳과 달랐는지), 그럴 때 다음 주에 따라간 비율(10번 중 몇 번)이 데이터와 같음. 규칙은 보기 위에
-    _cl = re.search(r'<p class="pd-clue"><span>지난주엔 (?:다른 AI (\d+)곳과|([^<]+)만) 답이 달랐어요\.</span> <span>이럴 때 <strong>10번 중 (\d+)번</strong>은 다음 주에 (나머지를|그 답을) 따라갔어요\.</span></p>', _hero)
-    if _hq and _cl:
-        _ck = next((html_lib.unescape(b[2]) for b in _hb if 'class="pd-tag ai"' in b[3]), None)
-        _cn = sum(1 for j, a in enumerate(_said) if j != _mi and _ck in a)
+        _enm = {e.get("id") or "n:" + e["name"]: e["name"] for e in _hq["first"]["e"]}
+        _oth = {k: sum(1 for j, a in enumerate(_said) if j != _mi and k in a) for k in (html_lib.unescape(b[2]) for b in _hb) if k != "x" and k not in _said[_mi]}  # 이 AI가 이미 한 답은 옮겨 갈 답이 아님
+        _ck = max(_oth, key=_oth.get)
+        _cn = _oth[_ck]
         _cp = _sb[_cn][1] / _sb[_cn][0]
-        check(_ck and _ck not in _said[_mi] and (_cn == len(_models) - 1 and html_lib.unescape(_cl.group(2)) == _names[_models[_mi]] and _cl.group(4) == "나머지를" if _cl.group(2) else _cn == int(_cl.group(1)) and _cl.group(4) == "그 답을") and int(_cl.group(3)) == int(_cp * 10 + 0.5),
-              f"보기 아래 단서가 데이터와 같음 (다른 AI {_cn}곳이 먼저 말한 답 {_ck}, 따라간 비율 {_cp:.1%} → 10번 중 {_cl.group(3)}번)")
+        _all = _cn == len(_models) - 1
+        check(set(html_lib.unescape(_cl.group(1)).split("·")) == {_enm.get(k) for k in _said[_mi]} and int(_cl.group(2)) == _cn and html_lib.unescape(_cl.group(4)) == _enm[_ck]
+              and (_cl.group(3) == "모두 ") == _all and _cl.group(5) == ("혼자 다르면" if _all else "이럴 때") and int(_cl.group(6)) == int(_cp * 10 + 0.5),
+              f"보기 아래 단서가 데이터와 같음 (지난주 답 {_cl.group(1)}, 다른 AI {_cn}곳은 {_cl.group(4)}, 같아진 비율 {_cp:.1%} → 10번 중 {_cl.group(6)}번)")
         # 첫 질문은 사고파는 브랜드 업종(서비스·앱·제품)에서: 답이 상장 종목이라 바로 아래 브랜드 주식과 이어짐
         _sec = {c["key"]: c.get("sector") for c in DATA["categories"]}
         _ids = {s["id"] for s in DATA["stocks"]}

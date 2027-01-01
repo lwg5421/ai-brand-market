@@ -174,8 +174,13 @@ with sync_playwright() as p:
     br = getattr(p, ENGINE).launch()
     errs = []
 
-    def ctx(w, h=900):
+    # 오른쪽 막대는 담을 것이 생긴 뒤부터(시작했거나, 관심·최근 본 종목이 있으면) 나오므로, 아래 시험은 종목을 본 적 있는 사람으로 엶. 처음 온 사람은 1-2에서 따로
+    SEEN = "try { if (localStorage.getItem('abm.recent') === null) localStorage.setItem('abm.recent', '[]'); } catch (e) { /* 빈 창 */ }"
+
+    def ctx(w, h=900, seen=True):
         c = br.new_context(viewport={'width': w, 'height': h}, locale='ko-KR', timezone_id='Asia/Seoul')
+        if seen:
+            c.add_init_script(SEEN)
         pg = c.new_page()
         pg.on('pageerror', lambda e: errs.append(str(e)))
         # 파일 요청이 끊기면(일부러 막은 app.js, 화면을 옮기며 취소된 것은 빼고) 오류로: 끊긴 채 그려진 화면을 시험하지 않게
@@ -218,6 +223,38 @@ with sync_playwright() as p:
         pg.goto(base + '/' + PV, wait_until='load')
         g = pg.evaluate(GEOM)
         check(f'폭 {w}: 앱 스크립트 전 첫 화면도 같은 자리 (흔들림 없음)', abs(g['app']['r'] - app_r[w]) < 0.5, f"before={g['app']['r']} after={app_r[w]}")
+        c.close()
+
+    # ---------- 1-2. 처음 온 사람: 담을 것이 없으면 빈 막대·칸을 세워 두지 않음 ----------
+    for w in (1024, 1280, 1600, 1920):
+        c, pg = ctx(w, seen=False)
+        pg.goto(base + '/' + PV)
+        ready(pg)
+        g = pg.evaluate(GEOM)
+        cls = pg.evaluate("""() => new Promise((res) => { let s = 0; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) s += e.value; })
+          .observe({ type: 'layout-shift', buffered: true }); } catch (e) { /* 이 브라우저는 안 잼 */ } setTimeout(() => res(s), 400); })""")
+        check(f'폭 {w}, 처음 온 사람: 막대·칸 없이 내용이 오른쪽 끝까지, 넘침·흔들림 없음', not g['rail']['vis'] and not g['panel']['vis'] and 'rp-' not in g['cls']
+              and abs(g['app']['r'] - g['vw']) < 0.5 and g['sw'] <= g['vw'] and cls < 0.02, f"{g} cls={cls}")
+        if w != 1280:
+            c.close()
+            continue
+        # 종목 화면을 열면 그 화면은 그대로 두고 다음 화면부터, 관심에 담으면 바로 나옴
+        href = stock_hrefs(pg)[0]
+        pg.goto(href)
+        ready(pg)
+        g1 = pg.evaluate(GEOM)
+        pg.goto(base + '/')
+        ready(pg)
+        g2 = pg.evaluate(GEOM)
+        check('1280, 처음 온 사람: 종목을 연 화면은 그대로, 다음 화면부터 막대가 나옴', not g1['rail']['vis'] and g2['rail']['vis'] and not g2['panel']['vis'] and abs(g2['app']['r'] - g2['rail']['l']) < 0.5, f'{g1} {g2}')
+        c.close()
+        c, pg = ctx(w, seen=False)
+        pg.goto(href)
+        ready(pg)
+        pg.click('#app .watch-btn')
+        pg.wait_for_selector('.toast.show')
+        g3 = pg.evaluate(GEOM)
+        check('1280, 처음 온 사람: 관심에 담으면 그 화면에서 바로 막대가 나옴', g3['rail']['vis'] and g3['sw'] <= g3['vw'], str(g3))
         c.close()
 
     # ---------- 2. 겹쳐 여는 폭 (1280) ----------

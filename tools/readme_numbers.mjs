@@ -165,12 +165,7 @@ add('연습 주 수 (둘러보기)', String.raw`지난 \d+주로 1분 연습`, `
 add('연습 주 수 (이 증시에만 있는 것 표)', String.raw`지난 \d+주로 연습`, `지난 ${pw}주로 연습`);
 add('연습 주 수 (서버판 표)', String.raw`지난 \d+주 연습`, `지난 ${pw}주 연습`);
 add('연습 시작 주', String.raw`\d+월 \d+일 주로 돌아가`, `${ps} 주로 돌아가`);
-// 첫 화면 대장주 첫 줄의 값, 둘러보기 예로 든 종목 화면의 '샀다면' 날(그 종목에 처음 값이 생긴 주 = 차트 첫 점)
-const lead = V.leaderPicks()[0];
-if (lead) {
-  add('대장주 버튼의 값', String.raw`대장주마다 \[[\d,]+원에 사기\]`, `대장주마다 [${won(M.price(lead, LAST))}에 사기]`);
-  add('대장주 버튼의 값 (둘러보기)', String.raw`대장주\*\* 옆 \*\*[\d,]+원에 사기\*\*`, `대장주** 옆 **${won(M.price(lead, LAST))}에 사기**`);
-}
+// 둘러보기 예로 든 종목 화면의 '샀다면' 날(그 종목에 처음 값이 생긴 주 = 차트 첫 점)
 const tour = M.stockById.get('services-restaurant-brands:맘스터치');
 if (tour) add("종목 화면 '샀다면' 날", String.raw`\d+월 \d+일에 100만 원어치 샀다면`, `${V.weekDate(M.weeks.find((_, w) => M.price(tour, w) != null))}에 100만 원어치 샀다면`);
 
@@ -191,6 +186,9 @@ if (sb.length >= 3) {
   }
   add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
   // 첫 화면 단서는 비율을 '10번 중 몇 번'으로 적음 (js/views.js pdClue), 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (pdSpread)
+  const sh = PD.spreadHero(PD.NEXT);
+  if (sh) add('첫 화면 단서 문장', String.raw`「지난주 답은 [^」]+ 다음 주에 같아졌어요\.」`,
+    `「지난주 답은 ${sh.now.join('·')}, 다른 AI ${sh.k}곳은 ${sh.k === N_AI - 1 ? '모두 ' : ''}${josa(sh.o.name, '이었', '였')}어요. ${sh.k === N_AI - 1 ? '혼자 다르면' : '이럴 때'} 10번 중 ${Math.round(sr(sp.bins.find((b) => b.k === sh.k)) / 10)}번은 다음 주에 같아졌어요.」`);
   add('첫 화면 단서의 비율', String.raw`\d+%는 '10번 중 \d+번'`, `${sr(top)}%는 '10번 중 ${Math.round(sr(top) / 10)}번'`);
   const two = sp.bins.find((b) => b.k === 2);
   if (two) add('업종 카드의 옮는 답 비율', String.raw`「다른 AI 2곳은 지난주 ○○부터 말했어요\. … 따라 말한 비율은 \d+%예요」`, `「다른 AI 2곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 ${sr(two)}%예요」`);

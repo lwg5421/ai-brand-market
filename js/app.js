@@ -2666,10 +2666,14 @@
       <p class="rp-note">${live ? `${V.livePill(liveView())}<span>참가자 거래로 움직이는 값으로 계산해요.</span>` : `${esc(weekDate(M.weeks[ctx.w]))} 주 시세로 계산해요.`}</p>`;
   }
 
+  // 오른쪽 막대는 담을 것이 생긴 뒤부터: 시작했거나, 관심에 담았거나, 종목을 연 적이 있으면. 처음 온 사람의 PC 첫 화면에 빈 칸을 세워 두지 않습니다.
+  // 페이지를 열 때의 자리는 페이지 머리의 짧은 스크립트(tools/build_site.mjs PANEL_BOOT)가 정합니다. 종목을 연 것만으로는 그 화면이 옆으로 밀리지 않게 다음 화면부터.
+  let railOn = docEl.classList.contains('has-rail');
   // 열림 상태를 문서 맨 위(html)의 표시와 버튼에 반영
   function panelState() {
-    const on = panelOpen && pcMin.matches;
-    docEl.classList.add('has-rail');
+    railOn = railOn || !!S || watchIds().length > 0;
+    const on = railOn && panelOpen && pcMin.matches;
+    docEl.classList.toggle('has-rail', railOn);
     docEl.classList.toggle('rp-open', on);
     docEl.classList.toggle('rp-push', on && pcWide.matches);
     railBtns.forEach((b) => {

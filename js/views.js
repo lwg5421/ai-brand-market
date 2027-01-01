@@ -363,10 +363,11 @@
       const live = !!ctx.px && !opts.base;
       const p = live ? ctx.px(s) : M.price(s, w);
       const c = live ? ctx.chg(s) : M.change(s, w);
-      // 첫 화면의 바로 사는 줄(opts.buy): 답을 사는 줄과 같은 [98,100원에 사기] 버튼 하나. 링크 안에 링크를 넣지 않게 줄 링크와 나란히 둡니다
+      // 첫 화면의 바로 사는 줄(opts.buy): 증권 앱처럼 지금 값과 등락, 오른쪽에 [사기]. 답을 사는 [4,600원에 사기]와 다른 상품임이 모양으로 보이게.
+      // 링크 안에 링크를 넣지 않게 줄 링크와 나란히 둡니다
       if (opts.buy && !isPractice(ctx)) {
-        return `<li class="has-buy"><a class="row" href="${esc(stockHref(ctx, s))}">${pic(s.cat)}<span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub">지난주보다 <span${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span></span></span></a>
-        <a class="row-buy" href="${esc(buyHref(s))}"><span class="visually-hidden">${esc(s.name)} </span><span class="num"${live ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span>에 사기</a></li>`;
+        return `<li class="has-buy"><a class="row" href="${esc(stockHref(ctx, s))}">${pic(s.cat)}<span class="row-main"><span class="row-name">${esc(s.name)}</span><span class="row-sub"><span class="row-won num"${live ? ` data-px="${esc(s.id)}"` : ''}>${won(p)}</span> <span${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? '<span class="flat">새로 상장</span>' : changeText(c)}</span></span></span></a>
+        <a class="row-buy" href="${esc(buyHref(s))}"><span class="visually-hidden">${esc(s.name)} </span>사기</a></li>`;
       }
       const rank = s.ranks[w];
       const cat = M.catByKey.get(s.cat);
@@ -1320,24 +1321,16 @@
     // 그다음 주에 거는 동안(일요일, 결과를 받기 전 월요일): 값이 어느 주까지의 답으로 매겨졌는지
     const pdLag = () => (pdTarget() > PD.NEXT ? ` ${weekDate(PD.weekOf(PD.NEXT))} 주 답은 아직 받는 중이라, 값은 ${weekDate(M.weeks[LAST])} 주까지의 답으로 매겼어요.` : '');
     // 보기 버튼: 브랜드 이름과 게임 가격. 누르면 app.js가 이 기기에 저장합니다(산 줄의 [취소]로 되돌림).
-    // 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '지난주 답',
-    // 다른 AI가 지난주 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답' (그럴 때 얼마나 따라 말했는지는 보기 아래 한 문장 pdClue),
-    // '다른 답'에는 무엇을 사는 것인지 '그 밖의 브랜드'.
-    const pdFrom = (k) => `<small class="pd-tag ai">다른 AI ${k}곳의 답</small>`;
-    // 값과 사기를 한 버튼으로: [4,600원에 사기]. 적힌 숫자가 내는 값이고 누르면 사진다는 것이 한 번에 읽힙니다. 브랜드 주식의 줄도 같은 모양입니다.
+    // 보기 줄에는 이름과 값만. 누가 지난주에 무슨 답을 했는지는 보기 아래 단서(pdClue) 한 곳에서 이름 그대로 말합니다.
+    // '다른 답'에만 무엇을 사는 것인지 '그 밖의 브랜드'(보기 밖 이름을 이미 적었으면 그 이름).
+    const pdTag = (o) => (o.k === PD.OTHER && !o.incl ? '<small class="pd-tag">그 밖의 브랜드</small>' : '');
+    // 값과 사기를 한 버튼으로: [4,600원에 사기]. 적힌 숫자가 내는 값이고 누르면 사진다는 것이 한 번에 읽힙니다.
     // 산 뒤의 글자는 app.js markPick이 바꿉니다: 산 줄은 이름 옆 '샀어요'와 [취소](PD_UNDO), 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기](PD_SWAP)
     const PD_GO = '에 사기', PD_UNDO = '취소', PD_SWAP = '에 바꿔 사기';
     const pdGo = (px) => `<span class="pd-got">샀어요</span><span class="pd-go"><span class="pd-px">${won(px)}</span><span class="pd-buy">${PD_GO}</span></span>`;
-    function pdTags(mk, o, hint) {
-      const named = mk.opts.map((x) => x.k).filter((k) => k !== PD.OTHER);
-      const was = (PD.firstAt(mk.q, mk.mi, mk.T - 1) || []).some((k) => (o.k === PD.OTHER ? !named.includes(k) : k === o.k));
-      return was ? '<small class="pd-tag">지난주 답</small>'
-        : hint && hint.o.k === o.k ? pdFrom(hint.k)
-          : o.k === PD.OTHER && !o.incl ? '<small class="pd-tag">그 밖의 브랜드</small>' : '';
-    }
     function pdOpts(mk, opts = {}) {
       const dis = opts.closed ? ' disabled' : '';
-      return `<div class="pd-opts" role="group" aria-label="다음 주 ${esc(aiName(mk.mi))}의 첫 번째 답 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="${opts.act || 'pick'}" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}" data-k="${esc(o.k)}" aria-pressed="false"${dis}><span class="pd-name">${esc(o.name)}${o.incl ? `<small class="pd-incl">(${esc(o.incl)} 등)</small>` : ''}</span>${opts.card ? pdTags(mk, o, opts.hint) : ''}${opts.closed || opts.act ? `<span class="pd-px">${won(o.px)}</span>` : pdGo(o.px)}</button>`).join('')}</div>`;
+      return `<div class="pd-opts" role="group" aria-label="다음 주 ${esc(aiName(mk.mi))}의 첫 번째 답 고르기">${mk.opts.map((o) => `<button class="pd-opt" type="button" data-action="${opts.act || 'pick'}" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}" data-k="${esc(o.k)}" aria-pressed="false"${dis}><span class="pd-name">${esc(o.name)}${o.incl ? `<small class="pd-incl">(${esc(o.incl)} 등)</small>` : ''}</span>${opts.card ? pdTag(o) : ''}${opts.closed || opts.act ? `<span class="pd-px">${won(o.px)}</span>` : pdGo(o.px)}</button>`).join('')}</div>`;
     }
     // 질문 화면(AI마다)과 오늘의 5문제, 그리고 단서가 없는 카드의 지난 답: 줄임 표시 대신 말로. '4주 동안 BBQ였다가 최근 2주는 bhc였어요.'
     // 세 번 넘게 오간 답은 차례보다 횟수가 읽히므로 '지난 6주에 BBQ 3번, bhc 3번. 지난주는 bhc였어요.'
@@ -1439,15 +1432,18 @@
       if (!b || b.n < SPREAD_MIN) return '';
       return `<p class="pd-note pd-spread">다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)}부터 말했어요. GenRank.com 기록에서 이럴 때 다음 주 이 AI도 따라 말한 비율은 ${spPct(b)}%예요.</p>`;
     }
-    // 카드의 단서: 다른 AI 3곳 이상이 지난주 먼저 말한 보기 하나와, 그럴 때 남은 AI가 다음 주에 따라 말한 비율.
-    // 보기 줄에는 '다른 AI 5곳의 답'(pdTags), 보기 아래에는 그럴 때 얼마나 따라 말했는지 한 문장(pdClue)
+    // 카드의 단서(pdClue): 다른 AI 3곳 이상이 지난주 먼저 말한 보기 하나와, 그럴 때 남은 AI가 다음 주에 따라 말한 비율
     function pdHint(mk) {
       if (!PD || !mk || mk.T !== PD.NEXT) return null;
       const s = PD.spreadOpt(mk, 3);
       const b = s && PD.spread().bins[s.k];
       return b && b.n >= SPREAD_MIN ? { ...s, p: spPct(b) } : null;
     }
-    const pdClue = (h, mi) => `<p class="pd-clue"><span>지난주엔 ${h.k === N_AI - 1 ? `${esc(aiName(mi))}만` : `다른 AI ${h.k}곳과`} 답이 달랐어요.</span> <span>이럴 때 <strong>10번 중 ${Math.round(h.p / 10)}번</strong>은 다음 주에 ${h.k === N_AI - 1 ? '나머지를' : '그 답을'} 따라갔어요.</span></p>`;
+    // 보기 이름 그대로: '지난주 답은 bhc, 다른 AI 5곳은 모두 BBQ였어요. 혼자 다르면 10번 중 4번은 다음 주에 같아졌어요.'
+    function pdClue(h) {
+      const all = h.k === N_AI - 1;
+      return `<p class="pd-clue"><span>지난주 답은 ${esc(h.now.join('·'))}, 다른 AI ${h.k}곳은 ${all ? '모두 ' : ''}${esc(h.o.name)}${josa(h.o.name, '이었', '였')}어요.</span> <span>${all ? '혼자 다르면' : '이럴 때'} <strong>10번 중 ${Math.round(h.p / 10)}번</strong>은 <span class="nb">다음 주에</span> 같아졌어요.</span></p>`;
+    }
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
       const hero = heroMarket();
@@ -1504,7 +1500,7 @@
     const spreadRow = (x, bare) => `<li>
           <a class="sp-q q-text" href="${esc(link.question(x.q.slug))}#predict">‘${esc(x.q.text)}’</a>
           <p class="sp-who"><strong>${esc(aiName(x.mi))}</strong>, ${esc(x.now.join('·'))}에서 ${esc(x.o.name)}${josa(x.o.name, '으로', '로')}?</p>
-          <button class="pd-opt sp-buy" type="button" data-action="pick" data-q="${esc(x.q.slug)}" data-m="${x.mi}" data-k="${esc(x.o.k)}" aria-pressed="false"><span class="visually-hidden">다음 주 ${esc(aiName(x.mi))}의 첫 번째 답 </span><span class="pd-name">${esc(x.o.name)}</span>${bare ? '' : pdFrom(x.k)}${pdGo(x.o.px)}</button>
+          <button class="pd-opt sp-buy" type="button" data-action="pick" data-q="${esc(x.q.slug)}" data-m="${x.mi}" data-k="${esc(x.o.k)}" aria-pressed="false"><span class="visually-hidden">다음 주 ${esc(aiName(x.mi))}의 첫 번째 답 </span><span class="pd-name">${esc(x.o.name)}</span>${bare ? '' : `<small class="pd-tag ai">다른 AI ${x.k}곳의 답</small>`}${pdGo(x.o.px)}</button>
         </li>`;
     const spBuyNote = () => `<p class="pd-note">${esc(pdClosed() || `누르면 바로 사요. 맞으면 가상 돈 1만 원, 결과는 ${pdMonday()}에 나와요.`)}</p>`;
     const SP_CAVEAT = '서로 베낀 것인지, 같은 자료를 보고 같은 쪽으로 움직인 것인지는 이 기록만으로는 알 수 없어요.';
@@ -1747,10 +1743,10 @@
         <div class="pd-box">
           ${opts.home ? `<h2 class="pd-who" id="predict-title">${who}${info('predict')}</h2>` : `<p class="pd-who">${who}</p>`}
           <p class="pd-note pd-lead">${pdLead()}</p>
-          ${pdOpts(mk, { closed, card: true, hint })}
+          ${pdOpts(mk, { closed, card: true })}
           ${closed ? quiz('btn block pd-now') : ''}
           <div data-slot="pd-mine" aria-live="polite">${predictMine([])}</div>
-          ${hint ? pdClue(hint, mk.mi) : pdPastSay(mk)}
+          ${hint ? pdClue(hint) : pdPastSay(mk)}
         </div>
         ${pdLag() ? `<p class="pd-note">${esc(pdLag().trim())}</p>` : ''}
         <div class="more-rows">
@@ -1894,7 +1890,7 @@
     }
 
     // 처음 온 사람: 제목과 하는 법 한 줄 → 다음 주 AI의 답 맞히기(보기를 누르면 바로 삼) → 옮는 답 → 변덕 지수 → 이번 주 시황 → 답이 갈리는 질문,
-    // 이어서 브랜드 주식(검색, 업종 1위 대장주와 [값에 사기], 이번 주 장, AI 지수, 많이 움직인 종목, 테마주, 업종) → 이렇게 해요.
+    // 이어서 브랜드 주식(검색, 업종 1위 대장주와 [사기], 이번 주 장, AI 지수, 많이 움직인 종목, 테마주, 업종) → 이렇게 해요.
     // PC에서는 왼쪽 칸이 '다음 주 AI의 답', 오른쪽 칸이 '브랜드 주식'. 휴대폰에서는 예측 바로 다음에 브랜드 주식과 대장주가 오고 그 뒤가 옮는 답입니다(css .cols.home).
     // 설명 창을 저절로 띄우지 않습니다. 사용법은 '이렇게 해요'와 그 아래 그림 보기 버튼에 있습니다.
     // 고른 예측이 없을 때의 한 줄: 같은 질문에도 첫 번째 답이 얼마나 자주 바뀌는지, 지난 주들을 모두 세어
