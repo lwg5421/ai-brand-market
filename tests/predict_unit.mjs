@@ -408,6 +408,10 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const P4 = Predict.create({ DATA: { models: M4, questions: [q4] }, M: M0 });
   const h = P4.spreadHero();
   assert.deepEqual(h && [h.mi, h.o.name, h.k, h.now], [0, 'Y', 3, ['X']]);
+  // '브랜드 증시'의 첫 질문: 먼저 말한 AI 수가 같으면 사고파는 브랜드 업종(서비스·앱·제품)에서 고르고, 그런 업종이 없으면 모든 업종에서
+  const q6 = { ...q4, slug: 'q6', cat: 'c2', text: '질문 여섯' };
+  const first = (a, b) => Predict.create({ DATA: { models: M4, questions: [q4, q6], categories: [{ key: 'c1', sector: a }, { key: 'c2', sector: b }] }, M: M0 }).spreadHero().q.slug;
+  assert.deepEqual([first('people', 'services'), first('software', 'people'), first('people', 'content')], ['q6', 'q4', 'q4']);
 
   // 지난주 기록(spreadRecord): 마지막 주 시장에서 고른 옮겨 갈 답이 그 주에 실제로 옮겨 갔는지
   assert.deepEqual(P4.spreadRecord(P4.LAST).bins[3], { k: 3, n: 1, win: 0 }, 'A는 마지막 주에도 X');
@@ -419,6 +423,8 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const c5 = P5.spreadCase();
   assert.deepEqual(c5 && [c5.q.slug, c5.mi, c5.now, c5.o.name, c5.k, c5.o.px > 0 && c5.o.px < 10000], ['q5', 0, ['X'], 'Y', 3, true]);
   assert.equal(P4.spreadCase(), null, 'A가 X를 지키면 예가 없음');
+  const two = Predict.create({ DATA: { models: M4, questions: [q5, { ...q5, slug: 'q7', cat: 'c2' }], categories: [{ key: 'c1', sector: 'people' }, { key: 'c2', sector: 'services' }] }, M: M0 });
+  assert.equal(two.spreadCase().q.slug, 'q7', '예도 사고파는 브랜드 업종의 질문을 먼저');
   const pre = { T: P5.LAST, n: 7, win: 3, bins: [] };
   const P6 = Predict.create({ DATA: { models: M4, questions: [q5], predictStats: { key: Predict.STATS_KEY, spreadRecord: pre } }, M: M0 });
   assert.equal(P6.spreadRecord(P6.LAST), pre, '데이터에 미리 센 마지막 주 기록을 씀');

@@ -1,4 +1,4 @@
-"""PC 오른쪽 '내 자산' 칸을 실제 브라우저로 확인하는 점검.
+"""PC 오른쪽 '보유 종목' 칸을 실제 브라우저로 확인하는 점검.
 
     python tests/panel_check.py                          # 서버 없는 판 + 미리보기(실시간 값): _site/를 만들어 이 컴퓨터 안에서 띄움
     python tests/panel_check.py --nolive                 # 서버 없는 판, 실시간 없이(주 시세)
@@ -330,7 +330,7 @@ with sync_playwright() as p:
     check('글자 대비 기준 이상 (칸·막대 모든 글자)', not bad, str(bad))
     sz = pg.evaluate("[...document.querySelectorAll('.rp-toggle, .rp-close, #rpanel a.row, #rpanel .rp-more')].map(e => { const b = e.getBoundingClientRect(); return [e.className, Math.round(b.width), Math.round(b.height)]; })")
     check('누르는 곳 크기 40px 이상 (막대 버튼, 닫기, 종목 줄, 화면 열기)', all(w >= 40 and h >= 40 for _, w, h in sz), str(sz))
-    check('aria-controls 대상이 있고, 칸 이름표가 있음', pg.evaluate("!!document.getElementById(document.querySelector('.rp-toggle').getAttribute('aria-controls')) && document.getElementById('rpanel').getAttribute('aria-label') === '내 자산'"))
+    check('aria-controls 대상이 있고, 칸 이름표가 있음', pg.evaluate("!!document.getElementById(document.querySelector('.rp-toggle').getAttribute('aria-controls')) && document.getElementById('rpanel').getAttribute('aria-label') === '보유 종목'"))
     check('같은 id 두 번 없음', pg.evaluate("(() => { const s = new Set(); for (const e of document.querySelectorAll('[id]')) { if (s.has(e.id)) return false; s.add(e.id); } return true; })()"))
     c.close()
 

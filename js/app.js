@@ -1668,7 +1668,7 @@
     </section>`, PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
       <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
       ${n ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 가입 없이 이 기기에 남고, 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
-        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. 같은 질문에도 AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요.</p>
+        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. ${esc(V.churnLine())}</p>
       <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
     </section>` : '')}
     ${V.footer()}${V.tabbar('wallet')}`;
@@ -1701,7 +1701,7 @@
     ${PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
       <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
       ${PD.mine().length ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
-        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. 같은 질문에도 AI의 첫 번째 답은 매주 10개 중 4개꼴로 바뀌어요.</p>
+        : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. ${esc(V.churnLine())}</p>
       <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
     </section>` : ''}
     ${orders.length ? `<section class="sec" id="me-orders">
@@ -1926,7 +1926,7 @@
       const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
-      // 첫 화면·업종 화면의 카드는 보기 위 줄('… 샀어요')과 보기 바로 아래 '내 예측' 칸이 바로 바뀌므로 알림으로 화면을 가리지 않음
+      // 첫 화면·업종 화면의 카드는 고른 줄의 [사기]가 '샀어요'로, 보기 바로 아래 칸이 결과 날과 할 일로 바로 바뀌므로 알림으로 화면을 가리지 않음
       if (d || !el.closest('.predict')) toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
         : `‘${p.n}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
     }
@@ -1985,7 +1985,7 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
-    // 산 뒤에는 보기 위 규칙 줄이 '무엇을 얼마에 샀는지, 다시 누르면 취소'로 바뀜
+    // 산 뒤에는 보기 위 규칙 줄이 '샀어요. 다시 누르면 취소돼요.'로 바뀜
     app.querySelectorAll('.predict .pd-lead').forEach((e) => {
       const b = e.parentElement.querySelector('.pd-opt[aria-pressed="true"]');
       e.innerHTML = V.pdLead(b ? PD.pickOf(s, b.dataset.q, DATA.models[Number(b.dataset.m)].id, wk) : null);
@@ -1998,7 +1998,8 @@
     const all = PD.mine();
     slots.forEach((slot) => {
       const list = PAGE.kind === 'question' ? all.filter((x) => x.pick.s === PAGE.slug) : all;
-      slot.innerHTML = V.predictMine(list);
+      const b = slot.closest('.predict') && slot.parentElement.querySelector('.pd-opt[data-action="pick"]');
+      slot.innerHTML = V.predictMine(list, b ? { q: b.dataset.q, m: Number(b.dataset.m) } : null);
     });
   }
   // 친구와 내기: 친구가 링크로 보낸 답이 있는 시장은 그 보기에 '친구'를 붙이고 보기 위에 한 줄을 둡니다
@@ -2232,7 +2233,7 @@
       const c = M.catByKey.get(mk.q.cat);
       return `<p class="ask pd-ask"><small>${c ? esc(c.name) + ' 질문' : '질문'}</small>‘${esc(mk.q.text)}’</p>
         <p class="pd-who">${esc(wkName)} 주 <strong>${esc(V.aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
-        ${V.pdHist(mk)}`;
+        ${V.pdPast(mk)}`;
     };
     const body = () => {
       if (at >= list.length) {
@@ -2582,7 +2583,7 @@
     }
   }
 
-  /* ---------- PC 오른쪽 '내 자산' 칸: 토스처럼 오른쪽 막대의 버튼으로 열고 닫습니다 (1024px 이상) ---------- */
+  /* ---------- PC 오른쪽 '보유 종목' 칸: 토스처럼 오른쪽 막대의 버튼으로 열고 닫습니다 (1024px 이상) ---------- */
   // 1600px 이상은 열면 내용을 옆으로 밀고(연 상태를 기억), 그보다 좁으면 내용 위에 겹쳐 엽니다(처음엔 닫힘).
   // (12/24: 1440px에서 열린 채 밀면 내용 칸이 730px 남짓으로 좁아져 1600px로 올림. 1440·1536 노트북은 처음엔 닫힌 채 넓게)
   // 첫 화면이 흔들리지 않게 페이지 머리의 짧은 스크립트(tools/build_site.mjs)가 같은 규칙으로 자리를 먼저 잡아 둡니다.
@@ -2592,8 +2593,8 @@
   const pcWide = window.matchMedia('(min-width: 1600px)');
   const panelPref = () => { try { return localStorage.getItem(PANEL_KEY); } catch (e) { return null; } };
   let panelOpen = pcWide.matches && panelPref() !== 'closed';
-  // 막대 버튼: 내 자산 / 관심 / 최근 본. 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
-  const PANEL_TABS = [['asset', '내 자산', '내 자산', ICON.wallet], ['watch', '관심', '관심 종목', ICON.heart], ['recent', '최근 본', '최근 본 종목', ICON.clock]];
+  // 막대 버튼: 보유 / 관심 / 최근 본 (왼쪽 메뉴의 '내 자산' 화면과 이름이 겹치지 않게 '보유'). 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
+  const PANEL_TABS = [['asset', '보유', '보유 종목', ICON.wallet], ['watch', '관심', '관심 종목', ICON.heart], ['recent', '최근 본', '최근 본 종목', ICON.clock]];
   const PANEL_TAB_KEY = 'abm.panelTab';
   const tabOk = (v) => PANEL_TABS.some(([k]) => k === v);
   let panelTab = (() => { try { const v = localStorage.getItem(PANEL_TAB_KEY); return tabOk(v) ? v : 'asset'; } catch (e) { return 'asset'; } })();

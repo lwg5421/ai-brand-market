@@ -382,7 +382,11 @@
       return out.sort((x, y) => y.k - x.k || y.o.px - x.o.px || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi);
     }
     // 첫 화면 맨 위 시장: 다른 AI가 가장 많이(되도록 모두) 먼저 말한 답이 아직 안 옮겨 온 시장 가운데 보기 이름이 깔끔하고(featured와 같은 조건)
-    // 그 보기 값이 지난 기록의 비율(spread)에 가장 가까운 것 → spreading()의 한 줄 또는 null
+    // 그 보기 값이 지난 기록의 비율(spread)에 가장 가까운 것 → spreading()의 한 줄 또는 null.
+    // '브랜드 증시'의 첫 질문이라, 답이 사고파는 브랜드인 업종(서비스, 앱, 제품)이 있으면 그 가운데서 고릅니다 (없으면 모든 업종)
+    const BRAND_SECTORS = ['services', 'software', 'products'];
+    const SECTOR = new Map((DATA.categories || []).map((c) => [c.key, c.sector]));
+    const isBrand = (q) => BRAND_SECTORS.includes(SECTOR.get(q.cat));
     const HERO = new Map();
     function spreadHero(T = NEXT) {
       if (HERO.has(T)) return HERO.get(T);
@@ -399,7 +403,9 @@
       if (list.length) {
         const b = spread().bins[list[0].k];
         const want = b && b.n ? (b.win / b.n) * 10000 : 5000;
-        best = list.filter((x) => x.k === list[0].k)
+        const most = list.filter((x) => x.k === list[0].k);
+        const brand = most.filter((x) => isBrand(x.q));
+        best = (brand.length ? brand : most)
           .sort((x, y) => Math.abs(x.o.px - want) - Math.abs(y.o.px - want) || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi)[0];
       }
       HERO.set(T, best);
@@ -425,7 +431,7 @@
       return out;
     }
     // 지난주에 실제로 옮겨 온 예 하나: 목표 주 T 전의 답만 보고 고른 옮겨 갈 답(spreading) 가운데, 혼자 다른 답을 하던 AI가 T에 그 답으로 바꾼 것.
-    // 먼저 말한 다른 AI가 많은 것, 첫 화면 맨 위 시장과 같은 AI, 값이 낮았던 것 순서. 앞뒤 답이 하나씩이고 이름이 짧은 것만 (한 번에 읽히게)
+    // 먼저 말한 다른 AI가 많은 것, 사고파는 브랜드 업종, 첫 화면 맨 위 시장과 같은 AI, 값이 낮았던 것 순서. 앞뒤 답이 하나씩이고 이름이 짧은 것만 (한 번에 읽히게)
     // → { mk, q, mi, o, k, from, now } 또는 null
     const CASE = new Map();
     function spreadCase(T = LAST) {
@@ -439,7 +445,7 @@
         best = spreading(T, 3).filter((x) => {
           const was = firstAt(x.q, x.mi, T - 1), got = firstAt(x.q, x.mi, T);
           return got && got.length === 1 && got[0] === x.o.k && was && was.length === 1 && plain(x.o.name) && x.now.every(plain);
-        }).sort((x, y) => y.k - x.k || (hero ? (y.mi === hero.mi) - (x.mi === hero.mi) : 0) || x.o.px - y.o.px || x.q.slug.localeCompare(y.q.slug))[0] || null;
+        }).sort((x, y) => y.k - x.k || isBrand(y.q) - isBrand(x.q) || (hero ? (y.mi === hero.mi) - (x.mi === hero.mi) : 0) || x.o.px - y.o.px || x.q.slug.localeCompare(y.q.slug))[0] || null;
       }
       CASE.set(T, best);
       return best;

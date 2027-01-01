@@ -300,16 +300,16 @@ if _QF:
             _vs.append((_w, _v1(_c, _n), _n, _c))
     _vf = lambda v: f"{v:.1f}"
     _vnow, _vprev = _vs[-1], _vs[-2]
-    _tick = re.search(r'<a class="vix-tick".*?</a>', home_html, re.S)
-    _tick = re.sub(r"<[^>]+>", " ", _tick.group(0)).split() if _tick else []
-    check(f'aria-label="AI 변덕 지수 {_vf(_vnow[1])}, 지난주 {_vf(_vprev[1])}에서' in home_html
-          and f"AI 변덕 지수 {_vf(_vnow[1])}" in " ".join(_tick) and f"첫 번째 답의 {int(_vnow[1] + 0.5)}%가 바뀌었어요" in " ".join(_tick)
-          and home_html.find("<h1>") < home_html.find('class="vix-tick"') < home_html.find('id="predict"'),
-          f"첫 화면 제목 바로 아래에 AI 변덕 지수 {_vf(_vnow[1])}와 그 뜻 한 줄 (지난주 {_vf(_vprev[1])}에서, 데이터와 같음)")
+    _say = re.search(r'<p class="intro-say">(.*?)</p>', home_html, re.S)
+    _say = re.sub(r"<[^>]+>", "", _say.group(1)) if _say else ""
+    check(_say == "답을 누르면 가상 돈으로 바로 사요. 가입은 없어요."
+          and home_html.find("<h1>") < home_html.find('class="intro-say"') < home_html.find('id="predict"'),
+          f"첫 화면 제목 바로 아래, 질문 위에 하는 법 한 줄: {_say}")
     _vx = home_html[home_html.find('id="ai-vix"'):]
     _vx = _vx[:_vx.find("</section>")]
-    check('id="ai-vix"' in home_html and home_html.find('id="ai-vix"') < home_html.find('id="report-title"') and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in _vx,
-          f"예측 카드 아래 지수 칸: 다시 물은 {_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍의 첫 번째 답이 바뀜")
+    check('id="ai-vix"' in home_html and home_html.find('id="ai-vix"') < home_html.find('id="report-title"') and f"{_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍" in _vx
+          and f'<strong class="num">{_vf(_vnow[1])}</strong>' in _vx and f"지난주 {_vf(_vprev[1])}에서" in _vx,
+          f"예측 카드 아래 지수 칸: AI 변덕 지수 {_vf(_vnow[1])}(지난주 {_vf(_vprev[1])}에서), 다시 물은 {_vnow[2]:,}쌍 가운데 {_vnow[3]:,}쌍의 첫 번째 답이 바뀜")
     # AI끼리 옮는 답: 지난주 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다 다른 AI 몇 곳이 먼저 말했는지(k)로 나눠,
     # 다음 주 이 AI가 그 브랜드를 첫 번째로 말한 비율을 데이터에서 따로 셉니다 (js/predict.js spread와 같은 셈)
     def _at(q, mi, w):
@@ -339,18 +339,20 @@ if _QF:
     _sp = _sp[:_sp.find("</section>")]
     _sbins = [(k, n, w) for k, (n, w) in sorted(_sb.items()) if n >= 50]
     _spc = lambda n, w: int(w / n * 100 + 0.5)
-    # 막대 6개: 먼저 말한 다른 AI 수, 비율, 막대 높이(가장 높은 것이 80px, 비율에 비례)
-    _scol = lambda h: [(int(k), int(p)) for p, _, k in re.findall(r'<li(?: class="now")?><span class="div-n num">(\d+)%</span><span class="div-bar" style="height:(\d+)px" aria-hidden="true"></span><span class="div-wk"><span class="visually-hidden">다른 AI </span>(\d+)곳</span></li>', h)]
-    _shpx = lambda h: [int(x) for x in re.findall(r'<span class="div-n num">\d+%</span><span class="div-bar" style="height:(\d+)px"', h)]
+    # 막대 6줄: 먼저 말한 다른 AI 수(많은 쪽부터), 막대 길이(가장 높은 비율이 100%), 다음 주 따라 말한 비율
+    _srow = lambda h: [(int(k), float(wd), int(p)) for k, wd, p in re.findall(r'<li(?: class="now")?><span class="sp-k"><span class="visually-hidden">지난주 먼저 말한 다른 AI </span>(\d+)곳</span><span class="sp-bar" aria-hidden="true"><i style="width:([\d.]+)%"></i></span><span class="sp-v num"><span class="visually-hidden">다음 주 따라 말한 비율 </span>(\d+)%</span></li>', h)]
+    _scol = lambda h: [(k, p) for k, _, p in reversed(_srow(h))]
     _sgot = _scol(_sp)
     _swant = [(k, _spc(n, w)) for k, n, w in _sbins]
     _smax = max(w / n for _, n, w in _sbins)
-    _shwant = [int(3 + 77 * (w / n) / _smax + 0.5) for _, n, w in _sbins]
+    _slen = all(abs(wd - max(1, w / n / _smax * 100)) < 0.06 for (_, wd, _), (_, n, w) in zip(_srow(_sp), reversed(_sbins)))
+    # 위 한 줄은 비율이 정말 AI 수를 따라 오를 때만 '많을수록 잘 옮아요'
+    _sups = all(a[2] / a[1] <= b[2] / b[1] for a, b in zip(_sbins, _sbins[1:]))
+    _slead = "먼저 말한 AI가 많은 답일수록 남은 AI에게 잘 옮아요." if _sups else f"다른 AI {_swant[-1][0]}곳이 먼저 말한 답은 다음 주 {_swant[-1][1]}%가 옮았어요."
     _stot = sum(n for n, _ in _sb.values())
     check('id="spread"' in home_html and home_html.find('id="predict"') < home_html.find('id="spread"') < home_html.find('id="ai-vix"')
-          and _sgot == _swant and _shpx(_sp) == _shwant and f"(질문, AI, 브랜드) {_stot:,}건" in _sp
-          and f'남은 AI의 <strong class="num">{_swant[-1][1]}%</strong>가 다음 주에 따라 말했어요' in _sp,
-          f"예측 카드 바로 아래 'AI끼리 옮는 답': 막대 {len(_sgot)}개의 비율과 높이가 데이터에서 따로 센 것과 같음 ({', '.join(f'{a}곳 {b}%' for a, b in _swant)}, {_stot:,}건)")
+          and _sgot == _swant and _slen and f"(질문, AI, 브랜드) {_stot:,}건" in _sp and f'<p class="sp-lead">{_slead}</p>' in _sp,
+          f"예측 카드 바로 아래 'AI끼리 옮는 답': 막대 {len(_sgot)}줄의 비율과 길이, 위 한 줄이 데이터에서 따로 센 것과 같음 ({', '.join(f'{a}곳 {b}%' for a, b in _swant)}, {_stot:,}건)")
     _sbtn = re.findall(r'<button class="pd-opt sp-buy" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"', _sp)
     _sok = True
     for _slug, _m, _k in _sbtn:
@@ -426,12 +428,17 @@ if _QF:
         _dwant[[html_lib.unescape(b[2]) for b in _hb].index(_best)][1] = _oth[_best]
     check(_hb and _dgot == _dwant, f"첫 화면 보기 줄: '지난주 답'과, 가장 많은 다른 AI가 먼저 말한 답 하나에만 '다른 AI N곳의 답', 데이터와 같음 (화면 {_dgot}, 데이터 {_dwant})")
     # 보기 바로 아래 단서: 다른 AI가 가장 많이 먼저 말한 보기와 그 수, 그럴 때 따라 말한 비율이 데이터와 같음. 규칙 한 줄은 보기 위에
-    _cl = re.search(r'<p class="pd-sp-who"><span><strong>([^<]+)</strong>처럼 다른 AI (\d+)곳이 먼저 말한 답은</span> <span>남은 AI의 <strong>(\d+)%</strong>가 다음 주에 따라 말했어요\.</span></p>', _hero)
+    _cl = re.search(r'<p class="pd-sp-who"><span>다른 AI (\d+)곳은( 모두)? <strong>([^<]+)</strong>(?:이라고|라고) 답했어요\.</span> <span>이런 답은 다음 주 <strong>(\d+)%</strong>가 옮았어요\.</span></p>', _hero)
     if _hq and _cl:
-        _ck = next((html_lib.unescape(b[2]) for b in _hb if f'<span class="pd-name">{_cl.group(1)}</span>' in b[3]), None)
+        _ck = next((html_lib.unescape(b[2]) for b in _hb if f'<span class="pd-name">{_cl.group(3)}</span>' in b[3]), None)
         _cn = sum(1 for j, a in enumerate(_said) if j != _mi and _ck in a)
-        check(_ck and _ck not in _said[_mi] and _cn == int(_cl.group(2)) and _spc(*_sb[_cn]) == int(_cl.group(3)),
-              f"보기 아래 단서가 데이터와 같음 (다른 AI {_cn}곳이 먼저 말한 답 {html_lib.unescape(_cl.group(1))}, 따라 말한 비율 {_cl.group(3)}%)")
+        check(_ck and _ck not in _said[_mi] and _cn == int(_cl.group(1)) and bool(_cl.group(2)) == (_cn == len(_models) - 1) and _spc(*_sb[_cn]) == int(_cl.group(4)),
+              f"보기 아래 단서가 데이터와 같음 (다른 AI {_cn}곳이 먼저 말한 답 {html_lib.unescape(_cl.group(3))}, 옮은 비율 {_cl.group(4)}%)")
+        # 첫 질문은 사고파는 브랜드 업종(서비스·앱·제품)에서: 답이 상장 종목이라 바로 아래 브랜드 주식과 이어짐
+        _sec = {c["key"]: c.get("sector") for c in DATA["categories"]}
+        _ids = {s["id"] for s in DATA["stocks"]}
+        check(_sec.get(_hq["cat"]) in ("services", "software", "products") and all(html_lib.unescape(b[2]) in _ids for b in _hb if b[2] != "x"),
+              f"첫 질문 ‘{_hq['text']}’의 보기가 모두 상장된 브랜드")
         _ord2 = [_hero.find(x) for x in ('class="ask pd-ask"', 'id="predict-title"', 'class="pd-note pd-lead"', 'class="pd-opts"', 'data-slot="pd-mine"', 'class="pd-sp-who"', 'class="pd-hist"')]
         check(-1 not in _ord2 and _ord2 == sorted(_ord2), "첫 화면 예측 칸 순서: 질문 → 누구의 답인가 → 규칙 한 줄 → 보기 → (산 뒤) 내 예측 → 단서 → 지난 답")
     else:
@@ -460,8 +467,8 @@ if _QF:
             _vcl.append((_v1(_c, _n), _ck))
     _vcl.sort(key=lambda x: (-x[0], x[1]))
     _catr = lambda h: [(k, val) for k, val in re.findall(r'<span class="vb-name"><a href="(?:\./|\.\./)c/([^/"]+)/">[^<]+</a></span><span class="vb-val"><b class="num">([\d.]+)</b>', h)]
-    check('<a class="vix-tick" href="./vix/"' in home_html and f'<a class="more-row" href="./vix/">업종 {len(_vcl)}곳과 질문별로 보기</a>' in _vx,
-          f"첫 화면 제목 아래 지수 한 줄과 지수 칸의 '업종 {len(_vcl)}곳과 질문별로 보기'가 지수 페이지(/vix/)로 감")
+    check(f'<a class="more-row" href="./vix/">업종 {len(_vcl)}곳과 질문별로 보기</a>' in _vx,
+          f"첫 화면 지수 칸의 '업종 {len(_vcl)}곳과 질문별로 보기'가 지수 페이지(/vix/)로 감")
     _vpast = [v for _, v, _, _ in _vs[:-1]]
     _vhg = sum(1 for v in _vpast if v > _vnow[1])
     _vsm = sum(1 for v in _vpast if v == _vnow[1])
@@ -534,9 +541,9 @@ if _QF:
     check(len(_ml) >= 2 and all(_mq) and len({q["cat"] for q in _mq}) == len(_mq) and _hq is not None and _hq["slug"] not in _ml,
           f"첫 화면 '다음 주 답이 갈리는 질문' {len(_ml)}개: 업종이 모두 다르고 첫 카드 질문과 겹치지 않음")
     check(all('id="predict"' in raw(f"q/{s}/") for s in _ml), "그 질문 페이지마다 다음 주 AI 시장(#predict)이 있음")
-    _k = int(_sch / _sn * 10 + 0.5)
-    check(f"매주 10개 중 {_k}개꼴로 바뀌어요" in home_html, f"첫 화면 소개 한 줄의 비율이 데이터와 같음: 10개 중 {_k}개꼴 ({_sch:,}/{_sn:,})")
-    check("누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원" in re.sub(r"<[^>]+>", "", _pd), "첫 화면 보기 바로 위에 '누르면 가상 돈으로 그 값에 사요. 맞으면 1만 원'")
+    _churn_k = int(_sch / _sn * 10 + 0.5)
+    check("맞으면 1만 원을 받아요. " in re.sub(r"<[^>]+>", "", _pd) and _pd.count('<span class="pd-buy" aria-hidden="true"></span></button>') == len(_hb) >= 2,
+          f"첫 화면 보기 바로 위에 '맞으면 1만 원을 받아요', 보기 {len(_hb)}개마다 값 옆에 [사기]")
     check('<div data-slot="pd-mine" aria-live="polite"></div>' in _pd and "알림" not in _pd, "사기 전에는 보기 아래에 아직 없는 버튼을 설명하지 않음 (산 뒤 그 자리에 '내 예측'이 나옴)")
     check("<h1>다음 주 AI의 답을 미리 사는 증시</h1>" in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,
           "첫 화면 제목과 페이지 제목: '다음 주 AI의 답을 미리 사는 증시'")
@@ -629,18 +636,24 @@ if _QF:
     _tc = f"원래 답으로 {_pc(_back, _chg)}%, 바뀐 답 그대로 {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%"
     check(_t3 in home_html and f"3주 연속 같은 답 {_s3:,}번" in home_html, f"시황 숫자가 데이터와 같음: {_t3} ({_s3s:,}/{_s3:,})")
     check(_tc in home_html and f"지난주에 바뀐 답 {_chg:,}번" in home_html, f"시황 숫자가 데이터와 같음: 바뀐 답 {_chg:,}번 → {_tc}")
-    # 첫 화면 예측 카드: 보기 바로 아래에 그 AI의 흐름(막 바뀐 답 / 3주째 같은 답)에 맞춘 발견 한 줄. 숫자는 위에서 따로 센 값
-    _tr_pm = re.search(r'<section class="sec predict[^"]*".*?</section>', home_html, re.S)
-    _tr_ph = _tr_pm.group(0) if _tr_pm else ''
-    _tr_hm = re.search(r'<ol class="pd-hist".*?</ol>', _tr_ph, re.S)
-    _tr_h = [html_lib.unescape(x) for x in re.findall(r'<small>[^<]*</small><span>([^<]*)</span>', _tr_hm.group(0) if _tr_hm else '')]
-    _tr_tm = re.search(r'class="pd-note pd-trend">([^<]*)</p>', _tr_ph)
-    _tr_tt = html_lib.unescape(_tr_tm.group(1)) if _tr_tm else ''
-    _tr_w1 = (f"막 바뀐 첫 번째 답({_tr_h[-2]} → {_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 바뀐 답 {_chg:,}번은 다음 주에 원래 답({_tr_h[-2]}) {_pc(_back, _chg)}%, "
-           f"그대로({_tr_h[-1]}) {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%였어요.") if len(_tr_h) >= 2 else None
-    _tr_w3 = f"3주째 같은 첫 번째 답({_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 3주째 같은 답 {_s3:,}번 가운데 {_pc(_s3s, _s3)}%가 다음 주에도 그대로였어요." if _tr_h else None
-    check(bool(_tr_tt) and _tr_tt in (_tr_w1, _tr_w3) and _tr_ph.find('pd-trend') > _tr_ph.find('class="pd-opts'),
-          f"첫 화면 예측 카드 보기 아래에 그 AI의 흐름에 맞춘 발견 한 줄(숫자는 데이터에서 센 값): {_tr_tt}")
+    # 업종 페이지 예측 카드의 '값이 이렇게 나온 까닭': 그 AI의 흐름(막 바뀐 답 / 3주째 같은 답)에 맞춘 발견 한 줄. 숫자는 위에서 따로 센 값
+    _tr_n, _tr_bad = 0, []
+    for _ck in sorted({q["cat"] for q in _QF}):
+        _tr_pm = re.search(r'<section class="sec predict[^"]*".*?</section>', raw(f"c/{_ck}/"), re.S)
+        _tr_ph = _tr_pm.group(0) if _tr_pm else ''
+        _tr_tm = re.search(r'class="pd-note pd-trend">([^<]*)</p>', _tr_ph)
+        if not _tr_tm:
+            continue
+        _tr_n += 1
+        _tr_tt = html_lib.unescape(_tr_tm.group(1))
+        _tr_hm = re.search(r'<ol class="pd-hist".*?</ol>', _tr_ph, re.S)
+        _tr_h = [html_lib.unescape(x) for x in re.findall(r'<small>[^<]*</small><span>([^<]*)</span>', _tr_hm.group(0) if _tr_hm else '')]
+        _tr_w1 = (f"막 바뀐 첫 번째 답({_tr_h[-2]} → {_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 바뀐 답 {_chg:,}번은 다음 주에 원래 답({_tr_h[-2]}) {_pc(_back, _chg)}%, "
+               f"그대로({_tr_h[-1]}) {_pc(_stay, _chg)}%, 또 다른 답 {_pc(_chg - _back - _stay, _chg)}%였어요.") if len(_tr_h) >= 2 else None
+        _tr_w3 = f"3주째 같은 첫 번째 답({_tr_h[-1]})이에요. GenRank.com 기록에서 이렇게 3주째 같은 답 {_s3:,}번 가운데 {_pc(_s3s, _s3)}%가 다음 주에도 그대로였어요." if _tr_h else None
+        if _tr_tt not in (_tr_w1, _tr_w3) or _tr_ph.find('pd-trend') < _tr_ph.find('class="pd-opts'):
+            _tr_bad.append((_ck, _tr_tt))
+    check(_tr_n >= 3 and not _tr_bad, f"업종 페이지 {_tr_n}곳의 '값이 이렇게 나온 까닭': 그 AI의 흐름에 맞춘 발견 한 줄이 데이터에서 센 값과 같음 {_tr_bad[:1] or ''}")
     _cal = (DATA.get("predictStats") or {}).get("calibration")
     if _cal:
         _b7, _b3 = _cal["bins"][7], _cal["bins"][3]
@@ -778,6 +791,7 @@ def first_visit(browser):
     check(page.locator(".tabbar a[aria-current='page']").inner_text().strip() == "내 자산"
           and "1,000만 원 받기" in page.inner_text("#me-start") and page.locator("#me-predict").count() == 1,
           "시작 전에 '내 자산'을 누르면 브랜드 주식 시작 안내와 고른 예측 칸이 보임")
+    check("_churn_k" not in globals() or f"매주 10개 중 {_churn_k}개꼴로 바뀌어요" in page.inner_text("#me-predict"), "고른 예측이 없을 때의 한 줄: 첫 번째 답이 바뀐 비율이 데이터에서 따로 센 것과 같음")
     page.go_back()
     page.wait_for_selector(".predict .pd-opt")
     # 시세 설명 그림은 '이렇게 해요'의 버튼으로 원할 때만 엽니다
@@ -1012,9 +1026,12 @@ def predictions(browser):
         opt.click()
         page.wait_for_timeout(150)
         _ld = " ".join(page.inner_text(".predict .pd-lead").split())
-        check(opt.get_attribute("aria-pressed") == "true" and _ld == f"‘{pick_name}’ {opt.locator('.pd-px').inner_text()}에 샀어요. 다시 누르면 취소돼요.",
-              f"보기를 누르면 바로 예측이 되고(가입 없이) 보기 위 줄이 산 것과 취소하는 법으로 바뀜: {_ld}")
-        check(pick_name in page.inner_text(".predict .pd-mine") and "월요일에 결과가 나와요" in page.inner_text(".predict .pd-mine"), "내 예측 목록에 고른 답과 결과가 나오는 날이 보임")
+        _bt = page.evaluate("() => [...document.querySelectorAll('.predict .pd-buy')].map((e) => getComputedStyle(e, '::after').content.replace(/[\"']/g, ''))")
+        check(opt.get_attribute("aria-pressed") == "true" and _ld == "샀어요. 다시 누르면 취소돼요." and _bt[0] == "샀어요" and set(_bt[1:]) == {"사기"},
+              f"보기를 누르면 바로 예측이 되고(가입 없이) 그 줄의 [사기]가 [샀어요]로, 보기 위 줄이 취소하는 법으로 바뀜: {_ld} {_bt}")
+        _pm = " ".join(page.inner_text(".predict .pd-mine-head").split())
+        check(re.fullmatch(r"\d+월 \d+일 월요일에 결과가 나와요", _pm) and page.locator(".predict .pd-mine-list").count() == 0,
+              f"하나만 샀으면 바로 위 줄의 답과 값을 되풀이하지 않고 결과가 나오는 날만: {_pm}")
         _mb = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const o = [...document.querySelectorAll('.predict .pd-opt')].pop().getBoundingClientRect();
           return { gap: r('.predict .pd-mine').top - o.bottom, end: r('.predict .pd-cal').bottom, tab: r('.tabbar').top, toast: !!document.querySelector('.toast.show'), btns: document.querySelectorAll('.predict .pd-cal .btn').length }; }""")
         check(0 <= _mb["gap"] <= 16 and _mb["end"] <= _mb["tab"] and _mb["btns"] == 2 and not _mb["toast"],
