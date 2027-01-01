@@ -16,7 +16,8 @@
      (새 주 데이터를 받은 뒤 돌리면 고칠 문장과 새 문장이 나옴)
   9. '업종·종목·질문 N개', '`sitemap.xml`에 N개': 만든 _site의 페이지 수, sitemap 주소 수와 같음
  10. 표의 '| [`/주소/`](…) | 제목 | `og:image` |': 만든 페이지 <title>, og:image와 같음. '`/주소/`의 description: …'은 그 페이지 설명과 같음
- 11. '원문 페이지 링크 N개(업종 a, 질문 b, 브랜드 c)': 첫 화면의 GenRank.com 업종·질문·브랜드 링크 수. '`og:image`(N개)': 그린 공유 그림 수
+ 11. '원문 페이지 링크 N개(업종 a, 질문 b, 브랜드 c)': 첫 화면의 GenRank.com 업종·질문·브랜드 링크 수. '`og:image`(N개)': 그린 공유 그림 수.
+     '근거 줄(`srcLine`, 화면 N곳)': js/views.js와 js/app.js에서 srcLine을 부르는 곳의 수
  12. '빈 결과, 느린 응답, API 오류일 때 화면 글' 표의 글이 js/app.js, js/views.js, tools/build_site.mjs에 그대로 있음 ('…'은 그 자리에 들어가는 값)
 """
 import html
@@ -209,7 +210,10 @@ for m in re.finditer(r'^`(/[^`]*)`의 description: (.+)$', readme, re.M):
     got = html.unescape(got.group(1)).strip() if got else None
     check(got == m.group(2).strip(), f'{m.group(1)} description', f'실제: {got}')
 
-# 11. 첫 화면의 원문 페이지 링크 수(업종·질문·브랜드)와 공유 그림 수
+# 11. 첫 화면의 원문 페이지 링크 수(업종·질문·브랜드)와 공유 그림 수, 근거 줄을 부르는 곳의 수
+for m in re.finditer(r'근거 줄\(`srcLine`, 화면 (\d+)곳\)', readme):
+    used = sum(len(re.findall(r'(?<!function )\bsrcLine\(', (ROOT / 'js' / f).read_text(encoding='utf-8'))) for f in ('views.js', 'app.js'))
+    check(int(m.group(1)) == used, m.group(0), f'실제 {used}곳')
 for m in re.finditer(r'원문 페이지 링크 ([\d,]+)개\(업종 (\d+), 질문 (\d+), 브랜드 (\d+)\)', readme):
     got = [len(re.findall(rf'href="https://www\.genrank\.com/ko-kr/{k}/', home)) for k in 'cqe']
     want = [int(x.replace(',', '')) for x in m.groups()]

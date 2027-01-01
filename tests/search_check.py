@@ -291,7 +291,7 @@ with sync_playwright() as p:
         pg.keyboard.press('Escape')
         pg.wait_for_function("!document.querySelector('#sheet-root .sheet')")
     gs = pg.evaluate("(() => { const i = document.querySelector('.intro').getBoundingClientRect(); const s = document.querySelector('.home-search').getBoundingClientRect(); return [i.bottom, s.top]; })()")
-    check('시작 전 첫 화면: 소개(시작하기 버튼) 아래에 검색 칸', gs[1] >= gs[0], str(gs))
+    check('시작 전 첫 화면: 맨 위에 돋보기, 브랜드 주식 목록 아래에 검색 칸', gs[1] >= gs[0] and pg.locator('.intro .top-search').is_visible(), str(gs))
     pg.tap('.home-search')
     pg.wait_for_function(OPEN)
     pg.fill('#search-q', tname)

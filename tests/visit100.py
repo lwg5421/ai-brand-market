@@ -219,10 +219,12 @@ class Visitor:
     def spread(self):
         self.go('spread/')
         self.look('옮는 답')
-        opt = self.g.locator('main [data-action=pick]')
-        self.tap(opt.nth(self.i % min(5, opt.count())))
+        opt = self.g.locator('main [data-action=pick][aria-pressed=false]')  # 첫 화면에서 이미 산 답은 [취소]이므로 뺌
+        one = opt.nth(self.i % min(5, opt.count())).element_handle()
+        want = one.evaluate('(e) => [e.dataset.q, e.dataset.k]')
+        self.tap(one)
         self.g.wait_for_timeout(300)
-        return len(self.picks()) == 2
+        return want in [[p['s'], p['k']] for p in self.picks()]  # 첫 화면에서 산 질문이 여기에도 있으면 두 개가 되지 않고 이 답으로 바뀜
 
     def index_future(self):
         self.go('vix/')
