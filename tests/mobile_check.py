@@ -62,7 +62,7 @@ if Q:
 if (ROOT / '_site' / 'vix' / 'index.html').exists():
     PAGES.append(('지수', '/vix/'))
 if (ROOT / '_site' / 'spread' / 'index.html').exists():
-    PAGES.append(('옮는 답', '/spread/'))
+    PAGES.append(('따라가는 답', '/spread/'))
 SIZES = [(360, 780), (390, 844), (430, 932)]
 LAST_WEEK = datetime.date.fromisoformat(DATA['weeks'][-1])
 TUESDAY = (LAST_WEEK + datetime.timedelta(days=2)).isoformat() + 'T12:00:00+09:00'

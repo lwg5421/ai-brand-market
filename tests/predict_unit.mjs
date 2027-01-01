@@ -356,7 +356,7 @@ test('질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으�
   assert.equal(Q.churn(8).ch, 3, '지수에는 세 쌍 모두 바뀐 것으로 셈');
 });
 
-test('옮는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 다음 주 비율, 지금 옮겨 갈 보기', () => {
+test('따라가는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 다음 주 비율, 지금 따라갈 보기', () => {
   // 3주: A X→Y→Y, B Y→Y→Y, C Y→X→(재지 않음). 손으로 센 값은 아래 주석
   const { P } = setup([[0, 1, 1], [1, 1, 1], [1, 0, null]], WEEKS.slice(0, 3));
   const sp = P.spread();
@@ -374,7 +374,7 @@ test('옮는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 �
   assert.deepEqual(sb && [sb.o.name, sb.k, sb.from], ['X', 1, [0]]);
   assert.deepEqual(Q.spreading(Q.NEXT, 2).map((x) => [x.mi, x.o.name, x.k]), [[0, 'Y', 2]]);
 
-  // 이름만 다른 같은 답('폭설 (미스터리 영화)'와 '폭설')은 옮는 답으로 치지 않음
+  // 이름만 다른 같은 답('폭설 (미스터리 영화)'와 '폭설')은 따라가는 답으로 치지 않음
   const E2 = [{ id: 'c1:x', name: '폭설 (미스터리 영화)' }, { id: 'c1:y', name: '폭설' }];
   const q2 = { slug: 'q2', cat: 'c1', text: '질문 둘', answers: [], first: { e: E2, m: [steady, [1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1]] } };
   const M2 = { weeks: WEEKS, last: WEEKS.length - 1, catByKey: new Map([['c1', { key: 'c1', kind: 'core', name: '업종' }]]) };
@@ -382,7 +382,7 @@ test('옮는 답: 다른 AI 몇 곳이 지난주 먼저 말했는지로 나눈 �
   assert.equal(R.spreadOpt(R.market(q2, 0, R.NEXT), 1), null);
 });
 
-test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 시장(spreadHero)', () => {
+test('따라가는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 시장(spreadHero)', () => {
   // A는 0~5주 X, 6~8주 Y. B·C는 늘 Y → 6주 A 시장의 Y는 다른 AI 2곳이 먼저 말한 보기이고 맞음. 그 전 주들은 틀림
   const late = [0, 0, 0, 0, 0, 0, 1, 1, 1];
   const ys = [1, 1, 1, 1, 1, 1, 1, 1, 1];
@@ -392,7 +392,7 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   for (let T = 1; T <= P.LAST; T++) { const s = P.spreadOpt(P.market(q, 0, T), 1); if (s) opened.push([T, s.k]); }
   assert.ok(opened.length >= 2 && opened.every(([, k]) => k === 2), '6주까지 A 시장마다 Y는 다른 AI 2곳');
   assert.equal(c.bins[2].n, opened.length);
-  assert.equal(c.bins[2].win, 1, '6주에 A가 Y로 옮겨 와 한 번 맞음');
+  assert.equal(c.bins[2].win, 1, '6주에 A가 Y로 따라가 한 번 맞음');
   assert.ok(c.bins[2].px / c.bins[2].n >= 100 && c.bins[2].px / c.bins[2].n <= 9900);
   assert.equal(c.bins[1].win, 0, 'B·C 시장의 X(A만 말함)는 맞은 적 없음');
   // 데이터에 미리 센 값이 있고 규칙이 같으면 그것을 씀
@@ -413,13 +413,13 @@ test('옮는 답이 값에 들어 있는지(spreadCalib)와 첫 화면 맨 위 �
   const first = (a, b) => Predict.create({ DATA: { models: M4, questions: [q4, q6], categories: [{ key: 'c1', sector: a }, { key: 'c2', sector: b }] }, M: M0 }).spreadHero().q.slug;
   assert.deepEqual([first('people', 'services'), first('software', 'people'), first('people', 'content')], ['q6', 'q4', 'q4']);
 
-  // 지난주 기록(spreadRecord): 마지막 주 시장에서 고른 옮겨 갈 답이 그 주에 실제로 옮겨 갔는지
+  // 지난주 기록(spreadRecord): 마지막 주 시장에서 고른 따라갈 답이 그 주에 실제로 맞았는지
   assert.deepEqual(P4.spreadRecord(P4.LAST).bins[3], { k: 3, n: 1, win: 0 }, 'A는 마지막 주에도 X');
   const q5 = { slug: 'q5', cat: 'c1', text: '질문 다섯', answers: [], first: { e: E, m: [[0, 0, 0, 0, 0, 0, 0, 0, 1], ys, ys, ys] } };
   const P5 = Predict.create({ DATA: { models: M4, questions: [q5] }, M: M0 });
   const r5 = P5.spreadRecord(P5.LAST);
-  assert.deepEqual([r5.n, r5.win, r5.bins[3].win], [1, 1, 1], '마지막 주에 A가 Y로 옮겨 옴');
-  // 지난주에 옮겨 온 예(spreadCase): 혼자 X라던 A가 마지막 주에 Y로 바꾼 시장. 바뀌지 않았으면 없음
+  assert.deepEqual([r5.n, r5.win, r5.bins[3].win], [1, 1, 1], '마지막 주에 A가 Y로 따라감');
+  // 지난주에 따라간 예(spreadCase): 혼자 X라던 A가 마지막 주에 Y로 바꾼 시장. 바뀌지 않았으면 없음
   const c5 = P5.spreadCase();
   assert.deepEqual(c5 && [c5.q.slug, c5.mi, c5.now, c5.o.name, c5.k, c5.o.px > 0 && c5.o.px < 10000], ['q5', 0, ['X'], 'Y', 3, true]);
   assert.equal(P4.spreadCase(), null, 'A가 X를 지키면 예가 없음');
@@ -446,7 +446,7 @@ test('미리 센 값(data/pre.js)은 직접 센 값과 같고, 데이터나 규�
   const hero = (p) => { const h = p.spreadHero(p.NEXT); return h && [mk(h), h.o.k, h.k, h.now]; };
   const cas = (p) => { const c = p.spreadCase(); return c && [c.q.slug, c.mi, c.now, c.o.k, c.o.px, c.k]; };
   const view = (p) => ({ hero: hero(p), case: cas(p), spread: p.spread(), list: p.spreading(p.NEXT, 3).map((x) => [mk(x), x.o.k, x.k]), feat: p.featured(p.NEXT, 6, {}).map(mk) });
-  assert.deepEqual(view(P2), view(P), '맨 위 시장, 지난주의 예, 따라 말한 비율, 옮겨 갈 답, 보여 줄 시장이 같음');
+  assert.deepEqual(view(P2), view(P), '맨 위 시장, 지난주의 예, 따라 말한 비율, 따라갈 답, 보여 줄 시장이 같음');
   // 정말 미리 센 값을 읽는지: 값을 하나 바꿔 넣으면 그대로 나옴
   const odd = JSON.parse(JSON.stringify(pre)); odd.price[0][0] = 123456; odd.predict.spreading = [];
   assert.equal(Engine.createMarket(DATA, CFG, odd).price(DATA.stocks[0], 0), 123456);

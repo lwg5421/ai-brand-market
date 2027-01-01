@@ -294,7 +294,7 @@
       return CAL;
     }
 
-    /* ---------- 옮는 답 ---------- */
+    /* ---------- 따라가는 답 ---------- */
     // 그 주에 이 AI 말고 다른 AI 몇 곳이 그 브랜드를 첫 번째로 말했는지: Map(열쇠 → AI 수), '다른 답'은 세지 않음
     function othersSaid(q, mi, w) {
       const cnt = new Map();
@@ -305,7 +305,7 @@
       }
       return cnt;
     }
-    // 다른 AI가 먼저 말한 답은 옮겨 오는지: 주 w-1에 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다
+    // 다른 AI가 먼저 말한 답을 따라가는지: 주 w-1에 이 AI가 첫 번째로 말하지 않은 상위 10개 브랜드마다
     // 같은 주 다른 AI 몇 곳(k)이 그 브랜드를 첫 번째로 말했는지로 나눠, 주 w에 이 AI가 그 브랜드를 첫 번째로 말한 비율.
     // 두 주 모두 이 AI를 잰 경우만 셉니다. → { bins: [{ k, n, win }] (k = 0 ~ AI 수-1), weeks, n }
     let SPREAD = PREP && PREP.spread ? PREP.spread : null;
@@ -335,7 +335,7 @@
       SPREAD = { bins, weeks, n: bins.reduce((a, x) => a + x.n, 0) };
       return SPREAD;
     }
-    // 시장 mk에서 옮겨 올 만한 보기: 바로 앞 주에 이 AI는 첫 번째로 말하지 않았는데 다른 AI가 가장 많이 말한 이름 있는 보기
+    // 시장 mk에서 이 AI가 따라갈 만한 보기: 바로 앞 주에 이 AI는 첫 번째로 말하지 않았는데 다른 AI가 가장 많이 말한 이름 있는 보기
     // → { o, k, from: [다른 AI 번호], now: [이 AI의 그 주 첫 번째 답 이름] } 또는 null
     // 이 AI의 그 주 답이 '다른 답'이거나, 이름만 다른 같은 답('토스'와 '토스뱅크')으로 보일 수 있으면 null
     function spreadOpt(mk, min = 1) {
@@ -358,7 +358,7 @@
       for (let j = 0; j < models.length; j++) if (j !== mk.mi && (firstAt(mk.q, j, W) || []).includes(best.o.k)) from.push(j);
       return { o: best.o, k: best.k, from, now };
     }
-    // 지금 옮겨 갈 답: 목표 주 T의 시장 가운데 다른 AI min곳 이상이 먼저 말한 보기가 있는 곳 (다른 AI 수가 많은 순, 같으면 값이 높은 순)
+    // 지금 따라갈 답: 목표 주 T의 시장 가운데 다른 AI min곳 이상이 먼저 말한 보기가 있는 곳 (다른 AI 수가 많은 순, 같으면 값이 높은 순)
     // → [{ mk, q, mi, o, k, from, now }]
     const SPREADING = new Map();
     function spreading(T = NEXT, min = 3) {
@@ -381,7 +381,7 @@
       }
       return out.sort((x, y) => y.k - x.k || y.o.px - x.o.px || x.q.slug.localeCompare(y.q.slug) || x.mi - y.mi);
     }
-    // 첫 화면 맨 위 시장: 다른 AI가 가장 많이(되도록 모두) 먼저 말한 답이 아직 안 옮겨 온 시장 가운데 보기 이름이 깔끔하고(featured와 같은 조건)
+    // 첫 화면 맨 위 시장: 다른 AI가 가장 많이(되도록 모두) 먼저 말한 답을 이 AI는 아직 따라가지 않은 시장 가운데 보기 이름이 깔끔하고(featured와 같은 조건)
     // 그 보기 값이 지난 기록의 비율(spread)에 가장 가까운 것 → spreading()의 한 줄 또는 null.
     // '브랜드 증시'의 첫 질문이라, 답이 사고파는 브랜드인 업종(서비스, 앱, 제품)이 있으면 그 가운데서 고릅니다 (없으면 모든 업종)
     const BRAND_SECTORS = ['services', 'software', 'products'];
@@ -411,7 +411,7 @@
       HERO.set(T, best);
       return best;
     }
-    // 지난 기록: 목표 주 T의 시장(T 전의 답만으로 만든 값)에서 spreading(T, 3)으로 고른 옮겨 갈 답이 T에 실제 첫 번째 답이었는지.
+    // 지난 기록: 목표 주 T의 시장(T 전의 답만으로 만든 값)에서 spreading(T, 3)으로 고른 따라갈 답이 T에 실제 첫 번째 답이었는지.
     // → { T, n, win, bins: [{ k, n, win }] } (재지 않은 시장은 뺌). 마지막 주는 데이터 파일에 미리 세어 둔 값을 씀
     const SPREC = new Map();
     if (PRE_STATS && PRE_STATS.spreadRecord && PRE_STATS.spreadRecord.T === LAST) SPREC.set(LAST, PRE_STATS.spreadRecord);
@@ -430,7 +430,7 @@
       SPREC.set(T, out);
       return out;
     }
-    // 지난주에 실제로 옮겨 온 예 하나: 목표 주 T 전의 답만 보고 고른 옮겨 갈 답(spreading) 가운데, 혼자 다른 답을 하던 AI가 T에 그 답으로 바꾼 것.
+    // 지난주에 실제로 따라간 예 하나: 목표 주 T 전의 답만 보고 고른 따라갈 답(spreading) 가운데, 혼자 다른 답을 하던 AI가 T에 그 답으로 바꾼 것.
     // 먼저 말한 다른 AI가 많은 것, 사고파는 브랜드 업종, 첫 화면 맨 위 시장과 같은 AI, 값이 낮았던 것 순서. 앞뒤 답이 하나씩이고 이름이 짧은 것만 (한 번에 읽히게)
     // → { mk, q, mi, o, k, from, now } 또는 null
     const CASE = new Map();
@@ -450,7 +450,7 @@
       CASE.set(T, best);
       return best;
     }
-    // 옮는 답이 값에 이미 들어가 있는지: 지난 주들의 시장을 그때까지의 답만으로 다시 매겨, 다른 AI k곳이 먼저 말한 보기(spreadOpt)의
+    // 따라가는 답이 값에 이미 들어가 있는지: 지난 주들의 시장을 그때까지의 답만으로 다시 매겨, 다른 AI k곳이 먼저 말한 보기(spreadOpt)의
     // 수(n), 값의 합(px), 실제로 맞은 수(win)를 k마다 셉니다 (calibration()과 같은 정산) → { bins: [{ k, n, px, win }], weeks }
     let SPCAL = PRE_STATS && PRE_STATS.spreadCalib && Array.isArray(PRE_STATS.spreadCalib.bins) ? PRE_STATS.spreadCalib : null;
     function spreadCalib() {
@@ -739,7 +739,7 @@
     const duels = () => { const picks = load(); return duelLoad().list.map((d) => duelResult(d, picks)); };
 
     // 첫 화면을 열 때마다 시장 천여 개를 훑지 않게, 사이트를 만들 때 미리 세어 두는 것 (tools/build_site.mjs → data/pre.js):
-    // 따라 말한 비율, 첫 화면 맨 위 시장, 지난주에 옮겨 온 예, 이번 주 옮겨 갈 답, 보여 줄 만한 시장의 순서. 시장은 [질문 번호, AI 번호]로 적습니다.
+    // 따라 말한 비율, 첫 화면 맨 위 시장, 지난주에 따라간 예, 이번 주 따라갈 답, 보여 줄 만한 시장의 순서. 시장은 [질문 번호, AI 번호]로 적습니다.
     function pre() {
       const at = (x) => { const m = x.mk || x; return [QS.indexOf(m.q), m.mi]; };
       const h = spreadHero(NEXT);

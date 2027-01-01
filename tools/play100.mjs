@@ -51,7 +51,7 @@ const STYLES = [
   ['세 종목에 몰빵', { frac: 0.9, big: 1, pick: (p, w, L) => shuffle(L, p.r).slice(0, 3) }],
   ['오르면 팔고 내리면 버리기', { stop: 1, keep: 1, pick: (p, w, L) => shuffle(L, p.r).slice(0, p.n) }],
   ['새로 상장한 종목', { pick: (p, w, L) => shuffle(w ? L.filter((s) => !M.isListed(s, w - 1)) : L, p.r).slice(0, p.n) }],
-  ['AI 답이 옮겨 올 종목', { pick: (p, w, L) => { const n = new Map(); if (w >= 2) for (const x of PD.spreading(w + 1, 3)) if (x.o.id) n.set(x.o.id, (n.get(x.o.id) || 0) + x.k); return top(L.filter((s) => n.has(s.id)), (s) => n.get(s.id), p.n); } }],
+  ['AI가 따라갈 종목', { pick: (p, w, L) => { const n = new Map(); if (w >= 2) for (const x of PD.spreading(w + 1, 3)) if (x.o.id) n.set(x.o.id, (n.get(x.o.id) || 0) + x.k); return top(L.filter((s) => n.has(s.id)), (s) => n.get(s.id), p.n); } }],
   ['지정가로만 사기', { limit: 1, keep: 1, pick: (p, w, L) => shuffle(L, p.r).slice(0, p.n) }],
   ['예약 주문으로만 사기', { next: 1, keep: 1, pick: (p, w, L) => shuffle(L, p.r).slice(0, p.n) }],
   ['지금 오르는 종목 쫓아가기', { chase: 1, pick: (p, w, L) => shuffle(L, p.r).slice(0, p.n) }],

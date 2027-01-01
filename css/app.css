@@ -344,6 +344,7 @@ a.row:active, button.row:active { background: var(--press); }
 .stock-chg { margin: 0; font-weight: 600; }
 .stock-when { color: var(--ink-3); font-weight: 500; margin-left: 4px; }
 .stock-why { margin: 10px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.5; }
+.stock-why span { display: block; } /* 문장마다 한 줄 */
 .stock-chg .stock-when:first-child { margin-left: 0; }
 .chart-wrap { background: var(--surface); padding: 0 20px 16px; margin-bottom: 10px; }
 .chart { display: block; width: 100%; height: auto; touch-action: pan-y; }
@@ -842,7 +843,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   .cta-facts dt { color: var(--ink-2); }
   .cta-facts dd { margin: 0; font-weight: 700; }
 
-  /* 왼쪽 메뉴 아랫묶음: 오늘의 5문제, AI끼리 옮는 답, AI 변덕 지수 */
+  /* 왼쪽 메뉴 아랫묶음: 오늘의 5문제, AI끼리 따라가는 답, AI 변덕 지수 */
   .tabbar .side-links { display: grid; gap: 2px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   /* 왼쪽 메뉴 아래: 내 자산 요약, 출처 */
   .tabbar .tab-foot { display: grid; align-content: end; gap: 14px; min-height: 125px; margin-top: auto; } /* 자산 칸이 늦게 채워져도 밀리지 않게 */
@@ -1695,7 +1696,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 
 /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
 /* 보기는 호가창처럼 줄로: 이름, 꼬리표, 게임 가격. 카드 격자로 두지 않습니다. */
-/* 휴대폰 첫 화면 차례: 예측 → 브랜드 주식과 대장주 → 옮는 답, 변덕 지수, 시황 → 나머지. PC는 두 칸이 나란히라 그대로 */
+/* 휴대폰 첫 화면 차례: 예측 → 브랜드 주식과 대장주 → 따라가는 답, 변덕 지수, 시황 → 나머지. PC는 두 칸이 나란히라 그대로 */
 @media (max-width: 1023.98px) {
   .cols.home { display: flex; flex-direction: column; }
   .cols.home > div { display: contents; }
@@ -1872,6 +1873,7 @@ details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(22
 .intro .intro-top .intro-brand { margin: 0; }
 .intro-top .icon-btn { margin: -10px -10px -10px 0; }
 .intro p.intro-say { color: var(--ink-2); font-size: var(--fs-md); line-height: 1.5; letter-spacing: -0.02em; }
+.intro-say strong, .predict .sec-sub strong { color: var(--ink); font-weight: 700; }
 .vix-chg { font-weight: 700; }
 .vix-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0 0; }
 .vix-now strong { font-size: 40px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
@@ -1891,7 +1893,7 @@ details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(22
 .vb-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ai); }
 .vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
-/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대 6줄(이름, 막대, 비율), 지난주의 예, 이번 주 옮겨 갈 답 */
+/* AI끼리 따라가는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대 6줄(이름, 막대, 비율), 지난주의 예, 이번 주 따라갈 답 */
 .sp-lead { margin: 0; font-size: var(--fs-lg); font-weight: 700; line-height: 1.5; letter-spacing: -0.02em; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .sp-axis { display: flex; justify-content: space-between; gap: 12px; margin: var(--gap-step) 0 0; color: var(--ink-3); font-size: var(--fs-sm); }
 .sp-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
@@ -1913,7 +1915,7 @@ details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(22
 .sp-who { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.45; word-break: keep-all; }
 .sp-who strong { color: var(--ink); font-weight: 700; }
 .sp-buy { width: 100%; }
-/* 보기 이름 바로 뒤의 꼬리표: '다른 답'의 '그 밖의 브랜드', 옮겨 갈 답 목록의 '다른 AI 5곳의 답'. 좁은 휴대폰에서는 이름 아래로 (이름이 한 글자씩 꺾이지 않게) */
+/* 보기 이름 바로 뒤의 꼬리표: '다른 답'의 '그 밖의 브랜드', 따라갈 답 목록의 '다른 AI 5곳의 답'. 좁은 휴대폰에서는 이름 아래로 (이름이 한 글자씩 꺾이지 않게) */
 @media (max-width: 359.98px) {
   .pd-opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-content: center; line-height: 1.3; }
   .pd-opt > .pd-go, .pd-opt > .pd-px { grid-area: 1 / 2 / span 2; align-self: center; }

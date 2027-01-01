@@ -82,7 +82,7 @@ add('값 검사 (비교 표)', String.raw`지난 \d+주 검사: 3,000원대 보�
 add('값 검사 (자세히)', String.raw`지난 \d+주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 \d+%, 3,000원대 \d+%, 5,000원대 \d+%, 7,000원대 \d+%, 9,000원대 \d+%였습니다\(보기 [\d,]+개\)`,
   `지난 ${cal.weeks}주 시장을 그때까지의 답만으로 다시 만들어 보면 값대마다 실제로 맞은 비율이 1,000원대 ${bin(1)}%, 3,000원대 ${bin(3)}%, 5,000원대 ${bin(5)}%, 7,000원대 ${bin(7)}%, 9,000원대 ${bin(9)}%였습니다(보기 ${num(cal.bins.reduce((a, b) => a + b.n, 0))}개)`);
 
-// 첫 화면 카드 (predictHero = heroMarket: 옮겨 갈 답이 있는 시장, 없으면 featured 첫째)
+// 첫 화면 카드 (predictHero = heroMarket: 따라갈 답이 있는 시장, 없으면 featured 첫째)
 const hero = V.heroMarket();
 if (hero) {
   const ai = V.aiName(hero.mi);
@@ -169,46 +169,46 @@ add('연습 시작 주', String.raw`\d+월 \d+일 주로 돌아가`, `${ps} 주�
 const tour = M.stockById.get('services-restaurant-brands:맘스터치');
 if (tour) add("종목 화면 '샀다면' 날", String.raw`\d+월 \d+일에 100만 원어치 샀다면`, `${V.weekDate(M.weeks.find((_, w) => M.price(tour, w) != null))}에 100만 원어치 샀다면`);
 
-// AI끼리 옮는 답 (PD.spread): 지난주 다른 AI 몇 곳이 먼저 말했는지로 나눈 다음 주 비율, 첫 화면 '이번 주 옮겨 갈 답'의 첫째
+// AI끼리 따라가는 답 (PD.spread): 지난주 다른 AI 몇 곳이 먼저 말했는지로 나눈 다음 주 비율, 첫 화면 '이번 주 따라갈 답'의 첫째
 const sp = PD.spread();
 const sb = sp.bins.filter((b) => b.n >= 50);
 if (sb.length >= 3) {
   const sr = (b) => Math.round((b.win / b.n) * 100);
   const top = sb[sb.length - 1];
-  add('옮는 답 (둘째 문단)', String.raw`이렇게 다른 AI \d+곳이 모두 먼저 말한 브랜드는 아직 말하지 않은 AI도 다음 주 \d+%가 먼저 말했고, 아무도 말하지 않은 브랜드는 \d+%였습니다\(GenRank\.com 주간 비교 \d+번, \(질문, AI, 브랜드\) [\d,]+건`,
+  add('따라가는 답 (둘째 문단)', String.raw`이렇게 다른 AI \d+곳이 모두 먼저 말한 브랜드는 아직 말하지 않은 AI도 다음 주 \d+%가 먼저 말했고, 아무도 말하지 않은 브랜드는 \d+%였습니다\(GenRank\.com 주간 비교 \d+번, \(질문, AI, 브랜드\) [\d,]+건`,
     `이렇게 다른 AI ${top.k}곳이 모두 먼저 말한 브랜드는 아직 말하지 않은 AI도 다음 주 ${sr(top)}%가 먼저 말했고, 아무도 말하지 않은 브랜드는 ${sr(sb[0])}%였습니다(GenRank.com 주간 비교 ${sp.weeks}번, (질문, AI, 브랜드) ${num(sp.n)}건`);
-  // 지난주에 실제로 옮겨 온 예 (PD.spreadCase, 첫 화면 '지난주에 실제로 옮겨 온 답'과 같은 것)
+  // 지난주에 실제로 따라간 예 (PD.spreadCase, 첫 화면 '지난주에 실제로 따라간 답'과 같은 것)
   const cs = PD.spreadCase(LAST);
   if (cs) {
     const ai = DATA.models[cs.mi].name;
-    add('지난주에 옮겨 온 예', String.raw`\d+월 \d+일 주 ‘[^’]+’에 다른 AI \d+곳은(?: 모두)? .+?, .+?만 .+?[을를] 먼저 말했습니다\. 그때까지의 답으로 매긴 '다음 주 .+?[은는] .+?'의 값은 [\d,]+원\. \d+월 \d+일 주, .+?도 .+?[을를] 먼저 말해 1만 원이 됐습니다`,
+    add('지난주에 따라간 예', String.raw`\d+월 \d+일 주 ‘[^’]+’에 다른 AI \d+곳은(?: 모두)? .+?, .+?만 .+?[을를] 먼저 말했습니다\. 그때까지의 답으로 매긴 '다음 주 .+?[은는] .+?'의 값은 [\d,]+원\. \d+월 \d+일 주, .+?도 .+?[을를] 먼저 말해 1만 원이 됐습니다`,
       `${wd(LAST - 1)} 주 ‘${cs.q.text}’에 다른 AI ${cs.k}곳은${cs.k === N_AI - 1 ? ' 모두' : ''} ${cs.o.name}, ${ai}만 ${josa(cs.now.join('·'), '을', '를')} 먼저 말했습니다. 그때까지의 답으로 매긴 '다음 주 ${josa(ai, '은', '는')} ${cs.o.name}'의 값은 ${won(cs.o.px)}. ${wd(LAST)} 주, ${ai}도 ${josa(cs.o.name, '을', '를')} 먼저 말해 1만 원이 됐습니다`);
   }
-  add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
+  add('따라가는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
   // 첫 화면 단서는 비율을 '10번 중 몇 번'으로 적음 (js/views.js pdClue), 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (pdSpread)
   const sh = PD.spreadHero(PD.NEXT);
   if (sh) add('첫 화면 단서 문장', String.raw`「지난주 답은 [^」]+ 다른 AI를 따라갔어요\.」`,
     `「지난주 답은 ${sh.now.join('·')}, 다른 AI ${sh.k}곳은 ${sh.k === N_AI - 1 ? '모두 ' : ''}${josa(sh.o.name, '이었', '였')}어요. 이럴 때 10번 중 ${Math.round(sr(sp.bins.find((b) => b.k === sh.k)) / 10)}번은 다른 AI를 따라갔어요.」`);
   add('첫 화면 단서의 비율', String.raw`\d+%는 '10번 중 \d+번'`, `${sr(top)}%는 '10번 중 ${Math.round(sr(top) / 10)}번'`);
   const two = sp.bins.find((b) => b.k === 2);
-  if (two) add('업종 카드의 옮는 답 비율', String.raw`「다른 AI 2곳은 지난주 ○○부터 말했어요\. … 따라 말한 비율은 \d+%예요」`, `「다른 AI 2곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 ${sr(two)}%예요」`);
-  for (const b of sp.bins) add(`옮는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);
-  // 지난주 기록(PD.spreadRecord): 마지막 측정 전의 답만으로 고른 옮겨 갈 답이 실제로 옮겨 갔는지
+  if (two) add('업종 카드의 따라가는 답 비율', String.raw`「다른 AI 2곳은 지난주 ○○부터 말했어요\. … 따라 말한 비율은 \d+%예요」`, `「다른 AI 2곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 ${sr(two)}%예요」`);
+  for (const b of sp.bins) add(`따라가는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);
+  // 지난주 기록(PD.spreadRecord): 마지막 측정 전의 답만으로 고른 따라갈 답이 실제로 맞았는지
   const rec = PD.spreadRecord(LAST);
   const rt = rec && [...rec.bins].reverse().find((b) => b.n >= 10);
   const any = Math.round((sp.bins.reduce((x, y) => x + y.win, 0) / sp.n) * 100); // 화면의 '아무 브랜드나 골랐다면 N%'와 같은 셈
   if (rec && rec.n && rt) {
-    add('옮는 답 지난주 기록', String.raw`\d+월 \d+일 주 측정 전의 답만 보고 고른 옮겨 갈 답은 [\d,]+개 가운데 [\d,]+개\(\d+%\)가 맞았고, 아무 브랜드나 고르면 \d+%입니다`,
-      `${wd(LAST)} 주 측정 전의 답만 보고 고른 옮겨 갈 답은 ${num(rec.n)}개 가운데 ${num(rec.win)}개(${Math.round((rec.win / rec.n) * 100)}%)가 맞았고, 아무 브랜드나 고르면 ${any}%입니다`);
-    add('옮는 답 지난주 기록 (가장 많이 몰린 답)', String.raw`지난주에는 다른 AI \d+곳(?: 모두가|이) 먼저 말한 답 [\d,]+개 가운데 [\d,]+개가 맞았습니다`,
+    add('따라가는 답 지난주 기록', String.raw`\d+월 \d+일 주 측정 전의 답만 보고 고른 따라갈 답은 [\d,]+개 가운데 [\d,]+개\(\d+%\)가 맞았고, 아무 브랜드나 고르면 \d+%입니다`,
+      `${wd(LAST)} 주 측정 전의 답만 보고 고른 따라갈 답은 ${num(rec.n)}개 가운데 ${num(rec.win)}개(${Math.round((rec.win / rec.n) * 100)}%)가 맞았고, 아무 브랜드나 고르면 ${any}%입니다`);
+    add('따라가는 답 지난주 기록 (가장 많이 몰린 답)', String.raw`지난주에는 다른 AI \d+곳(?: 모두가|이) 먼저 말한 답 [\d,]+개 가운데 [\d,]+개가 맞았습니다`,
       `지난주에는 다른 AI ${rt.k}곳${rt.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답 ${num(rt.n)}개 가운데 ${num(rt.win)}개가 맞았습니다`);
   }
-  // 첫 화면 '이번 주 옮겨 갈 답' 첫째 (spreadList는 맨 위 질문과 같은 시장을 뺍니다)
+  // 첫 화면 '이번 주 따라갈 답' 첫째 (spreadList는 맨 위 질문과 같은 시장을 뺍니다)
   const ex = V.spreadList(Math.min(3, top.k), 1)[0];
-  if (ex) add('이번 주 옮겨 갈 답 (첫째)', String.raw`\[[^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);
+  if (ex) add('이번 주 따라갈 답 (첫째)', String.raw`\[[^\]]+ [\d,]+원\]처럼 바로 삽니다`, `[${ex.o.name} ${won(ex.o.px)}]처럼 바로 삽니다`);
   const sc = PD.spreadCalib();
   const cb = sc.bins[top.k];
-  if (cb && cb.n) add('옮는 답 값 검사', String.raw`지난 \d+주 다른 AI \d+곳이 먼저 말한 보기는 평균 [\d,]+원, 실제로 \d+%가 맞았습니다\([\d,]+건`,
+  if (cb && cb.n) add('따라가는 답 값 검사', String.raw`지난 \d+주 다른 AI \d+곳이 먼저 말한 보기는 평균 [\d,]+원, 실제로 \d+%가 맞았습니다\([\d,]+건`,
     `지난 ${sc.weeks}주 다른 AI ${top.k}곳이 먼저 말한 보기는 평균 ${won(Math.round(cb.px / cb.n))}, 실제로 ${Math.round((cb.win / cb.n) * 100)}%가 맞았습니다(${num(cb.n)}건`);
 }
 
