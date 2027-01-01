@@ -144,7 +144,7 @@ class Visitor:
                                   'dim': [f"{t['t']} {t['ratio']}" for t in m['text'] if t['ratio'] < t['need']][:3]})
 
     def buy_stock(self):
-        self.tap('.cta-bar a.btn.rise')          # 처음 사는 사람: 닉네임 창 없이 사기 창, 100만 원어치쯤 들어 있음
+        self.tap('.cta-bar a.btn.buy')           # 처음 사는 사람: 닉네임 창 없이 사기 창, 100만 원어치쯤 들어 있음
         self.g.wait_for_selector('#trade-go:not([disabled])')
         self.tap('#trade-go')
         self.g.wait_for_function("() => !document.querySelector('#trade-go') || /샀/.test(document.body.innerText)", timeout=8000)

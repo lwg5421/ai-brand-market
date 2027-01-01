@@ -388,8 +388,6 @@
     const next = tmp.firstElementChild;
     svg.replaceWith(next);
     bindStockChart(next, cs, isLive);
-    const rg = app.querySelector('[data-slot="stock-range"]');
-    if (rg) rg.innerHTML = V.stockRanges(V.priceSeries(s, LAST), now, all);
     const tb = !isLive && document.getElementById('tbl');
     if (tb) tb.innerHTML = V.candleTable(cs); // 표의 이번 주 줄도 지금 값으로
   }
@@ -925,7 +923,7 @@
         </ul>
         <p class="order-when" id="o-when" aria-live="polite"></p>
         <p class="form-error" id="order-err" role="alert"></p>
-        <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="order-go" disabled>${isLimit ? '지정가 주문 걸기' : '예약 걸기'}</button>
+        <button class="btn block${isBuy ? ' buy' : ''}" type="submit" id="order-go" disabled>${isLimit ? '지정가 주문 걸기' : '예약 걸기'}</button>
       </form>`;
     let cleanup = null;
     openSheet(html, (sheet) => {
@@ -1161,7 +1159,7 @@
           <li><span>주문 뒤 가격${V.info('after')}</span><strong class="num" id="after">–</strong></li>` : ''}
         </ul>
         <p class="form-error" id="trade-err" role="alert"></p>
-        <button class="btn block ${isBuy ? 'rise' : 'fall'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
+        <button class="btn block${isBuy ? ' buy' : ''}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
     };
 
     const p0 = nowPx();
@@ -1908,7 +1906,7 @@
   /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js): 이 기기에만 저장, 1,000만 원 자산과 따로 ---------- */
 
   const PD = V.PD;
-  // 보기를 누르면 고름(같은 보기를 다시 누르면 취소). 시작(닉네임) 전에도 됩니다.
+  // 보기를 누르면 고름(산 줄은 [취소]). 시작(닉네임) 전에도 됩니다.
   function pickAnswer(el) {
     if (!PD || el.disabled) return;
     const slug = el.dataset.q, mi = Number(el.dataset.m), k = el.dataset.k;
@@ -1926,13 +1924,13 @@
       const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
-      // 첫 화면·업종 화면의 카드는 고른 줄의 [사기]가 '샀어요'로, 보기 바로 아래 칸이 결과 날과 할 일로 바로 바뀌므로 알림으로 화면을 가리지 않음
+      // 첫 화면·업종 화면의 카드는 고른 줄에 '샀어요'가 붙고, 보기 바로 아래 칸이 결과 날과 할 일로 바로 바뀌므로 알림으로 화면을 가리지 않음
       if (d || !el.closest('.predict')) toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
         : `‘${p.n}’ ${won(p.px)}에 샀어요. 결과는 ${V.pdMonday()}에 나와요`);
     }
     afterPredict();
   }
-  // AI 변덕 지수 선물: 다음 측정의 지수가 지금 지수보다 오를지 내릴지 (이 기기에만, PD.vixChoose). 같은 쪽을 다시 누르면 취소.
+  // AI 변덕 지수 선물: 다음 측정의 지수가 지금 지수보다 오를지 내릴지 (이 기기에만, PD.vixChoose). 산 쪽은 [취소].
   function pickVix(el) {
     if (!PD || el.disabled) return;
     const T = V.pdTarget();
@@ -1976,7 +1974,7 @@
     b.setAttribute('aria-pressed', String(on));
     b.classList.toggle('is-swap', !!cur && !on);
     const t = b.querySelector('.pd-buy');
-    if (t) t.textContent = on ? V.PD_DONE : cur ? V.PD_SWAP : V.PD_GO;
+    if (t) t.textContent = on ? V.PD_UNDO : cur ? V.PD_SWAP : V.PD_GO;
   }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
@@ -1988,11 +1986,7 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       markPick(b, p);
     });
-    // 산 뒤에는 보기 위 규칙 줄이 '샀어요. 다시 누르면 취소돼요.'로 바뀜
-    app.querySelectorAll('.predict .pd-lead').forEach((e) => {
-      const b = e.parentElement.querySelector('.pd-opt[aria-pressed="true"]');
-      e.innerHTML = V.pdLead(b ? PD.pickOf(s, b.dataset.q, DATA.models[Number(b.dataset.m)].id, wk) : null);
-    });
+    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.innerHTML = V.pdLead(); }); // 미리 그린 HTML은 시간을 모르므로 결과 나오는 날을 다시 적음
     markDuels(s, wk);
     markDaily();
     afterVix();
@@ -2171,7 +2165,7 @@
 
   // 오늘의 5문제 버튼: 오늘 풀던 중이면 '이어 풀기', 다 풀었으면 맞힌 수, 이틀 넘게 이어 풀었으면 그 날 수 (다시 올 이유가 버튼에 보이게)
   function markDaily() {
-    const btns = app.querySelectorAll('[data-action="pd-try"]');
+    const btns = app.querySelectorAll('button[data-action="pd-try"]'); // 왼쪽 메뉴의 링크는 이름 그대로
     if (!btns.length || !PD) return;
     const s = dailyLoad(), today = dayKey(), r = s.days[today];
     const m = r && r.w === M.weeks[PD.LAST] && typeof r.m === 'string' ? r.m : '';
@@ -3134,7 +3128,7 @@
     else if (a === 'quick-buy') quickBuy(el);
     else if (a === 'pick') pickAnswer(el);
     else if (a === 'vix-pick') pickVix(el);
-    else if (a === 'pd-try') openPredictTry(el);
+    else if (a === 'pd-try') { ev.preventDefault(); openPredictTry(el); } // 왼쪽 메뉴에서는 링크(?daily=1)
     else if (a === 'pd-cal') addCalendar(el);
     else if (a === 'pd-share') sharePredict();
     else if (a === 'sp-share') shareSpread();

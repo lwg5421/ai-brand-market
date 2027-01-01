@@ -158,9 +158,10 @@ check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HT
 check('class="intro-when"' in home_html, "첫 화면 HTML에 누가 언제 여는지 한 줄이 들어 있음")
 check("오늘의 5문제 풀기" in home_html, "첫 화면 HTML에 '오늘의 5문제 풀기' 버튼")
 check("값은 이 AI의 최근 첫 번째 답으로" not in home_html.split('id="predict"')[1].split("</section>")[0],
-      "첫 화면 예측 카드에는 값 설명 줄을 두지 않음(ⓘ에), 보기·단서·지난 답만")
+      "첫 화면 예측 카드에는 값 설명 줄을 두지 않음(ⓘ에), 보기와 한 문장만")
 check('id="report-title"' in home_html and home_html.count('class="rep"') >= 2, "첫 화면 HTML에 '이번 주 시황'(데이터에서 찾은 사실)이 들어 있음")
-check(home_html.count('class="row-buy"') >= 3 and '#buy"' in home_html, "첫 화면 HTML '이번 주 대장주'에 종목마다 [사기]")
+_rb = re.findall(r'<span class="row-name">([^<]+)</span>.*?<a class="row-buy" href="[^"]+#buy"><span class="visually-hidden">([^<]+) </span><span class="num">[\d,]+원</span>에 사기</a>', home_html, re.S)
+check(len(_rb) >= 3 and len(_rb) == home_html.count('class="row-buy"') and all(a == b for a, b in _rb), f"첫 화면 HTML '업종 1위 대장주' {len(_rb)}줄마다 값이 적힌 버튼 [N원에 사기], 읽어 주는 이름은 그 종목")
 def _sec_links(h, sec_id):
     i = h.find(f'id="{sec_id}"')
     if i < 0:
@@ -282,9 +283,10 @@ if _QF:
     _hm = next((i for i, m in enumerate(_models) if f"<strong>{html_lib.escape(_names[m])}</strong>의 첫 번째 답은?" in _pd), None)
     check(_hq is not None and _hm is not None, "첫 화면 'AI의 답 맞히기'에 질문과 AI 이름이 있음")
     if _hq is not None and _hm is not None:
+        # 보기 아래에는 한 문장만: 다른 AI가 먼저 말한 답이 있으면 단서(아래에서 데이터와 견줌), 없으면 이 AI의 지난 답
         _pt = re.search(r'<p class="pd-past-say">(.*?)</p>', _pd, re.S)
         _pt = html_lib.unescape(re.sub(r"<[^>]+>", "", _pt.group(1))) if _pt else ""
-        check(_past_ok(_hq, _hm, _pt), f"첫 화면 'AI의 답 맞히기'의 지난 답 문장이 데이터와 같음 ({_pt})")
+        check(("pd-clue" in _pd) != bool(_pt) and (not _pt or _past_ok(_hq, _hm, _pt)), f"첫 화면 'AI의 답 맞히기'의 보기 아래에는 단서나 지난 답 가운데 한 문장만 ({_pt or '단서'})")
     # 소개 한 줄: 9주 동안 주마다 센 바뀐 비율 (10개 중 몇 개꼴)
     _sn = _sch = 0
     for _w in range(1, _last + 1):
@@ -401,11 +403,11 @@ if _QF:
         _prev = _at(_q, _mi, _last) if _q else None
         _cnt = sum(1 for _j in range(len(_models)) if _j != _mi and _k in (_at(_q, _j, _last) or set())) if _q else 0
         _sok = _sok and _prev is not None and _k not in _prev and _cnt >= 3
-        # 줄의 글과 버튼: 'AI 이름, 지난주 답에서 새 답으로?', [새 답 | 다른 AI N곳의 답 | 값]
+        # 줄의 글과 버튼: 'AI 이름, 지난주 답에서 새 답으로?', [새 답 | 다른 AI N곳의 답 | N원에 사기], 읽어 주는 글에는 어느 AI의 답인지까지
         _row = re.search(r'<p class="sp-who"><strong>([^<]+)</strong>, ([^<]*)에서 ([^<]*?)(?:으로|로)\?</p>\s*<button class="pd-opt sp-buy" type="button" data-action="pick" data-q="' + re.escape(_slug) + f'" data-m="{_m}"'
-                         + r'[^>]*><span class="pd-name">([^<]*)</span><small class="pd-tag ai">다른 AI (\d+)곳의 답</small>', _sp)
+                         + r'[^>]*><span class="visually-hidden">다음 주 ([^<]*)의 첫 번째 답 </span><span class="pd-name">([^<]*)</span><small class="pd-tag ai">다른 AI (\d+)곳의 답</small>', _sp)
         _rt = [html_lib.unescape(x) for x in _row.groups()] if _row else None
-        _sok = _sok and bool(_rt) and _rt[0] == _names[_models[_mi]] and all(_name(_q, x) in _rt[1] for x in _prev) and _rt[2] == _rt[3] == _name(_q, _k) and int(_rt[4]) == _cnt
+        _sok = _sok and bool(_rt) and _rt[0] == _rt[3] == _names[_models[_mi]] and all(_name(_q, x) in _rt[1] for x in _prev) and _rt[2] == _rt[4] == _name(_q, _k) and int(_rt[5]) == _cnt
     check(len(_sbtn) >= 1 and _sok, f"'이번 주 옮겨 갈 답' {len(_sbtn)}개: 그 AI는 지난주 그 브랜드를 첫 번째로 말하지 않았고 다른 AI 3곳 이상은 말함 (줄에 적은 AI 수와 답이 데이터와 같음)")
     # 옮는 답 페이지 /spread/: 따로 열리는 주소, 제목·설명·공유 그림이 이 사실이고, 막대와 옮겨 갈 답이 데이터와 같음
     _spf = ROOT / "_site" / "spread" / "index.html"
@@ -445,13 +447,13 @@ if _QF:
     # 견줄 기준: 같은 데이터에서 아무 브랜드나 골랐을 때 맞은 비율
     _any = _spc(_stot, sum(w for _, w in _sb.values()))
     check((home_html + _sph).count(f"아무 브랜드나 골랐다면 {_any}%예요.") == 2, f"지난주 기록 옆에 '아무 브랜드나 골랐다면 {_any}%예요'가 첫 화면·/spread/에, 데이터에서 따로 센 비율과 같음")
-    # 첫 화면 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '지난주 답', 다른 AI가 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답'
+    # 첫 화면 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '이 AI의 최근 답', 다른 AI가 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답'
     _hero = home_html[home_html.find('id="predict"'):]
     _hero = _hero[:_hero.find("</section>")]
     _hb = re.findall(r'<button class="pd-opt" type="button" data-action="pick" data-q="([^"]+)" data-m="(\d+)" data-k="([^"]+)"[^>]*>(.*?)</button>', _hero, re.S)
     _hq = next((q for q in _QF if _hb and q["slug"] == _hb[0][0]), None)
     _dgot, _dwant = [], []
-    if _hq and "pd-sp-who" in _hero:
+    if _hq and "pd-clue" in _hero:
         _mi = int(_hb[0][1])
         _said = [_at(_hq, j, _last) or set() for j in range(len(_models))]
         _named = {html_lib.unescape(b[2]) for b in _hb} - {"x"}
@@ -462,26 +464,27 @@ if _QF:
             _oth[_k] = 0 if _k == "x" or _mi in _who else len(_who)  # '다른 답'과 이 AI가 이미 한 답은 옮겨 갈 답이 아님
             _dwant.append([int(_mi in _who), 0])
             _d = re.search(r'<small class="pd-tag ai">다른 AI (\d+)곳의 답</small>', _b[3])
-            _dgot.append([_b[3].count('<small class="pd-tag">지난주 답</small>'), int(_d.group(1)) if _d else 0])
+            _dgot.append([_b[3].count('<small class="pd-tag">이 AI의 최근 답</small>'), int(_d.group(1)) if _d else 0])
         _best = max(_oth, key=_oth.get)
         _dwant[[html_lib.unescape(b[2]) for b in _hb].index(_best)][1] = _oth[_best]
-    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄: '지난주 답'과, 가장 많은 다른 AI가 먼저 말한 답 하나에만 '다른 AI N곳의 답', 데이터와 같음 (화면 {_dgot}, 데이터 {_dwant})")
-    # 보기 바로 아래 단서: 다른 AI가 가장 많이 먼저 말한 보기와 그 수, 그럴 때 따라 말한 비율이 데이터와 같음. 규칙 한 줄은 보기 위에
-    _cl = re.search(r'<p class="pd-sp-who"><span>다른 AI (\d+)곳은( 모두)? <strong>([^<]+)</strong>(?:이라고|라고) 답했어요\.</span> <span>이럴 때 <strong>(\d+)%</strong>는 다음 주 따라 답했어요\.</span></p>', _hero)
+    check(_hb and _dgot == _dwant, f"첫 화면 보기 줄: '이 AI의 최근 답'과, 가장 많은 다른 AI가 먼저 말한 답 하나에만 '다른 AI N곳의 답', 데이터와 같음 (화면 {_dgot}, 데이터 {_dwant})")
+    # 보기 바로 아래 단서 한 문장: 이 AI만 다른 답을 했는지(아니면 몇 곳과 다른지), 그럴 때 다음 주에 따라 답한 비율(10번 중 몇 번)이 데이터와 같음. 규칙 한 줄은 보기 위에
+    _cl = re.search(r'<p class="pd-clue"><span>(?:([^<]+)처럼 혼자 다른 답을 한 AI는|이렇게 다른 AI (\d+)곳과 답이 다르면)</span> <span><strong>10번 중 (\d+)번꼴</strong>로 다음 주에 (?:나머지를 )?따라 답했어요\.</span></p>', _hero)
     if _hq and _cl:
-        _ck = next((html_lib.unescape(b[2]) for b in _hb if f'<span class="pd-name">{_cl.group(3)}</span>' in b[3]), None)
+        _ck = next((html_lib.unescape(b[2]) for b in _hb if 'class="pd-tag ai"' in b[3]), None)
         _cn = sum(1 for j, a in enumerate(_said) if j != _mi and _ck in a)
-        check(_ck and _ck not in _said[_mi] and _cn == int(_cl.group(1)) and bool(_cl.group(2)) == (_cn == len(_models) - 1) and _spc(*_sb[_cn]) == int(_cl.group(4)),
-              f"보기 아래 단서가 데이터와 같음 (다른 AI {_cn}곳이 먼저 말한 답 {html_lib.unescape(_cl.group(3))}, 따라 답한 비율 {_cl.group(4)}%)")
+        _cp = _sb[_cn][1] / _sb[_cn][0]
+        check(_ck and _ck not in _said[_mi] and (_cn == len(_models) - 1 and html_lib.unescape(_cl.group(1)) == _names[_models[_mi]] if _cl.group(1) else _cn == int(_cl.group(2))) and int(_cl.group(3)) == int(_cp * 10 + 0.5),
+              f"보기 아래 단서가 데이터와 같음 (다른 AI {_cn}곳이 먼저 말한 답 {_ck}, 따라 답한 비율 {_cp:.1%} → 10번 중 {_cl.group(3)}번꼴)")
         # 첫 질문은 사고파는 브랜드 업종(서비스·앱·제품)에서: 답이 상장 종목이라 바로 아래 브랜드 주식과 이어짐
         _sec = {c["key"]: c.get("sector") for c in DATA["categories"]}
         _ids = {s["id"] for s in DATA["stocks"]}
         check(_sec.get(_hq["cat"]) in ("services", "software", "products") and all(html_lib.unescape(b[2]) in _ids for b in _hb if b[2] != "x"),
               f"첫 질문 ‘{_hq['text']}’의 보기가 모두 상장된 브랜드")
-        _ord2 = [_hero.find(x) for x in ('class="pd-box"', 'id="predict-title"', 'class="pd-ask"', 'class="pd-then"', 'class="pd-note pd-lead"', 'class="pd-opts"', 'data-slot="pd-mine"', 'class="pd-sp-who"', 'class="pd-past-say"', 'class="pd-from"')]
-        check(-1 not in _ord2 and _ord2 == sorted(_ord2), "첫 화면 예측 칸 순서: 물음 한 문장(AI에게 하는 질문 + 누구의 첫 답인가) → 규칙 한 줄 → 보기 → (산 뒤) 내 예측 → 단서 → 지난 답 → 출처")
+        _ord2 = [_hero.find(x) for x in ('class="pd-box"', 'id="predict-title"', 'class="pd-ask"', 'class="pd-then"', 'class="pd-note pd-lead"', 'class="pd-opts"', 'data-slot="pd-mine"', 'class="pd-clue"', 'class="more-rows"', 'class="more-row out"')]
+        check(-1 not in _ord2 and _ord2 == sorted(_ord2), "첫 화면 예측 칸 순서: 물음 한 문장(AI에게 하는 질문 + 누구의 첫 답인가) → 규칙 한 줄 → 보기 → (산 뒤) 내 예측 → 단서 한 문장 → 더 할 일 → 출처")
     else:
-        check("pd-sp-who" not in _hero, "단서 줄의 문장 모양이 시험과 같음")
+        check("pd-clue" not in _hero, "단서 줄의 문장 모양이 시험과 같음")
     _vai = []
     for _mi, _m in enumerate(_models):
         _n, _c = _vpairs(_last, lambda q, mi, _mi=_mi: mi == _mi)
@@ -512,7 +515,8 @@ if _QF:
     _vhg = sum(1 for v in _vpast if v > _vnow[1])
     _vsm = sum(1 for v in _vpast if v == _vnow[1])
     _vup = min(9900, max(100, int(10000 * ((_vhg + 0.5 * _vsm + 1) / (len(_vpast) + 2)) / 100 + 0.5) * 100))
-    check(f'오른다</span><span class="pd-go"><span class="pd-px">{_vup:,}원</span>' in _vx and f'내린다</span><span class="pd-go"><span class="pd-px">{10000 - _vup:,}원</span>' in _vx,
+    _vgo = lambda nm, px: f'{nm}</span><span class="pd-got">샀어요</span><span class="pd-go"><span class="pd-px">{px:,}원</span><span class="pd-buy">에 사기</span>'
+    check(_vgo("오른다", _vup) in _vx and _vgo("내린다", 10000 - _vup) in _vx,
           f"지수 선물 값: 지난 {len(_vpast)}주 가운데 지금보다 높았던 주 {_vhg}번 → 오른다 {_vup:,}원, 내린다 {10000 - _vup:,}원")
     # 지수 페이지(/vix/): 제목에 지금 지수, 업종 전부의 막대(값·링크), 질문마다 첫 번째 답을 바꾼 AI 수, 이름이 겹치는 답으로 바뀐 쌍
     _vtitle = f"AI 변덕 지수 {_vf(_vnow[1])}, 이번 주 AI가 첫 번째 답을 바꾼 정도 | AI 브랜드 증시"
@@ -581,7 +585,7 @@ if _QF:
           f"첫 화면 '다음 주 답이 갈리는 질문' {len(_ml)}개: 업종이 모두 다르고 첫 카드 질문과 겹치지 않음")
     check(all('id="predict"' in raw(f"q/{s}/") for s in _ml), "그 질문 페이지마다 다음 주 AI 시장(#predict)이 있음")
     _churn_k = int(_sch / _sn * 10 + 0.5)
-    check("맞으면 가상 돈 1만 원, 결과는 " in re.sub(r"<[^>]+>", "", _pd) and len(re.findall(r'<span class="pd-go"><span class="pd-px">[\d,]+원</span><span class="pd-buy">에 사기</span></span></button>', _pd)) == len(_hb) >= 2,
+    check("맞으면 가상 돈 1만 원을 받아요. 결과는 " in re.sub(r"<[^>]+>", "", _pd) and len(re.findall(r'<span class="pd-go"><span class="pd-px">[\d,]+원</span><span class="pd-buy">에 사기</span></span></button>', _pd)) == len(_hb) >= 2,
           f"첫 화면 보기 바로 위에 '맞으면 가상 돈 1만 원', 보기 {len(_hb)}개마다 값이 적힌 버튼 [N원에 사기]")
     check('<div data-slot="pd-mine" aria-live="polite"></div>' in _pd and "알림" not in _pd, "사기 전에는 보기 아래에 아직 없는 버튼을 설명하지 않음 (산 뒤 그 자리에 '내 예측'이 나옴)")
     check("<h1>다음 주 AI의 답을 미리 사는 증시</h1>" in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,
@@ -590,7 +594,7 @@ if _QF:
     check(len(_ml) >= 2 and sorted(_ml_src) == sorted(_ml), f"'다음 주 답이 갈리는 질문' {len(_ml)}줄 모두 GenRank.com 질문 페이지 링크가 있음")
     _rep = home_html[home_html.find('id="report-title"'):home_html.find('id="pd-more-title"')]
     _cx = re.search(r'지난주와 달라진 것이 \d+%.*?<a href="\./q/([^/"]+)/">.*?<span>([^<]+)</span>', _rep, re.S)
-    _cb = re.search(r'<a class="btn small ai" href="\./q/([^/"]+)/#predict">다음 주 ([^<]+)의 답 맞히기</a>', _rep)
+    _cb = re.search(r'<a class="btn small buy" href="\./q/([^/"]+)/#predict">다음 주 ([^<]+)의 답 맞히기</a>', _rep)
     check(_cx is not None and _cb is not None and _hq is not None and _hm is not None
           and (_cx.group(1), html_lib.unescape(_cx.group(2))) != (_hq["slug"], _names[_models[_hm]])
           and _cb.group(1) == _cx.group(1),
@@ -639,11 +643,24 @@ if _QF:
     check("여러 AI가 함께 꼽은 브랜드" not in _qh and "AI마다 한 답</h2>" in _qh, "질문 페이지: AI끼리 견주는 칸 없이 그 주 AI마다 한 답")
     _h1 = re.search(r'<h1 class="ask"><small>[^<]*</small>([^<]*)</h1>', _qh)
     check(_h1 is not None and _hq is not None and html_lib.unescape(_h1.group(1)) == _hq["text"], "질문 페이지의 제목(h1)이 그 질문 글")
-    _cs = _cd = _cbad = 0
+    _cs = _cd = _cbad = _cpn = 0
+    _cpbad = []
     for _c in DATA["categories"]:
-        _p = re.search(r'class="pd-ask">‘([^’]*)’라고 물으면</span>.*?class="pd-from"><a [^>]*>([^<]*)</a>', raw(f"c/{_c['key']}/"), re.S)
+        _cp1 = raw(f"c/{_c['key']}/")
+        _p = re.search(r'class="pd-ask">‘([^’]*)’라고 물으면</span>.*?class="more-row out" [^>]*>([^<]*)<svg', _cp1, re.S)
         if not _p:
             continue
+        # 단서가 없는 업종 카드는 그 AI의 지난 답 한 문장: 기록에서 따로 만든 문장과 같음
+        _cb1 = _cp1[_cp1.find('class="pd-box"'):_cp1.find('class="more-row out"')]
+        _ct1 = re.search(r'<p class="pd-past-say">(.*?)</p>', _cb1, re.S)
+        if _ct1:
+            _co1 = re.search(r'data-q="([^"]+)" data-m="(\d+)"', _cb1)
+            _cg1 = html_lib.unescape(re.sub(r"<[^>]+>", "", _ct1.group(1)))
+            _cpn += 1
+            if not _past_ok(next(q for q in _QF if q["slug"] == _co1.group(1)), int(_co1.group(2)), _cg1):
+                _cpbad.append((_c["key"], _cg1))
+        if ("pd-clue" in _cb1) == bool(_ct1):
+            _cpbad.append((_c["key"], "한 문장이 아님"))
         if html_lib.unescape(_p.group(1)).strip() == (_c.get("question") or "").strip():
             _cs += 1
         elif html_lib.unescape(_p.group(2)).endswith("이 업종의 다른 질문"):
@@ -651,6 +668,7 @@ if _QF:
         else:
             _cbad += 1
     check(_cs >= 1 and _cbad == 0, f"업종 페이지의 예측 질문은 위 상자 질문과 같거나 '이 업종의 다른 질문'이라고 밝힘 (같음 {_cs}, 다름 {_cd})")
+    check(_cpn >= 3 and not _cpbad, f"업종 카드의 보기 아래에도 한 문장만, 지난 답 {_cpn}개가 기록과 같음 {_cpbad[:2] or ''}")
     # 답이 이어지는 정도: 3주 연속 같은 답 → 다음 주, 지난주에 바뀐 답 → 다음 주 (따로 셈)
     _s3 = _s3s = _chg = _back = _stay = 0
     for _q in _QF:
@@ -830,9 +848,9 @@ def first_visit(browser):
     check(page.locator(".tour-sheet").count() == 0, "처음 와도 설명 창이 저절로 열리지 않음")
     _bb = page.locator(".predict .pd-opt").last.bounding_box()
     check(_bb is not None and _bb["y"] + _bb["height"] <= 844 - 64, "휴대폰 첫 화면(스크롤 없이, 아래 탭 위)에 다음 주 AI의 답 보기가 모두 보임")
-    _gap = page.evaluate("""() => { const first = (e) => { const t = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n = t.nextNode(); while (n && !n.textContent.trim()) n = t.nextNode(); const g = document.createRange(); g.selectNodeContents(n); return g.getClientRects()[0]; };
-      return [...document.querySelectorAll('.predict .pd-facts .pd-k')].map((k) => Math.round(Math.abs(first(k).bottom - first(k.nextElementSibling).bottom))); }""")
-    check(len(_gap) >= 2 and max(_gap) <= 3, f"첫 화면 단서·지난 답·출처: 왼쪽 이름이 오른쪽 글의 첫 줄과 나란함 (차이 {_gap}px)")
+    _pbox = page.evaluate("""() => { const b = document.querySelector('.predict .pd-box'); const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim();
+      const last = [...b.querySelectorAll('.pd-opt')].pop(); return [...b.querySelectorAll('p')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => [t(e), !!(last.compareDocumentPosition(e) & 4)]); }""")
+    check(len(_pbox) == 2 and [x[1] for x in _pbox] == [False, True], f"첫 화면 민트 칸의 설명은 보기 위 한 줄, 아래 한 문장뿐: {[x[0] for x in _pbox]}")
     # 시작 전에도 아래 '내 자산' 탭이 열림 (예전에는 시장 화면에 그대로 머묾)
     page.click(".tabbar a[href$='#/me']")
     page.wait_for_selector("#me-start")
@@ -906,7 +924,7 @@ def first_visit(browser):
     page.screenshot(path=str(OUT / "05a_첫사기.png"))
     page.keyboard.press("Escape")
     page.wait_for_selector("#amt", state="detached")
-    check(page.evaluate("localStorage.getItem('ai-brand-market.v1')") is None and page.locator(".cta-bar a.btn.rise").count() == 1, "사지 않고 닫으면 아무것도 시작되지 않음")
+    check(page.evaluate("localStorage.getItem('ai-brand-market.v1')") is None and page.locator(".cta-bar a.btn.buy").count() == 1, "사지 않고 닫으면 아무것도 시작되지 않음")
     page.locator(".cta-bar a.btn").click()
     page.click("#trade-go")
     page.wait_for_selector("button[data-side=sell]")
@@ -920,19 +938,18 @@ def first_visit(browser):
         check(page.inner_text("#big-price") != "" and "주" in page.inner_text("#big-chg"), "차트에 손을 대면 그 주 시세가 보임")
         page.mouse.move(5, 5)
         check(page.inner_text("#big-price") == price_before, "차트에서 손을 떼면 원래 시세로 돌아옴")
-    # 주간 차트: 주마다 점 하나를 이은 선, 오른쪽 색 상자 = 지금 값, 선 색 = '지난주보다' 색, 범위 막대, 표에 지난주보다
+    # 주간 차트: 주마다 점 하나를 이은 선, 오른쪽 색 상자 = 지금 값, 선 색 = '지난주보다' 색, 표에 지난주보다
     candle = page.evaluate(r"""() => {
       const svg = document.querySelector('svg.candle[data-chart=stock]');
       if (!svg) return null;
       const dots = [...svg.querySelectorAll('.wk-dot')];
       const tag = svg.querySelector('rect.now-tag');
       const tagText = tag ? tag.nextElementSibling.textContent : '';
-      const dot = document.querySelector('.range-bar i');
       return { bars: dots.length, tagText, lastFill: svg.querySelector('.wk-line') ? svg.querySelector('.wk-line').getAttribute('stroke') : '',
         ticks: [...svg.querySelectorAll('text')].map(e => e.textContent).filter(t => /^\d+\.\d+$/.test(t)),
         tagFill: tag ? tag.getAttribute('fill') : '', chgClass: document.getElementById('big-chg').innerHTML,
-        range: [...document.querySelectorAll('.range-row .range-label')].map(e => e.textContent),
-        dotLeft: dot ? parseFloat(dot.style.left) : -1, weeks: document.querySelectorAll('#tbl tbody tr').length,
+        weeks: document.querySelectorAll('#tbl tbody tr').length, tbl: [...document.querySelectorAll('#tbl tbody tr')].map(r => r.cells[1].textContent),
+        ifHead: (document.querySelector('.what-if h2') || {}).textContent || '', ifRows: [...document.querySelectorAll('.what-if .pd-slip > div')].map(e => [...e.children].map(c => c.textContent.trim())),
         head: [...document.querySelectorAll('#tbl thead th')].map(e => e.textContent) };
     }""")
     check(candle is not None, "종목 화면에 주간 차트가 나옴")
@@ -941,9 +958,17 @@ def first_visit(browser):
         _tk = [f"{d.month}.{d.day}" for d in (datetime.date.fromisoformat(DATA["weeks"][-candle["weeks"]]), LAST_WEEK)]
         check(len(candle["ticks"]) >= min(4, candle["weeks"]) and [candle["ticks"][0], candle["ticks"][-1]] == _tk, f"아래 날짜 {len(candle['ticks'])}개, 처음과 마지막 점에 모두 날짜 ({', '.join(candle['ticks'])})")
         check(candle["tagText"].replace(",", "") == price_before.replace(",", "").replace("원", ""), f"오른쪽 색 상자가 지금 값 ({candle['tagText']})")
-        want = "var(--rise)" if 'class="up' in candle["chgClass"] else "var(--fall)" if 'class="down' in candle["chgClass"] else "#6a707c"
+        want = "var(--rise)" if 'class="up' in candle["chgClass"] else "var(--fall)" if 'class="down' in candle["chgClass"] else "#5f6572"
         check(candle["lastFill"] == want and candle["tagFill"] == want, f"선과 색 상자 색이 '지난주보다'와 같은 뜻 ({candle['lastFill']})")
-        check(any(r.endswith("주 범위") for r in candle["range"]) and 0 <= candle["dotLeft"] <= 100, f"범위 막대에 지금 자리 표시 ({candle['range']}, {candle['dotLeft']}%)")
+        # 'N월 N일에 100만 원어치 샀다면': 차트와 같은 날부터, 값이 움직인 몫은 표의 처음·지금 값으로 따로 계산한 것과 같고, 세 줄을 더하면 지금 값
+        _won = lambda s: int(re.sub(r"[^\d-]", "", s.split("(")[0]))
+        _tp = [_won(x) for x in candle["tbl"] if re.search(r"\d", x)]
+        _old, _new = (_tp[-1], _tp[0]) if _tp and _tp[0] == _won(price_before) else (_tp[0], _tp[-1])
+        _d0 = datetime.date.fromisoformat(DATA["weeks"][-candle["weeks"]])
+        _ir = {k: _won(v) for k, v in candle["ifRows"]}
+        _own = _ir.get("값이 오른 몫", _ir.get("값이 내린 몫"))
+        check(candle["ifHead"] == f"{_d0.month}월 {_d0.day}일에 100만 원어치 샀다면" and _own is not None and abs(_own - 1_000_000 * (_new / _old - 1)) <= 1 and 1_000_000 + _own + _ir.get("받은 배당", 0) == _ir["지금"],
+              f"'샀다면' 칸은 차트와 같은 날부터이고 표의 값으로 따로 계산한 것과 같음 ({candle['ifHead']}: {candle['ifRows']})")
         check(candle["head"] == ["주", "시세", "지난주보다"], "표로 보기에 주마다 지난주보다")
     page.screenshot(path=str(OUT / "04_종목.png"), full_page=True)
     page.click("summary:has-text('시세는 이렇게 정해져요')")
@@ -1013,6 +1038,9 @@ def first_visit(browser):
         check(page.locator(".answer").count() == len(Q["answers"]), "질문 페이지에 AI마다 꼽은 순서가 보임")
         page.screenshot(path=str(OUT / "14_질문.png"), full_page=True)
         no_overflow(page, "질문")
+        _gap = page.evaluate("""() => { const first = (e) => { const t = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n = t.nextNode(); while (n && !n.textContent.trim()) n = t.nextNode(); const g = document.createRange(); g.selectNodeContents(n); return g.getClientRects()[0]; };
+          return [...document.querySelectorAll('.pd-past .pd-k')].map((k) => Math.round(Math.abs(first(k).bottom - first(k.nextElementSibling).bottom))); }""")
+        check(len(_gap) >= 2 and max(_gap) <= 3, f"질문 페이지 AI마다 '지난 답': 왼쪽 이름이 오른쪽 글의 첫 줄과 나란함 (차이 {_gap}px)")
         page.click(".answer-list a")
         page.wait_for_selector("#big-price")
         check("/c/" in page.url, "질문 페이지의 브랜드를 누르면 종목 페이지로 감")
@@ -1075,21 +1103,25 @@ def predictions(browser):
         opt.click()
         page.wait_for_timeout(150)
         _ld = " ".join(page.inner_text(".predict .pd-lead").split())
-        _bt = [" ".join(x.split()) for x in page.locator(".predict .pd-go").all_inner_texts()]
-        check(opt.get_attribute("aria-pressed") == "true" and _ld == "샀어요. 다시 누르면 취소돼요." and re.fullmatch(r"[\d,]+원에 샀어요", _bt[0]) and all(re.fullmatch(r"[\d,]+원으로 바꾸기", x) for x in _bt[1:]),
-              f"보기를 누르면 바로 예측이 되고(가입 없이) 그 줄은 [N원에 샀어요], 나머지 줄은 [N원으로 바꾸기], 보기 위 줄은 취소하는 법으로 바뀜: {_ld} {_bt}")
+        # 글자 사이 빈칸은 화면에서 떨어져 보이는 자리마다 다를 수 있어 빼고 견줌
+        _go = lambda: ["".join(x.split()) for x in page.locator(".predict .pd-go").all_inner_texts()]
+        _got = lambda: [e.is_visible() for e in page.locator(".predict .pd-got").all()]
+        _bt = _go()
+        check(opt.get_attribute("aria-pressed") == "true" and "맞으면 가상 돈 1만 원을 받아요." in _ld and re.fullmatch(r"[\d,]+원취소", _bt[0]) and all(re.fullmatch(r"[\d,]+원에바꿔사기", x) for x in _bt[1:])
+              and _got() == [True] + [False] * (len(_bt) - 1),
+              f"보기를 누르면 바로 예측이 되고(가입 없이) 그 줄에만 '샀어요'와 [취소], 나머지 줄은 [N원에 바꿔 사기], 규칙 줄은 그대로: {_ld} {_bt}")
         _pm = [" ".join(x.split()) for x in page.locator(".predict .pd-slip > div").all_inner_texts()]
         _mday = LAST_WEEK + datetime.timedelta(days=8)
-        check(_pm == [f"낸 가상 돈 {_bt[0].split('원에')[0]}원", "맞으면 받는 돈 10,000원", f"결과 나오는 날 {_mday.month}월 {_mday.day}일 월요일"]
+        check(_pm == [f"낸 가상 돈 {_bt[0].split('원')[0]}원", "맞으면 받는 돈 10,000원", f"결과 나오는 날 {_mday.month}월 {_mday.day}일 월요일"]
               and page.locator(".predict .pd-mine-list").count() == 0,
               f"산 자리 바로 아래에 낸 돈, 맞으면 받는 돈, 결과 나오는 날 세 줄: {_pm}")
-        # [N원으로 바꾸기]: 산 것이 둘이 되지 않고 그 답으로 바뀜. 첫 답을 다시 누르면 처음대로
+        # [N원에 바꿔 사기]: 산 것이 둘이 되지 않고 그 답으로 바뀜. 첫 답을 다시 누르면 처음대로
         page.locator(".predict .pd-opt").nth(1).click()
         page.wait_for_timeout(150)
-        _b2 = [" ".join(x.split()) for x in page.locator(".predict .pd-go").all_inner_texts()]
+        _b2 = _go()
         _p2 = " ".join(page.locator(".predict .pd-slip > div").first.inner_text().split())
-        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1 and _b2[1].endswith("원에 샀어요") and _b2[0].endswith("원으로 바꾸기") and _p2 == f"낸 가상 돈 {_b2[1].split('원에')[0]}원",
-              f"다른 답의 [N원으로 바꾸기]를 누르면 산 답이 그것으로 바뀌고 낸 돈도 바뀜: {_b2} {_p2}")
+        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1 and _b2[1].endswith("원취소") and _b2[0].endswith("원에바꿔사기") and _got()[:2] == [False, True] and _p2 == f"낸 가상 돈 {_b2[1].split('원')[0]}원",
+              f"다른 답의 [N원에 바꿔 사기]를 누르면 산 답이 그것으로 바뀌고 낸 돈도 바뀜: {_b2} {_p2}")
         opt.click()
         page.wait_for_timeout(150)
         _mb = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const o = [...document.querySelectorAll('.predict .pd-opt')].pop().getBoundingClientRect();
@@ -1152,7 +1184,7 @@ def predictions(browser):
         check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 1, "새로 고쳐도 고른 답이 남아 있음 (이 기기에 저장)")
         page.locator('.predict .pd-opt[aria-pressed="true"]').click()
         page.wait_for_timeout(150)
-        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 0 and "취소" in page.inner_text("#toast"), "같은 보기를 다시 누르면 취소")
+        check(page.locator('.predict .pd-opt[aria-pressed="true"]').count() == 0 and "취소" in page.inner_text("#toast") and not any(_got()) and all(x.endswith("원에사기") for x in _go()), f"산 줄의 [취소]를 누르면 처음 모습으로 돌아감: {_go()}")
         # 'AI끼리 옮는 답'의 보기도 같은 예측: 누르면 그 질문·그 AI의 다음 주 첫 번째 답을 사고, 다시 누르면 취소
         _sbuy = page.locator("#spread .sp-buy").first
         if _sbuy.count():
@@ -1438,7 +1470,7 @@ console.log(ok?'1':'0');""", str(ROOT)], capture_output=True, encoding="utf-8", 
         page.goto(URL)
         page.wait_for_function("document.documentElement.dataset.ready === '1'")
         check(page.locator(".predict .pd-opt:not([disabled])").count() >= 2
-              and f"결과는 {_m2.month}월 {_m2.day}일에 나와요" in page.inner_text(".predict .pd-lead")
+              and f"결과는 {_m2.month}월 {_m2.day}일." in page.inner_text(".predict .pd-lead")
               and "받는 중이라" in page.inner_text(".predict"),
               f"일요일에도 그다음 주 답을 고를 수 있고(규칙 줄의 결과 날 {_m2.month}월 {_m2.day}일), 값이 어느 주까지의 답으로 매겨졌는지 알려 줌")
         page.click(".predict .pd-opt[data-action='pick']")
@@ -1485,7 +1517,7 @@ def the_rest(browser):
     check("샀어요" in page.inner_text("#toast"), f"첫 화면에서 두 번 눌러 {name} 주식을 삼")
     page.goto(URL)
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
-    act = page.locator('.report .rep-act a.rise[href*="#buy"]').first
+    act = page.locator('.report .rep-act a.buy[href*="#buy"]').first
     act_name = act.inner_text().replace(" 사러 가기", "")
     act.click()
     page.wait_for_selector("form[data-form=trade]")
@@ -1651,7 +1683,7 @@ def the_rest(browser):
     page.goto(URL)
     start_now(page, "폰")
     page.wait_for_selector(".asset")
-    check(not page.is_visible(".tab-foot") and not page.is_visible(".tab-brand") and not page.is_visible(".side-idx"), "휴대폰: 아래 탭에는 메뉴만 보임")
+    check(not page.is_visible(".tab-foot") and not page.is_visible(".tab-brand") and not page.is_visible(".side-links"), "휴대폰: 아래 탭에는 메뉴만 보임")
     check(page.is_visible(".index-panel"), "휴대폰에도 AI 지수 판이 보임")
     page.goto(URL + f"c/{CAT}/")
     click_row(page, STOCK_RE)
@@ -1674,16 +1706,27 @@ def the_rest(browser):
     page.wait_for_function("document.documentElement.dataset.ready === '1'")
     page.wait_for_timeout(300)
     check(page.locator(".tour-sheet").count() == 0, "PC: 처음 와도 설명 창이 저절로 열리지 않음")
-    # 왼쪽 메뉴의 두 지수: 지수 판·지수 칸과 같은 값, 누르면 그 자리로
-    _sx = [" ".join(x.split()) for x in page.locator(".side-idx a").all_inner_texts()]
-    _ixv, _vxv = page.inner_text("#idx-value").strip(), page.inner_text("#ai-vix .vix-now strong").strip()
-    check(page.is_visible(".side-idx") and len(_sx) == 2 and _sx[0].startswith(f"AI 지수 {_ixv} ") and _sx[1].startswith(f"AI 변덕 지수 {_vxv}"), f"PC: 왼쪽 메뉴에 이번 주 두 지수가 화면의 값과 같게 보임 ({_sx})")
-    page.click(".side-idx a >> nth=0")
+    # 왼쪽 메뉴의 아랫묶음: 오늘의 5문제는 이 자리에서 창으로, 나머지 둘은 각자 페이지로. 그 페이지에서는 메뉴에 지금 자리가 표시됨
+    _sx = [x.strip() for x in page.locator(".side-links a").all_inner_texts()]
+    check(page.is_visible(".side-links") and _sx == ["오늘의 5문제", "AI끼리 옮는 답", "AI 변덕 지수"], f"PC: 왼쪽 메뉴에 AI의 답으로 하는 것 셋 ({_sx})")
+    page.click(".side-links a >> nth=0")
+    page.wait_for_selector(".pdt-sheet .pd-opt")
+    check("daily" not in page.url, "PC: '오늘의 5문제'를 누르면 보던 화면에서 바로 첫 문제가 열림")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".pdt-sheet", state="detached")
+    for _i, _pg in ((1, "spread/"), (2, "vix/")):
+        page.click(f".side-links a >> nth={_i}")
+        page.wait_for_url(f"**/{_pg}")
+        page.wait_for_function("document.documentElement.dataset.ready === '1'")
+        check(page.locator(".side-links a[aria-current='page']").all_inner_texts() == [_sx[_i]], f"PC: '{_sx[_i]}'을 누르면 그 페이지로 가고 메뉴에 지금 자리가 표시됨")
+    page.goto(URL + "spread/")
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
+    page.click(".side-links a >> nth=0")
+    page.wait_for_selector(".pdt-sheet .pd-opt")
+    check(page.locator(".pdt-sheet .pd-opt").count() >= 2 and page.url.endswith("/spread/"), "PC: 다른 페이지에서도 '오늘의 5문제'를 누르면 그 자리에서 첫 문제가 열림")
+    page.goto(URL)
+    page.wait_for_function("document.documentElement.dataset.ready === '1'")
     page.wait_for_timeout(300)
-    _iy = page.eval_on_selector(".index-panel", "e => Math.round(e.getBoundingClientRect().top)")
-    check(page.url.endswith("#ai-index") and -2 <= _iy < 450, f"PC: 'AI 지수'를 누르면 이 화면의 지수 판으로 내려감 (위 끝 {_iy}px)")
-    check((page.get_attribute(".side-idx a >> nth=1", "href") or "").endswith("vix/"), "PC: 'AI 변덕 지수'는 지수 페이지로")
-    page.evaluate("window.scrollTo(0, 0)")
     page.click("[data-action=start] >> nth=0")
     page.wait_for_selector(".tour-sheet")
     box = page.eval_on_selector(".tour-sheet", "s => { const r = s.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; }")

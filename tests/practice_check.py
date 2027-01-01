@@ -9,7 +9,7 @@
    → 다시 하기 → 그만하기. 실전 기록은 생기지 않음.
 2) 시작한 사람: 시장 화면의 연습 칸 → 연습에서 산 것은 실전 자산에 들어가지 않음. 연습 결과에서 실전으로.
 3) 휴대폰(390px)과 PC(1280px)에서 가로로 넘치지 않고, PC에서는 '다음 주 결과 보기'가 첫 화면에 보임.
-4) 종목 화면: 실전에는 'N주 전에 샀다면' 줄, 연습에는 없음(앞날을 알려 주게 되니까). 연습 중에는 AI 의견 칸도 없음.
+4) 종목 화면: 실전에는 'N월 N일에 100만 원어치 샀다면' 칸, 연습에는 없음(앞날을 알려 주게 되니까). 연습 중에는 AI 의견 칸도 없음.
 필요: pip install playwright
 """
 import functools
@@ -84,7 +84,7 @@ def run(p):
         page.click(".tour-close")
         page.wait_for_selector(".tour-sheet", state="detached")
     btn = page.locator(".buy-now .more-row[href$='#/practice']")
-    check(btn.count() == 1, "첫 화면 '이번 주 대장주' 아래에 연습하러 가는 줄")
+    check(btn.count() == 1, "첫 화면 '업종 1위 대장주' 아래에 연습하러 가는 줄")
     check(page.locator(".how .steps li").count() == 3, "첫 화면에 '이렇게 해요' 세 단계")
     btn.click()
     page.wait_for_selector("[data-action=practice-start]")
@@ -116,7 +116,7 @@ def run(p):
     page.wait_for_selector("#big-price")
     sid = page.evaluate("decodeURIComponent(location.hash.split('/').pop())")
     check(page.locator(".practice-note").count() == 1, "연습 종목 화면 위에 '연습 중' 안내")
-    check(page.locator(".side-idx").count() == 0 and "측정" in page.inner_text(".stock-head"), "연습 중에는 왼쪽 메뉴에 지금 지수가 없고, 값 아래에 어느 주의 측정인지 적힘")
+    check(page.locator(".side-links").count() == 0 and "측정" in page.inner_text(".stock-head"), "연습 중에는 왼쪽 메뉴에 지금 주의 답으로 가는 줄이 없고, 값 아래에 어느 주의 측정인지 적힘")
     check(page.locator("#ai-votes").count() == 0 and page.locator(".what-if").count() == 0, "연습 종목 화면에는 AI 의견·'샀다면' 칸이 없음 (앞날을 알려 주지 않게)")
     weeks = page.evaluate("MARKET_DATA.weeks")
     start_label = page.evaluate(f"(() => {{ const d = new Date('{P['startWeek']}T00:00:00Z'); return (d.getUTCMonth()+1) + '월 ' + d.getUTCDate() + '일'; }})()")
@@ -266,7 +266,7 @@ def run(p):
     check(box is not None and box["y"] + box["height"] <= 860, "PC: '다음 주 결과 보기'가 첫 화면 안에 보임")
     no_overflow(page, "연습 화면(PC)")
     page.screenshot(path=str(SHOTS / "practice_pc_main.png"))
-    # 실전 종목 화면: 'N주 전에 샀다면'
+    # 실전 종목 화면: 'N월 N일에 100만 원어치 샀다면'
     href = page.evaluate("MARKET_DATA.stocks.find(s => s.ranks[MARKET_DATA.weeks.length-1] === 1).id")
     page.goto(URL)
     ready(page)
@@ -274,7 +274,7 @@ def run(p):
     page.goto(URL + stock_link.lstrip("./"))
     ready(page)
     wi = page.locator(".what-if")
-    check(wi.count() == 1 and "100만 원어치" in wi.inner_text(), "실전 종목 화면: 'N주 전에 샀다면' 줄")
+    check(wi.count() == 1 and re.search(r"\d+월 \d+일에 100만 원어치 샀다면", wi.inner_text()) is not None, "실전 종목 화면: 'N월 N일에 100만 원어치 샀다면' 칸")
     check("#/practice" in (wi.locator("a").get_attribute("href") or ""), "'샀다면' 칸에서 연습으로")
     check(not errors, f"페이지 오류 없음 {errors[:2]}")
     ctx.close()

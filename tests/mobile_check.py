@@ -141,12 +141,12 @@ LAYOUT = r"""() => {
     lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'), leadText: txt(q('.intro > p')),
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
-    box: y(q('.predict .pd-box')), src: y(q('.predict .pd-from')), srcText: txt(q('.predict .pd-from')),
-    spWho: y(q('.predict .pd-sp-who')),
-    spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map(txt).join(' '),
+    box: y(q('.predict .pd-box')),
+    clue: y(q('.predict .pd-clue')), clueText: [...document.querySelectorAll('.predict .pd-clue > span')].map(txt).join(' '),
+    part: (() => { const a = y(q('#part-stock')), c = y(q('.part .part-sub')); return a && c ? [a[0], c[1]] : null; })(), partText: txt(q('#part-stock')) + ': ' + txt(q('.part .part-sub')),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      const steps = [['.pd-lead', '.pd-opts'], ['.pd-sp-who', '.pd-past-say'], ['.pd-past-say', '.pd-from'], ['.pd-facts', '.more-rows']].map(([a, c]) => g(b(a), b(c)));
-      return { steps, ref: [g(q('.intro > p').getBoundingClientRect(), b('.pd-box')), g(b('.pd-box'), b('.pd-facts'))], same: g(b('.pd-who'), b('.pd-lead')) }; })(),
+      const steps = [['.pd-lead', '.pd-opts'], ['.pd-opts', '.pd-clue'], ['.pd-box', '.more-rows']].map(([a, c]) => g(b(a), b(c)));
+      return { steps, ref: [g(q('.intro > p').getBoundingClientRect(), b('.pd-box'))], same: g(b('.pd-who'), b('.pd-lead')) }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
@@ -176,12 +176,12 @@ def drawing(L, w, h, small, after):
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {float(L['h1Font'][:-2]):.0f}px 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"하는 법({L['leadFont']}) {L['leadText']}"),
-             (L['spWho'], f"단서: {L['spWhoText']}"),
+             (L['clue'], f"단서: {L['clueText']}"),
              (L['who'], f"질문(민트 칸 {L['whoFont']} {L['whoLines']}줄) {L['whoText']}"),
              (L['note'], f"규칙({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
              (L['hist'], f"지난 답: {L['histText']}"),
-             (L['src'], f"출처: {L['srcText']}"),
-             (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
+             (L['acts'], ' '.join('[' + t + ']' for t in L['actsText'])),
+             (L['part'], f"다음 칸 {L['partText']}")]
     for k, o in enumerate(L['opts']):
         t = f"{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}[{o['px']}{o['buy']}]"
         if k == 0:
@@ -262,7 +262,7 @@ with sync_playwright() as p:
             design['plain'].update(g['el'] for g in d['grads'] if not g['colored']); design['font'].add(d['font'])
             if name == '종목':
                 left = pg.evaluate("""() => { const out = {}; const x0 = document.querySelector('.stock-head').getBoundingClientRect().left;
-                  for (const s of ['.stock-head .stock-price', '.stock-chg', '.stock-head .small', '.chart-unit', '.range-label', '.chart-wrap .src-line', '#app .sec-title', '#app .sec p']) {
+                  for (const s of ['.stock-head .stock-price', '.stock-chg', '.stock-head .small', '.chart-unit', '.chart-wrap .src-line', '#app .sec-title', '#app .sec p']) {
                     const e = document.querySelector(s); if (!e) continue; const g = document.createRange(); g.selectNodeContents(e); const r = g.getClientRects()[0]; if (r) out[s] = Math.round(r.left - x0); } return out; }""")
                 check(f'종목: 가격, 차트, 근거, 아래 칸의 왼쪽 시작선이 하나 ({sorted(set(left.values()))}px, {len(left)}곳)', len(left) >= 6 and len(set(left.values())) == 1, str(left))
             if name == '첫 화면' and (w, h) == (390, 844):
