@@ -1321,7 +1321,8 @@
     const pdLag = () => (pdTarget() > PD.NEXT ? ` ${weekDate(PD.weekOf(PD.NEXT))} 주 답은 아직 받는 중이라, 값은 ${weekDate(M.weeks[LAST])} 주까지의 답으로 매겼어요.` : '');
     // 보기 버튼: 브랜드 이름과 게임 가격. 누르면 app.js가 이 기기에 저장합니다(산 줄의 [취소]로 되돌림).
     // 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '이 AI의 최근 답',
-    // 다른 AI가 지난주 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답' (그럴 때 얼마나 따라 말했는지는 보기 아래 한 문장 pdClue).
+    // 다른 AI가 지난주 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답' (그럴 때 얼마나 따라 말했는지는 보기 아래 한 문장 pdClue),
+    // '다른 답'에는 무엇을 사는 것인지 '그 밖의 브랜드'.
     const pdFrom = (k) => `<small class="pd-tag ai">다른 AI ${k}곳의 답</small>`;
     // 값과 사기를 한 버튼으로: [4,600원에 사기]. 적힌 숫자가 내는 값이고 누르면 사진다는 것이 한 번에 읽힙니다. 브랜드 주식의 줄도 같은 모양입니다.
     // 산 뒤의 글자는 app.js markPick이 바꿉니다: 산 줄은 이름 옆 '샀어요'와 [취소](PD_UNDO), 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기](PD_SWAP)
@@ -1331,7 +1332,8 @@
       const named = mk.opts.map((x) => x.k).filter((k) => k !== PD.OTHER);
       const was = (PD.firstAt(mk.q, mk.mi, mk.T - 1) || []).some((k) => (o.k === PD.OTHER ? !named.includes(k) : k === o.k));
       return was ? '<small class="pd-tag">이 AI의 최근 답</small>'
-        : hint && hint.o.k === o.k ? pdFrom(hint.k) : '';
+        : hint && hint.o.k === o.k ? pdFrom(hint.k)
+          : o.k === PD.OTHER && !o.incl ? '<small class="pd-tag">그 밖의 브랜드</small>' : '';
     }
     function pdOpts(mk, opts = {}) {
       const dis = opts.closed ? ' disabled' : '';

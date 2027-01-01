@@ -468,6 +468,9 @@ if _QF:
         _best = max(_oth, key=_oth.get)
         _dwant[[html_lib.unescape(b[2]) for b in _hb].index(_best)][1] = _oth[_best]
     check(_hb and _dgot == _dwant, f"첫 화면 보기 줄: '이 AI의 최근 답'과, 가장 많은 다른 AI가 먼저 말한 답 하나에만 '다른 AI N곳의 답', 데이터와 같음 (화면 {_dgot}, 데이터 {_dwant})")
+    _ot = [b[3] for b in _hb if b[2] == "x"]
+    check(len(_ot) == 1 and sum(t in _ot[0] for t in ('<small class="pd-tag">이 AI의 최근 답</small>', '<small class="pd-tag">그 밖의 브랜드</small>', '<small class="pd-incl">')) == 1,
+          "첫 화면 '다른 답' 줄에도 무엇을 사는 것인지 한마디 (그 밖의 브랜드)")
     # 보기 바로 아래 단서 한 문장: 이 AI만 다른 답을 했는지(아니면 몇 곳과 다른지), 그럴 때 다음 주에 따라 답한 비율(10번 중 몇 번)이 데이터와 같음. 규칙 한 줄은 보기 위에
     _cl = re.search(r'<p class="pd-clue"><span>(?:([^<]+)처럼 혼자 다른 답을 한 AI는|이렇게 다른 AI (\d+)곳과 답이 다르면)</span> <span><strong>10번 중 (\d+)번꼴</strong>로 다음 주에 (?:나머지를 )?따라 답했어요\.</span></p>', _hero)
     if _hq and _cl:
