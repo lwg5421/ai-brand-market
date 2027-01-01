@@ -83,8 +83,8 @@ def run(p):
     if page.locator(".tour-sheet").count():
         page.click(".tour-close")
         page.wait_for_selector(".tour-sheet", state="detached")
-    btn = page.locator(".intro-actions a[href$='#/practice']")
-    check(btn.count() == 1, "첫 화면에 '먼저 연습하기' 버튼")
+    btn = page.locator(".buy-now .more-row[href$='#/practice']")
+    check(btn.count() == 1, "첫 화면 '이번 주 대장주' 아래에 연습하러 가는 줄")
     check(page.locator(".how .steps li").count() == 3, "첫 화면에 '이렇게 해요' 세 단계")
     btn.click()
     page.wait_for_selector("[data-action=practice-start]")

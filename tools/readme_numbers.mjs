@@ -162,7 +162,7 @@ add('연습 주 수 (둘러보기)', String.raw`지난 \d+주로 1분 연습`, `
 add('연습 주 수 (이 증시에만 있는 것 표)', String.raw`지난 \d+주로 연습`, `지난 ${pw}주로 연습`);
 add('연습 주 수 (서버판 표)', String.raw`지난 \d+주 연습`, `지난 ${pw}주 연습`);
 add('연습 시작 주', String.raw`\d+월 \d+일 주로 돌아가`, `${ps} 주로 돌아가`);
-add("종목 화면 '샀다면' 주", String.raw`\d+월 \d+일 주에 샀다면`, `${ps} 주에 샀다면`);
+add("종목 화면 '샀다면' 주", String.raw`\d+주 전에 샀다면`, `${M.weeks.length - 1 - V.practiceStart()}주 전에 샀다면`);
 
 // AI끼리 옮는 답 (PD.spread): 지난주 다른 AI 몇 곳이 먼저 말했는지로 나눈 다음 주 비율, 첫 화면 '이번 주 옮겨 갈 답'의 첫째
 const sp = PD.spread();

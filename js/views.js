@@ -70,7 +70,7 @@
     function termText(key, opts = {}) {
       const lv = CFG.live || {};
       const T = {
-        candle: ['봉 차트', '막대 하나가 한 주예요. 빨간 막대는 지난주보다 오른 주, 파란 막대는 내린 주이고, 막대 길이가 오르내린 폭이에요. 회색 납작한 막대는 그대로였거나 첫 주예요. 오른쪽 색 상자와 점선은 지금 값이고, 가진 종목이면 검은 점선이 내 평단가예요.'],
+        candle: ['주간 차트', '점 하나가 한 주예요. 그 주 GenRank.com 결과로 매긴 기준가를 이었어요. 선은 지난주보다 올랐으면 빨강, 내렸으면 파랑이에요. 오른쪽 색 상자와 점선은 지금 값이고, 가진 종목이면 검은 점선이 내 평단가예요.'],
         candleLive: ['봉 차트', '막대 하나가 위에서 고른 시간(1분, 5분, 30분, 1시간) 동안의 움직임이에요. 빨간 막대는 그사이 오른 것, 파란 막대는 내린 것이에요. 위아래 가는 선은 그사이 가장 높고 낮았던 값이고, 아래 막대는 거래 수예요. 회색 점선은 이번 주 기준가, 색 점선과 오른쪽 색 상자는 지금 값, 검은 점선은 내 평단가예요(가진 종목만).'],
         dividend: ['AI 첫 답 배당', `GenRank.com이 매주 AI ${N_AI}곳에 같은 질문을 다시 물을 때, AI가 이 브랜드를 첫 번째로 말한 횟수만큼 배당을 줘요. 1번마다 그 전 주 1주 값의 ${(CFG.divRate * 100).toFixed(2)}%이고, 결과가 나오기 전 주에 가진 주식에 현금으로 들어와요. 함께 첫 번째로 말했으면 나눠 세요.`],
         index: ['AI 지수', `상장 종목을 모두 같은 금액씩 사 두었다면 얼마가 됐을지 보여 주는 숫자예요(받은 배당 포함). ${weekDate(M.weeks[0])} 주를 1,000으로 잡았어요. 내 수익률이 AI 지수보다 높으면 이겨요.`],
@@ -203,10 +203,12 @@
     };
     const outLink = (href, text) => (href ? `<a class="out" href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>` : '');
     // 목록 아래 근거 줄: 이 목록이 나온 GenRank.com 페이지(업종, 브랜드, 질문).
+    // 3곳부터는 'GenRank.com 원문 N곳' 한 줄로 접어, 위 목록과 같은 이름이 링크로 한 번 더 늘어서지 않게 합니다.
     // 연습은 지난 주로 돌아가 하는 것이라, 지금 순위가 미리 보이지 않게 붙이지 않습니다.
     function srcLine(ctx, label, pairs) {
       if (isPractice(ctx)) return '';
       const a = pairs.filter((p) => p[0]).map(([href, text]) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`);
+      if (a.length > 2) return `<details class="src-line src-fold"><summary>GenRank.com 원문 ${a.length}곳</summary><p>${a.join(', ')}</p></details>`;
       return a.length ? `<p class="src-line">${esc(label)}: ${a.join(', ')}</p>` : '';
     }
 
@@ -273,11 +275,9 @@
         <div class="tab-foot"><div data-slot="side-asset"></div>${src}</div></nav>`;
     }
 
-    // PC 왼쪽 메뉴의 내 자산 요약. 시작 전이면 시작 안내.
+    // PC 왼쪽 메뉴의 내 자산 요약. 시작 전이면 비워 둡니다(사는 곳은 화면 안의 [사기]).
     function sideAsset(ctx) {
-      if (!ctx || !ctx.pf) {
-        return `<a class="side-asset" href="${esc(link.start(''))}" data-action="start"><span class="side-label">브랜드 주식도 사 보세요</span><strong>가상 돈 1,000만 원 받기</strong></a>`;
-      }
+      if (!ctx || !ctx.pf) return '';
       const v = ctx.value ? ctx.value() : pfValue(ctx.pf, ctx.w);
       const r = v / CFG.startCash - 1;
       return `<a class="side-asset" href="${esc(link.me())}"><span class="side-label">${esc(ctx.nick)}님의 자산</span>
@@ -340,6 +340,8 @@
       }
       return firstPairsCache.get(key);
     }
+    // 한 주 가격제한폭(cfg.weekCap)에 닿은 종목은 등락률 앞에 '상한가'·'하한가'. 호가 단위로 반올림해 30%에 조금 못 미칠 수 있음
+    const limTag = (r) => (r != null && CFG.weekCap > 0 && Math.abs(r) >= CFG.weekCap - 0.005 ? `<small class="lim ${sign(r)}">${r > 0 ? '상한가' : '하한가'}</small> ` : '');
     function stockRow(ctx, s, opts = {}) {
       const w = ctx.w;
       const live = !!ctx.px && !opts.base;
@@ -352,20 +354,23 @@
       // 업종 화면 줄은 왼쪽 숫자가 GenRank 순위라 'GenRank N위' 대신 이것만 적습니다.
       const fc = !opts.find && firstPairs(s.cat, w) ? M.firstCount(s, w) : null;
       const first = fc != null ? `AI 첫 답 ${countText(fc)}` : '';
-      const sub = opts.showCat ? (first ? first + ', ' : '') + cat.name + (opts.find && !M.isOpen(s.cat, w) ? ', 이번 주 측정 없음' : '') + (n ? ` · 오늘 ${n}명` : '')
+      // [사기]가 붙는 줄은 자리가 좁아 업종 이름을 빼고 첫 답 횟수만 (업종은 왼쪽 그림)
+      const sub = opts.buy && first ? first : opts.showCat ? (first ? first + ', ' : '') + cat.name + (opts.find && !M.isOpen(s.cat, w) ? ', 이번 주 측정 없음' : '') + (n ? ` · 오늘 ${n}명` : '')
         : rank != null ? first || `GenRank ${rank}위` : '순위권 밖' + (fc ? `, ${first}` : '');
+      // '…'로 자르지 않음: 자리가 모자라면 업종 이름을 통째로 뺌 (css .row-sub.fit). 업종은 왼쪽 그림으로도 알 수 있음
+      const subHtml = first && sub.startsWith(first + ', ') && opts.showCat ? `<span class="row-sub fit"><span>${esc(first)}</span><span>${esc(sub.slice(first.length))}</span></span>` : `<span class="row-sub">${esc(sub)}</span>`;
       const lead = opts.showRank
         ? `<span class="row-rank num">${rank != null ? rank : '–'}</span>${pic(s.cat)}`
         : pic(s.cat);
       const spark = opts.spark ? `<span>${sparkline(s, w)}</span>` : '';
       const chg = opts.dev
         ? `<span class="row-chg"${live ? ` data-pd="${esc(s.id)}"` : ''}>${changeText(ctx.live.dev(s), 2)}</span>`
-        : `<span class="row-chg"${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? `<span class="flat">${p == null ? '순위권 밖' : '새로 상장'}</span>` : changeText(c)}</span>`;
+        : `<span class="row-chg"${live ? ` data-pc="${esc(s.id)}"` : ''}>${c == null ? `<span class="flat">${p == null ? '순위권 밖' : '새로 상장'}</span>` : (live ? '' : limTag(c)) + changeText(c)}</span>`;
       // opts.buy: 줄 오른쪽에 [사기] (줄 링크와 나란히 둡니다. 링크 안에 링크를 넣지 않게)
       const buy = opts.buy && !isPractice(ctx) ? `<a class="row-buy" href="${esc(buyHref(s))}" aria-label="${esc(s.name)} 사기">사기</a>` : '';
       return `<li${buy ? ' class="has-buy"' : ''}><a class="row${opts.spark ? ' with-spark' : ''}${opts.showRank ? ' with-rank' : ''}" href="${esc(stockHref(ctx, s))}">
         ${lead}
-        <span class="row-main"><span class="row-name">${markName(s.name, opts.mark)}</span><span class="row-sub">${esc(sub)}</span></span>
+        <span class="row-main"><span class="row-name">${markName(s.name, opts.mark)}</span>${subHtml}</span>
         ${spark}
         <span class="row-end"><span class="row-price num"${live ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</span>${chg}</span>
       </a>${buy}</li>`;
@@ -634,9 +639,9 @@
       </svg>`;
     }
 
-    /* ---------- 봉 차트 (종목 화면) ----------
-     * 주간: 막대 하나가 한 주. 지난주 값에서 이번 주 값까지 (빨강 오름, 파랑 내림). 주 중간 값은 없어서 꼬리가 없음.
-     * 실시간: 막대 하나가 몇십 분~몇 시간. 위아래 가는 선은 그사이 최고·최저, 아래 막대는 거래 수.
+    /* ---------- 종목 차트 ----------
+     * 주간(opts.line): 한 주에 값이 하나라 봉이 아니라 선. 점 하나가 그 주 GenRank 결과로 매긴 기준가.
+     * 실시간: 봉 차트. 막대 하나가 몇십 분~몇 시간. 위아래 가는 선은 그사이 최고·최저, 아래 막대는 거래 수.
      * 오른쪽 색 상자와 점선은 지금 값 (색은 지난주보다 오름·내림). 그리기와 손가락 반응(app.js bindChart)이 같은 좌표를 씁니다.
      */
     function candleGeom(cs, W = 360, vol = false, extra = []) {
@@ -700,23 +705,22 @@
           if (yy < padT - 0.5 || yy > priceBot + 0.5) continue;
           grid += `<line x1="${padX}" x2="${W - padR}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ink.grid}" stroke-width="1"/>`;
           // 오른쪽 상자와 같은 전체 숫자 (만 단위로 줄이면 간격이 작을 때 같은 글자가 둘 나올 수 있음)
-          if (Math.abs(yy - yNow) >= 14) grid += `<text x="${W - 4}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(num(v))}</text>`;
+          if (Math.abs(yy - yNow) >= 15) grid += `<text x="${W - 4}" y="${(yy + 4.5).toFixed(1)}" text-anchor="end" font-size="13" fill="${ink.text}">${esc(num(v))}</text>`;
         }
       }
       // 아래 날짜: 눈금 자리를 정해 둔 봉(c.tick)이 있으면 거기에만, 없으면 자리만큼 고르게
       let idx = cs.map((c, i) => (c.tick ? i : -1)).filter((i) => i >= 0);
       if (idx.length < 2) {
-        const maxLabels = Math.max(2, Math.floor(plotW / 58));
+        const maxLabels = Math.max(2, Math.floor(plotW / 50));
         const every = Math.max(1, Math.ceil(last / (maxLabels - 1)));
         idx = [];
-        for (let i = 0; i <= last; i += every) idx.push(i);
-        if (idx[idx.length - 1] !== last) { if (last - idx[idx.length - 1] < every * 0.6) idx.pop(); idx.push(last); }
+        for (let i = last; i >= 0; i -= every) idx.unshift(i); // 이번 주부터 거꾸로 같은 간격
       }
       const ticks = idx.map((i) => {
         const tx = x(i);
-        const anchor = tx < padX + 16 ? 'start' : tx > padX + plotW - 16 ? 'end' : 'middle';
+        const anchor = opts.line ? 'middle' : tx < padX + 16 ? 'start' : tx > padX + plotW - 16 ? 'end' : 'middle';
         return `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${base}" y2="${base + 4}" stroke="${ink.axis}" stroke-width="1"/>`
-          + `<text x="${tx.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="12" fill="${ink.text}">${esc(cs[i].tick || shortDate(cs[i].label))}</text>`;
+          + `<text x="${tx.toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="13" fill="${ink.text}">${esc(cs[i].tick || shortDate(cs[i].label))}</text>`;
       }).join('');
 
       // 이번 주 기준가 (실시간): 회색 점선. 평단가와 같은 높이면(이번 주에 기준가로 산 종목) 평단가 선 하나로 합침
@@ -727,9 +731,12 @@
           + `<text x="${padX + 2}" y="${(y(ref) - 4).toFixed(1)}" font-size="10.5" fill="${ink.text}" stroke="#fff" stroke-width="3" paint-order="stroke">기준가</text>`
         : '';
 
-      // 봉
-      let bars = '';
-      cs.forEach((c, i) => {
+      // 주간: 주마다 값 하나를 잇는 선과 점, 아래는 연한 색. 실시간: 봉
+      const pts = opts.line ? cs.map((c, i) => `${x(i).toFixed(1)},${y(c.c).toFixed(1)}`) : [];
+      let bars = opts.line ? `<path d="M${x(0).toFixed(1)},${base}L${pts.join('L')}L${x(last).toFixed(1)},${base}Z" fill="${colNow}" fill-opacity="${ink.fill}"/>`
+        + `<path class="wk-line" d="M${pts.join('L')}" fill="none" stroke="${colNow}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+        + cs.map((c, i) => `<circle class="wk-dot" cx="${x(i).toFixed(1)}" cy="${y(c.c).toFixed(1)}" r="${i === last ? 5 : 3.2}" fill="${colNow}" stroke="${ink.ring}" stroke-width="${i === last ? 2 : 1.4}"/>`).join('') : '';
+      if (!opts.line) cs.forEach((c, i) => {
         const col = colOf(c.o, c.c);
         const cx = x(i).toFixed(1);
         const top = y(Math.max(c.o, c.c));
@@ -740,9 +747,6 @@
         const flat = bot - top < 2;
         bars += `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${(flat ? (top + bot) / 2 - 1 : top).toFixed(1)}" width="${bw.toFixed(1)}" height="${(flat ? 2 : bot - top).toFixed(1)}" rx="${rx}" fill="${col}"/>`;
       });
-
-      // 주간 차트: 지난주 끝값에서 이번 주 막대까지 잇는 줄. 막대 하나가 한 주에 움직인 만큼이라, 줄이 없으면 막대가 떠 있는 것처럼 보임
-      const joins = opts.join ? cs.slice(1).map((c, i) => `<line class="wk-join" x1="${(x(i) + bw / 2).toFixed(1)}" x2="${(x(i + 1) - bw / 2).toFixed(1)}" y1="${y(cs[i].c).toFixed(1)}" y2="${y(cs[i].c).toFixed(1)}" stroke="${ink.text}" stroke-width="1" stroke-opacity="0.55"/>`).join('') : '';
 
       // 거래 수 (실시간)
       let vols = '';
@@ -784,7 +788,7 @@
           data-chart="${esc(opts.id)}" data-kind="candle"${vol ? ' data-vol="1"' : ''}${fit.length ? ` data-fit="${fit[0]}"` : ''}>
         ${grid}
         <line x1="${padX}" x2="${W - padR}" y1="${base}" y2="${base}" stroke="${ink.axis}" stroke-width="1"/>
-        ${ticks}${vols}${refLine}${joins}${bars}${avgMark}${nowMark}
+        ${ticks}${vols}${refLine}${opts.line ? nowMark + bars + avgMark : bars + avgMark + nowMark}
         <g class="cross" visibility="hidden">
           <line y1="${padT - 6}" y2="${base}" stroke="${ink.cross}" stroke-width="1" stroke-opacity="0.45"/>
           <circle r="4" fill="${ink.cross}" stroke="${ink.ring}" stroke-width="2"/>
@@ -792,7 +796,7 @@
       </svg>`;
     }
 
-    // 주간 봉: 지난주 값 → 이번 주 값 (처음 주는 지난주가 없어 납작한 막대)
+    // 주간 값: 주마다 지난주 값(o)과 이번 주 값(c)
     function weekCandles(series) {
       return series.map((p, i) => {
         const o = i ? series[i - 1].v : p.v;
@@ -800,7 +804,7 @@
       });
     }
 
-    // 종목 주간 봉. 실시간이면 이번 주 막대는 지난주 값 → 지금 값, 최고·최저는 이번 주 실시간 범위까지
+    // 종목 주간 값. 실시간이면 이번 주 점은 지금 값, 최고·최저는 이번 주 실시간 범위까지
     function stockWeekCandles(s, w, live, now) {
       const wc = weekCandles(priceSeries(s, w));
       if (!wc.length || !live || now == null) return wc;
@@ -813,13 +817,13 @@
     }
     // 가진 종목이면 평단가(산 금액 ÷ 수량)
     const avgOf = (pf, s) => { const p = pf && pf.pos ? pf.pos[s.id] : null; return p && p.qty > 1e-9 ? p.cost / p.qty : null; };
-    const weekCandleOpts = (s, pf) => ({ id: 'stock', label: s.name + ' 주간 시세', fmt: won, unit: '주', avg: avgOf(pf, s), fitAvg: true, join: true });
+    const weekCandleOpts = (s, pf) => ({ id: 'stock', label: s.name + ' 주간 시세', fmt: won, unit: '주', avg: avgOf(pf, s), fitAvg: true, line: true });
 
     // 실시간 봉 차트 설정 (처음 그릴 때와 다시 그릴 때 같게)
     function liveCandleOpts(s, pf) {
       return { id: 'stock-live', label: s.name + ' 이번 주 실시간 시세', fmt: won, ref: M.price(s, LAST), prev: LAST > 0 ? M.price(s, LAST - 1) : null, vol: true, unit: '막대', avg: avgOf(pf, s) };
     }
-    // 종목 차트의 봉 단위 (실시간이 있을 때). 값은 분, week는 주간 봉
+    // 종목 차트의 봉 단위 (실시간이 있을 때). 값은 분, week는 주간 차트
     const CHART_TABS = [['1', '1분'], ['5', '5분'], ['30', '30분'], ['60', '1시간'], ['week', '주간']];
 
     // 범위 막대: 최저~최고 사이에서 지금 값의 자리
@@ -1013,7 +1017,7 @@
     // 시장 화면 조각: 이번 주 테마주, 많이 움직인 종목, 업종 목록 (PC에서 칸을 나눠 담습니다)
     function marketParts(ctx, tab) {
       const { themes, core, more, catRow, w } = marketPre(ctx);
-      const sectors = (list) => list.map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>${srcLine(ctx, 'GenRank.com 업종 순위', cats.map((c) => [genrank.cat(c.key), c.name]))}`).join('');
+      const sectors = (list) => list.map(([sec, cats]) => `<h3 class="sector-name">${esc(SECTOR_NAME.get(sec) || sec)}</h3><ul class="list">${cats.map(catRow).join('')}</ul>`).join('');
       return {
         live: liveMovers(ctx, ctx.liveTab),
         themes: themes.length ? `<section class="sec">
@@ -1025,18 +1029,21 @@
         ${srcLine(ctx, 'GenRank.com 업종 순위', themes.map((c) => [genrank.cat(c.key), c.name]))}
       </section>` : '',
         movers: `<section class="sec">
-        <h2 class="sec-title">이번 주 많이 움직인 종목</h2>
+        <div class="week-head"><h2 class="sec-title">이번 주 많이 움직인 종목</h2><span class="week-date">${esc(measured(w))}</span></div>
         <div class="seg" role="group" aria-label="오른 종목, 내린 종목">
           <button type="button" data-action="movers" data-tab="up" aria-pressed="${tab !== 'down'}">많이 오른</button>
           <button type="button" data-action="movers" data-tab="down" aria-pressed="${tab === 'down'}">많이 내린</button>
         </div>
         <div id="movers">${moversList(ctx, tab)}</div>
-        <p class="small muted" style="margin:8px 0 0">${esc(measured(w))}${ctx.px ? ' 결과, 이번 주 기준가로 비교' : ''}</p>
+        ${ctx.px ? '<p class="small muted" style="margin:8px 0 0">이번 주 기준가로 비교했어요.</p>' : ''}
       </section>`,
         cats: `<section class="sec" id="cats">
         <div class="week-head"><h2 class="sec-title">업종별 브랜드 주식</h2><span class="week-date">${esc(measured(w))}</span></div>
         ${core.length || more.length ? sectors(core) : '<p class="empty">이번 주 측정 결과가 아직 없어요. 들어오면 다시 열려요.</p>'}
-        ${more.length ? `<details class="more-cats"><summary>${more.map(([, cats]) => cats[0].name).join(', ')} 등 업종 ${more.reduce((a, [, cats]) => a + cats.length, 0)}곳 더 보기</summary>${sectors(more)}</details>` : ''}
+        <div class="more-rows">
+          ${more.length ? `<details class="more-cats"><summary>나머지 업종 ${more.reduce((a, [, cats]) => a + cats.length, 0)}곳</summary>${sectors(more)}</details>` : ''}
+          ${srcLine(ctx, 'GenRank.com 업종 순위', core.concat(more).flatMap(([, cats]) => cats).map((c) => [genrank.cat(c.key), c.name]))}
+        </div>
       </section>`,
       };
     }
@@ -1292,6 +1299,8 @@
     /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js) ---------- */
 
     const aiName = (mi) => MODEL_NAME.get(DATA.models[mi].id) || DATA.models[mi].id;
+    // 하이픈이 든 이름(GPT-6, Flash-Lite)은 줄 끝에서 둘로 나뉘지 않게
+    const nbName = (t) => esc(t).replace(/[A-Za-z0-9.]+(?:-[A-Za-z0-9.]+)+/g, '<span class="nb">$&</span>');
     // 이름 뒤 조사 (Tab은, Luna는, Briefing은, 5.5는, TVING으로, KT로): 한글은 받침으로, 영문·숫자는 읽는 소리로.
     // '으로'는 ㄹ 받침이면 '로'(서울로). tools/readme_numbers.mjs도 씁니다
     function josa(w, a, b) {
@@ -1342,9 +1351,6 @@
         for (let i = 0; i < items.length - 1 && items[i].getBoundingClientRect().left < edge; i++) { items[i].hidden = true; shown--; }
         const label = ol.getAttribute('aria-label');
         if (label) ol.setAttribute('aria-label', label.replace(/지난 \d+주/, `지난 ${shown}주`));
-        // 보기 위 머리글('지난 6주 …의 첫 번째 답')도 보이는 칸 수에 맞춤
-        const head = ol.previousElementSibling;
-        if (head && head.classList.contains('pd-hist-head')) head.textContent = head.textContent.replace(/지난 \d+주/, `지난 ${shown}주`);
       });
     }
     // 지난 몇 주의 첫 번째 답 (오래된 것부터)
@@ -1402,7 +1408,7 @@
         <p class="sec-sub">보기 값이 고르게 나뉜 질문이에요.${calNote()}</p>
         <ul class="list">${list.map((mk) => {
           const top = mk.opts.filter((o) => o.k !== PD.OTHER).slice(0, 2).map((o) => `${o.name} ${won(o.px)}`).join(', ');
-          return `<li><a class="row pd-more-row" href="${esc(link.question(mk.q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(mk.q.text)}’</span><span class="row-sub">${esc(aiName(mk.mi))} 보기: ${esc(top)}</span></span><span class="row-end" aria-hidden="true">›</span></a></li>`;
+          return `<li><a class="row pd-more-row" href="${esc(link.question(mk.q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(mk.q.text)}’</span><span class="row-sub">${esc(aiName(mk.mi))} 보기: ${esc(top)}</span></span><span class="chev" aria-hidden="true"></span></a></li>`;
         }).join('')}</ul>
         ${srcLine(ctx, 'GenRank.com 근거', list.map((mk) => [genrank.question(mk.q.slug), `‘${mk.q.text}’`]))}
       </section>`;
@@ -1422,14 +1428,14 @@
       return `<p class="pd-note pd-spread">다른 AI ${s.k}곳은 지난주 ${esc(s.o.name)}부터 말했어요. GenRank.com 기록에서 이럴 때 다음 주 이 AI도 따라 말한 비율은 ${spPct(b)}%예요.</p>`;
     }
     // 첫 화면 카드의 단서: 다른 AI 3곳 이상이 지난주 먼저 말한 보기 하나와, 그럴 때 남은 AI가 다음 주에 따라 말한 비율.
-    // 보기 줄에는 '다른 AI 5곳의 답'(pdTags), 보기 바로 아래에는 온전한 문장으로 적습니다
+    // 보기 줄에는 '다른 AI 5곳의 답'(pdTags), 보기 아래 '단서' 줄에는 온전한 문장으로 적습니다
     function pdHint(mk) {
       if (!PD || !mk || mk.T !== PD.NEXT) return null;
       const s = PD.spreadOpt(mk, 3);
       const b = s && PD.spread().bins[s.k];
       return b && b.n >= SPREAD_MIN ? { ...s, p: spPct(b) } : null;
     }
-    const pdSpreadWho = (h) => (h ? `<p class="pd-sp-who"><span>지난주 다른 AI ${h.k}곳은 <strong>${esc(h.o.name)}</strong>${josa(h.o.name, '을', '를')} 먼저 말했어요.</span> <span>이럴 때 남은 AI의 <strong>${h.p}%</strong>가 다음 주에 따라 말했어요.</span></p>` : '');
+    const pdSpreadWho = (h) => `<p class="pd-sp-who"><span><strong>${esc(h.o.name)}</strong>처럼 다른 AI ${h.k}곳이 먼저 말한 답은</span> <span>남은 AI의 <strong>${h.p}%</strong>가 다음 주에 따라 말했어요.</span></p>`;
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
       const hero = heroMarket();
@@ -1461,30 +1467,22 @@
       const { sp, bins } = spBins();
       return bins.length < 3 || sp.weeks < 3 ? null : { sp, bins, top: bins[bins.length - 1], zero: bins[0] };
     }
-    const spLabel = (k) => (k === 0 ? '아무 AI도 안 말함' : `다른 AI ${k}곳${k === N_AI - 1 ? ' 모두' : ''}`);
-    // 지난주에 실제로 옮겨 온 예 하나 (PD.spreadCase): 질문, 그 전 주와 지난주의 첫 번째 답, 그 전 답만으로 매긴 값. 점은 맨 위 카드와 같은 뜻
+    // 지난주에 실제로 옮겨 온 예 하나 (PD.spreadCase): 질문, 이 AI가 바꾼 답, 그 답을 먼저 말한 AI 수, 그 전 답만으로 매긴 값
     function spCase() {
       const c = PD.spreadCase(LAST);
       if (!c) return '';
-      const who = `<i class="pd-dot me"></i><strong>${esc(aiName(c.mi))}</strong>`;
-      const wk = (w) => esc(weekDate(M.weeks[w]));
-      return `<div class="sp-case">
-          <p class="ask"><small>지난주에 실제로 옮겨 온 답</small>‘${esc(c.q.text)}’</p>
-          <dl class="sp-when">
-            <dt>${wk(LAST - 1)} 주</dt><dd><span><i class="pd-dot"></i>다른 AI ${c.k}곳${c.k === N_AI - 1 ? ' 모두' : ''} ${esc(c.o.name)}</span> <span>${who}만 ${esc(c.now.join('·'))}</span></dd>
-            <dt>${wk(LAST)} 주</dt><dd><span>${who}도 <strong>${esc(c.o.name)}</strong></span></dd>
-          </dl>
-          <p class="pd-note">그 전 답만으로 매긴 값은 ${won(c.o.px)}. 샀다면 1만 원을 받았어요.</p>
+      const ai = aiName(c.mi);
+      return `<div class="ask sp-case"><small>지난주에 실제로 옮겨 온 답</small>‘${esc(c.q.text)}’
+          <p><strong>${esc(ai)}</strong>${josa(ai, '이', '가')} ${esc(c.now.join('·'))}에서 <strong>${esc(c.o.name)}</strong>${josa(c.o.name, '으로', '로')} 바꿨어요. 그 전 주에 다른 AI ${c.k}곳이${c.k === N_AI - 1 ? ' 모두' : ''} 먼저 말한 답이에요. ${won(c.o.px)}에 샀다면 1만 원을 받았어요.</p>
         </div>`;
     }
-    // 지난주의 예, 찾은 사실 한 줄, 막대 6개
+    // 찾은 사실 한 줄, 막대 6개(먼저 말한 AI 수 → 따라 말한 비율), 지난주의 예
     function spreadHead(st) {
       const max = Math.max(...st.bins.map(spW)) || 1;
-      const rows = st.bins.map((b) => ({ name: spLabel(b.k), v: spPct(b), w: (spW(b) / max) * 100, text: `${spPct(b)}%` }));
-      const c = PD.spreadCase(LAST);
-      return `${spCase()}<p class="sp-lead">${c && c.k === st.top.k ? '이렇게' : '지난주'} 다른 AI ${st.top.k}곳이${st.top.k === N_AI - 1 ? ' 모두' : ''} 먼저 말한 답은 남은 AI의 <strong class="num">${spPct(st.top)}%</strong>가 다음 주에 따라 말했어요. 아무도 말하지 않은 답은 ${spPct(st.zero)}%예요.</p>
-        <h3 class="vix-sub">지난주 먼저 말한 AI 수별, 다음 주 따라 말한 비율</h3>
-        ${vixBars(rows)}`;
+      return `<p class="sp-lead">다른 AI ${st.top.k}곳이${st.top.k === N_AI - 1 ? ' 모두' : ''} 먼저 말한 답은 남은 AI의 <strong class="num">${spPct(st.top)}%</strong>가 다음 주에 따라 말했어요.</p>
+        <h3 class="sp-axis">지난주 먼저 말한 다른 AI 수와, 다음 주 따라 말한 비율</h3>
+        <ol class="div-hist sp-cols">${st.bins.map((b) => `<li${b === st.top ? ' class="now"' : ''}><span class="div-n num">${spPct(b)}%</span><span class="div-bar" style="height:${Math.round(3 + 77 * spW(b) / max)}px" aria-hidden="true"></span><span class="div-wk"><span class="visually-hidden">다른 AI </span>${b.k}곳</span></li>`).join('')}</ol>
+        ${spCase()}`;
     }
     const spCount = (st) => `<p class="pd-note sp-count">GenRank.com 기록 ${st.sp.weeks}번의 주간 비교에서 (질문, AI, 브랜드) ${num(st.sp.n)}건을 셌어요.</p>`;
     // 옮겨 갈 답 한 줄: 질문(누르면 그 질문의 AI 6곳 시장), 어느 AI의 답이 무엇에서 무엇으로 옮겨 갈지, 바로 사기.
@@ -1523,11 +1521,14 @@
       return `<section class="sec spread" id="spread" aria-labelledby="spread-title">
         <div class="week-head"><h2 class="sec-title" id="spread-title">AI끼리 옮는 답</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${spreadHead(st)}
-        <details class="pd-basis"><summary>센 방법과 지난주 기록</summary>${spCount(st)}${spRecord()}</details>
-        ${list.length ? `<h3 class="vix-sub">이번 주 옮겨 갈 답</h3>${spBuyNote()}
+        ${list.length ? `<h3 class="sp-sub">이번 주 옮겨 갈 답</h3>${spBuyNote()}
         <ul class="sp-list">${list.map((x) => spreadRow(x)).join('')}</ul>` : ''}
-        <div class="pd-actions">${n > list.length ? `<a class="btn small soft" href="${esc(link.spread())}">옮겨 갈 답 ${num(n)}개 보기</a>` : ''}<button class="btn small soft" type="button" data-action="sp-share">이 발견 공유하기</button></div>
-        ${srcLine(ctx, 'GenRank.com 근거', [PD.spreadCase(LAST)].concat(list).filter(Boolean).map((x) => [genrank.question(x.q.slug), `‘${x.q.text}’`]).concat([[genrank.home, '모든 질문']]))}
+        <div class="more-rows">
+          ${n > list.length ? `<a class="more-row" href="${esc(link.spread())}">옮겨 갈 답 ${num(n)}개 모두 보기</a>` : ''}
+          <button class="more-row" type="button" data-action="sp-share">이 발견 공유하기</button>
+          <details class="pd-basis"><summary>센 방법과 지난주 기록</summary>${spCount(st)}${spRecord()}</details>
+          ${srcLine(ctx, 'GenRank.com 근거', [PD.spreadCase(LAST)].concat(list).filter(Boolean).map((x) => [genrank.question(x.q.slug), `‘${x.q.text}’`]).concat([[genrank.home, '모든 질문']]))}
+        </div>
       </section>`;
     }
     // 옮는 답 페이지 /spread/: 막대 6개와 이번 주 옮겨 갈 답 (먼저 말한 AI 수마다 값이 높은 순으로 SP_PAGE개까지, 묶음마다 근거 링크)
@@ -1551,7 +1552,7 @@
           ${spCount(st)}
           ${spRecord()}
           ${spCalib(st.top.k)}
-          <div class="pd-actions"><button class="btn small soft" type="button" data-action="sp-share">이 발견 공유하기</button></div>
+          <div class="more-rows"><button class="more-row" type="button" data-action="sp-share">이 발견 공유하기</button></div>
         </section>
         ${closed ? `<section class="sec"><p class="empty">${esc(closed)}</p></section>` : groups.map((g, i) => `<section class="sec sp-group" aria-labelledby="sp-g${g.k}">
           <h2 class="sec-title" id="sp-g${g.k}">다른 AI ${g.k}곳${g.k === N_AI - 1 ? ' 모두가' : '이'} 먼저 말한 답 ${num(g.rows.length)}개</h2>
@@ -1584,7 +1585,7 @@
     }
     /* ---------- AI 변덕 지수 ---------- */
     // 같은 질문을 같은 AI에게 매주 다시 물었을 때 첫 번째 답이 바뀐 (질문, AI) 쌍의 비율 × 100 (js/predict.js vixSeries).
-    // 첫 화면 로고 줄의 한 줄(vixTicker, 누르면 지수 페이지), 'AI끼리 옮는 답' 아래 지수 칸(vixPanel: 흐름과 선물만), 지수 페이지 /vix/(viewVix: AI별·업종별·질문별).
+    // 첫 화면 제목 바로 아래 한 줄(vixTicker, 누르면 지수 페이지), 'AI끼리 옮는 답' 아래 지수 칸(vixPanel: 흐름과 선물만), 지수 페이지 /vix/(viewVix: AI별·업종별·질문별).
     const vixFmt = (v) => v.toFixed(1);
     const vixChg = (v, p) => (p == null ? '' : `<span class="vix-chg ${sign(v - p)} num">${arrow(v - p)}${Math.abs(v - p).toFixed(1)}</span>`);
     let VIX = null;
@@ -1622,10 +1623,11 @@
         <p class="pd-note">${closed ? esc(closed) : `지난 ${mk.past}주 가운데 지금보다 높았던 주가 ${mk.higher}번이라 ‘오른다’는 ${won(mk.opts[0].px)}이에요. 맞으면 1만 원, ${esc(pdMonday())} 월요일에 정산해요.`}</p>
         <div data-slot="vix-mine"></div>`;
     }
+    // 이름과 숫자만 두면 처음 온 사람은 무슨 지수인지 모르므로, 뜻(이번 주에 바뀐 비율)을 옆에 붙입니다
     function vixTicker() {
       const d = vixData();
       if (!d) return '';
-      return `<a class="vix-tick" href="${esc(link.vix())}" aria-label="AI 변덕 지수 ${vixFmt(d.now.v)}, 지난주 ${vixFmt(d.prev.v)}에서 ${d.now.v > d.prev.v ? '오름' : d.now.v < d.prev.v ? '내림' : '그대로'}. 지수 페이지 열기"><span class="vt-name">AI 변덕 지수</span><strong class="num">${vixFmt(d.now.v)}</strong>${vixChg(d.now.v, d.prev.v)}</a>`;
+      return `<p class="intro-say"><a class="vix-tick" href="${esc(link.vix())}" aria-label="AI 변덕 지수 ${vixFmt(d.now.v)}, 지난주 ${vixFmt(d.prev.v)}에서 ${d.now.v > d.prev.v ? '오름' : d.now.v < d.prev.v ? '내림' : '그대로'}. 이번 주 첫 번째 답의 ${Math.round(d.now.v)}%가 바뀌었어요. 지수 페이지 열기"><strong>AI 변덕 지수 <span class="num">${vixFmt(d.now.v)}</span></strong>${vixChg(d.now.v, d.prev.v)}<span class="vt-say"><span class="vt-wk">이번 주 </span>첫 번째 답의 ${Math.round(d.now.v)}%가 바뀌었어요</span></a></p>`;
     }
     function vixPanel(ctx) {
       const d = vixData();
@@ -1634,7 +1636,7 @@
         <div class="week-head"><h2 class="sec-title" id="vix-title">AI 변덕 지수${info('vix')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
         ${vixHead(d)}
         ${vixFutures('h3')}
-        <a class="btn block soft vix-more" href="${esc(link.vix())}">업종 ${vixCats().length}곳과 질문별로 보기</a>
+        <div class="more-rows"><a class="more-row" href="${esc(link.vix())}">업종 ${vixCats().length}곳과 질문별로 보기</a></div>
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.home, '모든 질문의 주별 답']])}
       </section>`;
     }
@@ -1714,11 +1716,12 @@
         <ul class="pd-mine-list">${list.slice(0, 4).map(row).join('')}</ul>
       </div>`;
     }
-    // 보기 바로 위 규칙 한 줄(HTML). 이 칸에서 산 뒤에는 취소하는 법으로 바뀝니다(app.js afterPredict)
+    // 보기 바로 위 규칙 한 줄(HTML). 이 칸에서 산 뒤에는(bought: 산 예측) 무엇을 얼마에 샀는지와 취소하는 법으로 바뀝니다(app.js afterPredict)
     function pdLead(bought) {
       const closed = pdClosed();
       const say = closed ? [closed, '그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.']
-        : [bought ? '다시 누르면 취소돼요.' : '누르면 가상 돈으로 그 값에 사요.', `맞으면 1만 원, ${pdMonday()}에 정산해요.`];
+        : bought ? [`‘${bought.n}’ ${won(bought.px)}에 샀어요.`, '다시 누르면 취소돼요.']
+        : ['누르면 가상 돈으로 그 값에 사요.', `맞으면 1만 원, ${pdMonday()}에 정산해요.`];
       return say.map((x) => `<span>${esc(x)}</span>`).join(' '); // 좁은 폭에서는 문장 사이에서 줄이 바뀜
     }
     // 첫 화면(home)은 페이지 제목 바로 아래 이어지는 칸이라 칸 제목을 따로 두지 않고, '누구의 답인가'가 이 칸의 제목입니다.
@@ -1727,31 +1730,34 @@
       const closed = pdClosed();
       const hint = opts.home ? pdHint(mk) : null;
       const who = `다음 주 <strong>${esc(aiName(mk.mi))}</strong>의 첫 번째 답은?`;
+      const src = genrank.question(mk.q.slug);
+      const label = `GenRank.com이 매주 AI ${N_AI}곳에 묻는 질문`;
+      const quiz = (cls) => `<button class="${cls}" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">오늘의 5문제 풀기</button>`;
       return `<section class="sec predict${opts.home ? ' pd-home' : ''}" id="predict" aria-labelledby="predict-title">
         ${opts.home ? '' : `<div class="week-head"><h2 class="sec-title" id="predict-title">${esc(title)}${info('predict')}</h2>${pdWeekTag()}</div>`}
-        <p class="ask pd-ask"><small>${esc(opts.label || `GenRank.com이 매주 AI ${N_AI}곳에 묻는 질문`)}</small>‘${esc(mk.q.text)}’</p>
+        <p class="ask pd-ask"><small>${opts.label || !src ? esc(opts.label || label) : `<a href="${esc(src)}" target="_blank" rel="noopener">${label}</a>`}</small>‘${esc(mk.q.text)}’</p>
         ${opts.home ? `<h2 class="pd-who" id="predict-title">${who}${info('predict')}</h2>` : `<p class="pd-who">${who}</p>`}
         <p class="pd-note pd-lead">${pdLead()}</p>
         ${pdOpts(mk, { closed, home: opts.home, hint })}
-        ${pdSpreadWho(hint)}
-        <p class="pd-hist-head">지난 ${PD.strip(mk.q, mk.mi, mk.T, 6).length}주 ${esc(aiName(mk.mi))}의 첫 번째 답</p>
-        ${pdHist(mk)}
-        ${opts.home ? '' : pdBasis(mk)}
-        ${pdLag() ? `<p class="pd-note">${esc(pdLag().trim())}</p>` : ''}
-        <div data-slot="pd-mine">${predictMine([])}</div>
-        <div class="pd-actions">
-          <button class="btn small${closed ? '' : ' soft'}" type="button" data-action="pd-try" data-q="${esc(mk.q.slug)}" data-m="${mk.mi}">오늘의 5문제 풀기</button>
-          <a class="btn small soft" href="${esc(link.question(mk.q.slug))}#predict">이 질문의 AI ${N_AI}곳 모두</a>
+        ${closed ? quiz('btn block pd-now') : ''}
+        <div data-slot="pd-mine" aria-live="polite">${predictMine([])}</div>
+        <div class="pd-facts">
+          ${hint ? `<p class="pd-k">단서</p>${pdSpreadWho(hint)}` : ''}
+          <p class="pd-k mid">지난 답</p>${pdHist(mk)}
         </div>
-        ${opts.home ? pdBasis(mk, true, hint) : ''}
-        ${srcLine(ctx, 'GenRank.com 근거', [[genrank.question(mk.q.slug), `‘${mk.q.text}’`]])}
+        ${pdLag() ? `<p class="pd-note">${esc(pdLag().trim())}</p>` : ''}
+        <div class="more-rows">
+          ${closed ? '' : quiz('more-row')}
+          <a class="more-row" href="${esc(link.question(mk.q.slug))}#predict">이 질문의 AI ${N_AI}곳 모두 보기</a>
+          ${pdBasis(mk, opts.home, hint)}
+        </div>
+        ${opts.label ? srcLine(ctx, 'GenRank.com 근거', [[src, `‘${mk.q.text}’`]]) : ''}
       </section>`;
     }
-    // 보기 값의 근거 (첫 답이 바뀌는 비율, 옮는 답, 그 AI의 흐름). 첫 화면에서는 접어 두어, 설명을 읽지 않고 보기부터 누르게 합니다.
+    // 보기 값의 근거 (첫 답이 바뀌는 비율, 옮는 답, 그 AI의 흐름). 접어 두어, 설명을 읽지 않고 보기부터 누르게 합니다.
     function pdBasis(mk, home, hint) {
       const rows = [home ? `<p class="pd-note pd-why">${esc(introLine())}</p>` : '', hint ? '' : pdSpread(mk), pdTrend(mk)].filter(Boolean); // 단서 줄이 있으면 같은 말을 두 번 하지 않음
-      if (!home || !rows.length) return rows.join('');
-      return `<details class="pd-basis"><summary>보기 값의 근거 ${rows.length}가지</summary>${rows.join('')}</details>`;
+      return rows.length ? `<details class="pd-basis"><summary>보기 값의 근거 ${rows.length}가지</summary>${rows.join('')}</details>` : '';
     }
     // 질문 화면 AI마다 버릇 한 줄: 모든 질문·모든 주에서 첫 번째 답이 지난주와 달라진 비율(PD.churnSpan, 시황의 'AI마다 따로 센 비율'과 같은 셈)과
     // 답이 30쌍 이상인 AI끼리의 순서 (화면에 보이는 정수 %로 견주고, 같으면 '공동'). 30쌍이 안 되는 AI는 줄을 넣지 않습니다.
@@ -1805,17 +1811,18 @@
       return { me: '내가 이겼어요', friend: '친구가 이겼어요', both: '둘 다 맞혔어요', none: '둘 다 틀렸어요' }[r.who] || (r.friend ? '친구가 맞혔어요' : '친구가 틀렸어요');
     }
     // 내 예측 목록 (app.js가 data-slot="pd-mine"에 넣음). list: PD.mine()의 결과 가운데 보여 줄 것
-    // 아직 고른 것이 없으면, 고른 뒤에 할 수 있는 일(정산 날 알림, 공유)을 한 줄로 (고르기를 멈춘 동안은 비움)
+    // 첫 화면과 업종 화면에서는 보기 바로 아래에 나와, 산 것과 다음에 할 일(월요일 알림, 친구와 내기)이 누른 자리에서 이어집니다. 고른 것이 없으면 비웁니다.
     function predictMine(list) {
-      if (!list.length) return pdTarget() == null ? '' : '<p class="pd-mine-empty">고르면 월요일 아침 알림을 넣고, 친구와 내기할 수 있어요.</p>';
+      if (!list.length) return '';
       const wait = list.filter((x) => x.state === 'wait');
+      const day = new Set(wait.map((x) => x.pick.w)).size === 1 ? md(addDays(wait[0].pick.w, 1)) : ''; // 기다리는 것이 모두 같은 날 나오면 그 날
       const done = list.filter((x) => x.state !== 'wait');
       const pnl = done.reduce((a, x) => a + x.pnl, 0);
       const duels = PD.duelLoad();
       const picks = PD.load();
       const row = (x) => {
         const who = x.mi >= 0 ? aiName(x.mi) : x.pick.m;
-        const res = x.state === 'wait' ? `<span class="pd-state">${esc(md(addDays(x.pick.w, 1)))} 정산</span>`
+        const res = x.state === 'wait' ? (day ? '' : `<span class="pd-state">${esc(md(addDays(x.pick.w, 1)))} 정산</span>`)
           : x.state === 'void' ? '<span class="pd-state">측정이 없어 산 값을 돌려받음</span>'
           : `<span class="pd-state ${x.state === 'win' ? 'up' : 'down'}">${x.state === 'win' ? '맞힘' : '틀림'} ${x.pnl > 0 ? '+' : ''}${won(x.pnl)}${x.first ? ` (실제: ${esc(x.first.join('·'))})` : ''}</span>`;
         // 이 시장에 친구가 보낸 답이 있으면: 친구가 고른 답과 누가 맞혔는지
@@ -1824,7 +1831,7 @@
         return `<li><span class="pd-what">${x.q ? `<a href="${esc(link.question(x.q.slug))}#predict">‘${esc(x.q.text)}’</a>` : ''} ${esc(who)} → <strong>${esc(x.pick.n)}</strong> ${won(x.pick.px)}</span>${res}${vs}</li>`;
       };
       return `<div class="pd-mine">
-        <p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개 정산 기다림` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
+        <p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개${day ? `, ${esc(day)} 월요일에 결과가 나와요` : ' 정산 기다림'}` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
         <ul class="pd-mine-list">${list.slice(0, 6).map(row).join('')}</ul>
         ${wait.length ? (() => { const w0 = wait.map((x) => x.pick.w).sort()[0]; return `<p class="pd-cal"><button class="btn small" type="button" data-action="pd-cal" data-w="${esc(w0)}">${esc(md(addDays(w0, 1)))} 월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">친구와 내기</button></p>`; })() : ''}
       </div>`;
@@ -1836,13 +1843,13 @@
       if (!picks.length) return '';
       return `<section class="sec buy-now" aria-labelledby="buy-now-title">
         <div class="week-head"><h2 class="sec-title" id="buy-now-title">이번 주 대장주${info('leader')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
+        <p class="sec-sub">누르면 가상 돈 1,000만 원을 받고 바로 사요.</p>
         <ul class="list">${picks.map((s) => stockRow(ctx, s, { showCat: true, buy: true })).join('')}</ul>
-        <p class="buy-next">사기를 누르면 가상 돈 1,000만 원을 받고 바로 사요. ${esc(nextResultText())}</p>
-        ${srcLine(ctx, 'GenRank.com 브랜드 페이지', picks.map((s) => [genrank.brand(s), s.name]))}
-        ${ctx.mode === 'guest' ? `<div class="intro-actions">
-          <a class="btn small soft intro-cta" href="${esc(link.start(''))}" data-action="start">닉네임만 정하고 시작</a>
-          <a class="btn small soft intro-cta" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 1분 연습</a>
-        </div>` : ''}
+        <div class="more-rows">
+          ${ctx.mode === 'guest' ? `<a class="more-row intro-cta" href="${esc(link.start(''))}" data-action="start">닉네임만 정하고 시작하기</a>
+          <a class="more-row" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 1분 연습하기</a>` : ''}
+          ${srcLine(ctx, 'GenRank.com 브랜드 페이지', picks.map((s) => [genrank.brand(s), s.name]))}
+        </div>
       </section>`;
     }
 
@@ -1850,7 +1857,7 @@
     function stockPart() {
       return `<section class="part" aria-labelledby="part-stock">
         <h2 class="part-title" id="part-stock">브랜드 주식</h2>
-        <p class="part-sub">AI가 그 브랜드를 첫 번째로 말한 횟수만큼 배당을 주는 주식이에요. AI가 더 많이 꼽은 브랜드는 월요일에 오르고, 덜 꼽은 브랜드는 내려요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
+        <p class="part-sub">AI가 더 많이 꼽은 브랜드는 월요일에 오르고, 첫 번째로 말한 만큼 배당도 줘요. 예측과 따로, 가상 돈 1,000만 원으로 사고팔아요.</p>
       </section>`;
     }
 
@@ -1859,7 +1866,7 @@
       return `<section class="sec how" aria-labelledby="how-title">
         <h2 class="sec-title" id="how-title">이렇게 해요</h2>
         <ol class="steps">
-          <li><strong>월~토: 다음 주 AI의 첫 번째 답을 골라요</strong><span>보기를 누르면 가입 없이 가상 돈으로 사요. 브랜드 주식도 닉네임만 정하면 사고팔 수 있어요.</span></li>
+          <li><strong>월~토: 다음 주 AI의 첫 번째 답을 골라요</strong><span>보기를 누르면 가입 없이 가상 돈으로 사요. 브랜드 주식도 [사기]를 누르면 바로 살 수 있어요.</span></li>
           <li class="measure"><strong>일요일: GenRank.com이 AI ${N_AI}곳에 같은 질문을 다시 물어요</strong><span>측정하는 날이라 휴장이에요.</span></li>
           <li><strong>월요일 아침: 맞히면 1만 원</strong><span>AI가 실제로 첫 번째로 말한 답으로 정산해요. AI가 더 많이 꼽은 브랜드 주식은 오르고, 첫 번째로 꼽힌 브랜드 주식은 배당을 받아요.</span></li>
         </ol>
@@ -1868,7 +1875,9 @@
       </section>`;
     }
 
-    // 처음 온 사람: 제목 한 줄 → 다음 주 AI의 답 맞히기(질문 바로 아래 보기, 누르면 바로 예측. 설명과 지난 답은 보기 아래) → 이번 주 대장주와 [사기] → 이번 주 시황(사실마다 할 일) → 이번 주 장 → 시장 → 이렇게 해요.
+    // 처음 온 사람: 제목 한 줄과 지수 한 줄 → 다음 주 AI의 답 맞히기(질문 바로 아래 보기, 누르면 바로 예측) → 옮는 답 → 변덕 지수 → 이번 주 시황 → 답이 갈리는 질문,
+    // 이어서 브랜드 주식(검색, 이번 주 대장주와 [사기], 이번 주 장, AI 지수, 많이 움직인 종목, 테마주, 업종) → 이렇게 해요.
+    // PC에서는 왼쪽 칸이 '다음 주 AI의 답', 오른쪽 칸이 '브랜드 주식'입니다.
     // 설명 창을 저절로 띄우지 않습니다. 사용법은 '이렇게 해요'와 그 아래 그림 보기 버튼에 있습니다.
     // 첫 화면 예측 칸 보기 아래 한 줄: 같은 질문에도 AI의 첫 번째 답이 얼마나 자주 바뀌는지 (질문별 기록이 없으면 하는 일만)
     function introLine() {
@@ -1883,16 +1892,17 @@
       const mp = marketParts(ctx, opts.tab);
       return `${sampleNotice()}
       <section class="intro intro-home">
-        <div class="intro-top"><div class="intro-brand">${ICON.logo}<span>AI 브랜드 증시</span></div>${vixTicker()}</div>
+        <div class="intro-top"><div class="intro-brand">${ICON.logo}<span>AI 브랜드 증시</span></div><button type="button" class="icon-btn top-search" data-action="search" aria-label="종목 검색">${ICON.search}</button></div>
         <h1>다음 주 AI의 답을 미리 사는 증시</h1>
+        ${vixTicker()}
       </section>
       ${cols(`${predictHero(ctx)}
       ${spreadPanel(ctx)}
       ${vixPanel(ctx)}
-      ${homeSearch()}
       ${marketReport(ctx)}
-      ${predictMore(ctx)}
-      ${stockPart()}
+      ${predictMore(ctx)}`,
+      `${stockPart()}
+      ${homeSearch()}
       ${leaderBuy(ctx)}
       <section class="sec">
         <div class="week-head"><h2 class="week-name">이번 주 장${info('week')}</h2><span class="week-date">${esc(measured(LAST))}</span></div>
@@ -1903,7 +1913,10 @@
       ${indexPanel(ctx)}
       ${mp.live}
       ${mp.movers}
-      ${howTo()}`, mp.themes + mp.cats + maker())}
+      ${mp.themes}
+      ${mp.cats}
+      ${howTo()}
+      ${maker()}`)}
       ${footer()}
       ${tabbar('market')}`;
     }
@@ -2133,7 +2146,7 @@
         <h2 class="sec-title">이 업종의 질문 ${qs.length}개</h2>
         <ul class="list">${qs.map((q) => `<li><a class="row" href="${esc(link.question(q.slug))}" style="grid-template-columns:1fr auto">
           <span class="row-main"><span class="row-name q-text">${esc(q.text)}</span><span class="row-sub">${esc(q.week ? weekDate(q.week) + ' 주 답변' : '')}</span></span>
-          <span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
+          <span class="chev" aria-hidden="true"></span></a></li>`).join('')}</ul>
         ${srcLine(ctx, 'GenRank.com 근거', [[genrank.cat(key), `${c.name} 순위`]].concat(qs.map((q) => [genrank.question(q.slug), `‘${q.text}’`])))}
       </section>` : '')}
       ${footer()}${tabbar('market')}`;
@@ -2180,7 +2193,7 @@
         <h2 class="sec-title">AI 큰손 ${rows.length}명의 의견${info('aiVotes')}</h2>
         <p class="ai-summary">${rows.length}명 중 ${n3}명이 이 업종에서 3위 안으로 꼽았어요.${split ? ' AI끼리 의견이 크게 갈려요.' : ''}</p>
         ${rows.map((r) => `<div class="ai-row">
-          <span class="ai-who"><span class="ai-name">${esc(r.name)}</span><span class="ai-op${r.rank != null && r.rank <= 3 ? ' yes' : ''}">${r.rank == null ? '안 꼽음' : `${r.rank}위로 꼽음`}</span></span>
+          <span class="ai-who"><span class="ai-name">${nbName(r.name)}</span><span class="ai-op${r.rank != null && r.rank <= 3 ? ' yes' : ''}">${r.rank == null ? '안 꼽음' : `${r.rank}위로 꼽음`}</span></span>
           <span class="meter" aria-hidden="true"><i style="width:${r.trials ? Math.min(100, r.mentions / r.trials * 100).toFixed(1) : 0}%"></i></span>
           <span class="ai-pct num" aria-label="${esc(r.name)} 답변 ${esc(num(r.trials))}개 중 ${esc(num(r.mentions))}번 언급">${esc(num(r.mentions))}/${esc(num(r.trials))}</span>
         </div>`).join('')}
@@ -2283,7 +2296,7 @@
 
       const gBrand = genrank.brand(s);
       const up = homeCrumb(ctx);
-      // 차트: 실시간(이번 주 평일 참가자 거래)과 주간(GenRank 결과마다). 둘 다 봉 차트.
+      // 차트: 실시간(이번 주 평일 참가자 거래)은 봉, 주간(GenRank 결과마다 값 하나)은 선.
       const tab = L ? (ctx.chartTab || '30') : 'week';
       const tabLive = !!L && tab !== 'week';
       const lcAll = L ? L.candles(s) : null; // 이번 주 전체 (범위 막대, 주간 차트의 이번 주 막대)
@@ -2312,7 +2325,7 @@
       ${cols(`<section class="stock-head">
         <p class="stock-cat"><a href="${esc(catHref(ctx, s.cat))}">${pic(s.cat)}<span>${esc(c.name)}</span></a>${M.featured(w).includes(c) ? '<span class="badge">이번 주 테마</span>' : ''}${watchBtn(ctx, s)}</p>
         <p class="stock-price num" id="big-price"${L ? ` data-px="${esc(s.id)}"` : ''}>${p != null ? won(p) : '–'}</p>
-        <p class="stock-chg" id="big-chg">${p0 ? '<span class="stock-when">지난주보다</span> ' : ''}<span${L ? ` data-pdiff="${esc(s.id)}"` : ''}>${diffText(p, p0, 2)}</span></p>
+        <p class="stock-chg" id="big-chg">${p0 ? '<span class="stock-when">지난주보다</span> ' : ''}<span${L ? ` data-pdiff="${esc(s.id)}"` : ''}>${diffText(p, p0, 2)}</span>${!L && p0 && p != null ? ` ${limTag(p / p0 - 1)}` : ''}</p>
         ${L ? `<p class="live-line" data-live-line="${esc(s.id)}">${liveLine(L, s)}</p>` : `<p class="small muted" style="margin:4px 0 0">${esc(measured(w))}</p>`}
       </section>
       ${chart}
@@ -2426,7 +2439,7 @@
       return `<section class="sec" aria-labelledby="sp-title">
         <div class="week-head"><h2 class="sec-title" id="sp-title">다음 주 AI의 답 맞히기${info('predict')}</h2>${pdWeekTag()}</div>
         <p class="sec-sub">이 브랜드가 보기에 있는 시장 ${n}개예요. 그 AI가 다음 주 이 브랜드를 첫 번째로 말하면 1만 원(가상 돈)을 받고, 이 브랜드 주식은 그만큼 배당을 받아요.</p>
-        <ul class="list">${shown.map(({ q, xs }) => `<li><a class="row pd-more-row" href="${esc(link.question(q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(q.text)}’</span><span class="row-sub">${esc(xs.slice(0, 3).map((x) => `${aiName(x.mi)} ${won(x.px)}`).join(', '))}${xs.length > 3 ? ` 외 ${xs.length - 3}곳` : ''}</span></span><span class="row-end" aria-hidden="true">›</span></a></li>`).join('')}</ul>
+        <ul class="list">${shown.map(({ q, xs }) => `<li><a class="row pd-more-row" href="${esc(link.question(q.slug))}#predict"><span class="row-main"><span class="row-name q-text">‘${esc(q.text)}’</span><span class="row-sub">${nbName(xs.slice(0, 3).map((x) => `${aiName(x.mi)} ${won(x.px)}`).join(', '))}${xs.length > 3 ? ` 외 ${xs.length - 3}곳` : ''}</span></span><span class="chev" aria-hidden="true"></span></a></li>`).join('')}</ul>
         ${groups.length > shown.length ? `<p class="small muted" style="margin:10px 0 0">이 업종의 다른 질문 ${groups.length - shown.length}개에도 보기로 있어요.</p>` : ''}
         ${srcLine(ctx, 'GenRank.com 근거', shown.map(({ q }) => [genrank.question(q.slug), `‘${q.text}’`]))}
       </section>`;
@@ -2446,10 +2459,10 @@
       const r = v / 1000000 - 1;
       const idx = indexReturn(w0, LAST);
       return `<section class="sec what-if">
-        <h2 class="sec-title">${esc(weekDate(M.weeks[w0]))} 주에 샀다면</h2>
+        <h2 class="sec-title">${LAST - w0}주 전에 샀다면</h2>
         <p class="what-if-line">100만 원어치 샀다면 지금 <strong class="num">${won(v)}</strong> <span class="${sign(r)} num">(${esc(pct(r, 1))})</span>이에요. 같은 기간 AI 지수는 ${changeText(idx, 1)}.</p>
-        <p class="small muted" style="margin:6px 0 0">게임 시세${got > 0 ? `와 그동안 받은 배당(${won(1000000 * got / p0)})` : ''}으로 계산했어요(수수료는 셈하지 않았어요). 지난 결과는 미리 알 수 없었다는 게 함정이에요.</p>
-        <a class="btn block soft what-if-btn" href="${esc(link.practice())}">이 기간으로 연습해 보기</a>
+        <p class="small muted" style="margin:6px 0 0">${esc(weekDate(M.weeks[w0]))} 주 게임 시세부터 셈했어요${got > 0 ? `(그동안 받은 배당 ${won(1000000 * got / p0)}까지, 수수료는 빼지 않음)` : '(수수료는 빼지 않음)'}.</p>
+        <div class="more-rows"><a class="more-row" href="${esc(link.practice())}">지난 ${practiceWeeks()}주로 1분 연습하기</a></div>
       </section>`;
     }
 

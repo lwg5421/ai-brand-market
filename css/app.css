@@ -253,6 +253,10 @@ a.row:active, button.row:active { background: var(--press); }
 /* 긴 이름(카드 상품, 영어 이름)은 두 줄까지 보이고 그 뒤는 줄임표. 한글은 낱말 가운데서 끊지 않음 */
 .row-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-weight: 600; font-size: var(--fs-md); line-height: 1.35; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
 .row-sub { display: block; color: var(--ink-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 첫 답 횟수와 업종 이름: 한 줄에 다 안 들어가면 업종 이름이 통째로 다음 줄로 밀려 가려짐 ('외식 프랜…'처럼 자르지 않음) */
+.row-sub.fit { display: flex; flex-wrap: wrap; height: 1.5em; line-height: 1.5; }
+.row-sub.fit > span { white-space: pre; }
+.nb { white-space: nowrap; } /* GPT-6, Flash-Lite 같은 이름을 하이픈에서 쪼개지 않게 */
 .row-when { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
 .row-end { text-align: right; }
 .row-price { display: block; font-weight: 600; }
@@ -548,7 +552,7 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .intro-brand svg { width: 22px; height: 22px; flex: none; }
 .intro h1 { margin: 0 0 12px; font-size: var(--fs-3xl); font-weight: 800; line-height: 1.22; letter-spacing: -0.035em; }
 .intro h1:last-child { margin-bottom: 0; }
-.intro-home h1 { font-size: min(32px, calc((100vw - 40px) / 13.4)); white-space: nowrap; } /* 휴대폰은 폭에 맞춘 한 줄: 사는 보기가 그만큼 위로 옴 */
+.intro-home h1 { margin: 0 0 2px; font-size: min(32px, calc((100vw - 40px) / 13.4)); white-space: nowrap; } /* 휴대폰은 폭에 맞춘 한 줄: 사는 보기가 그만큼 위로 옴 */
 .intro p { margin: 0; color: var(--ink-2); font-size: var(--fs-lg); line-height: 1.55; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li {
@@ -607,6 +611,9 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .idx-note { margin: 8px 0 0; font-size: var(--fs-xs); line-height: 1.6; }
 .index-panel .src-line { color: rgba(255, 255, 255, 0.64); font-size: var(--fs-xs); }
 .index-panel .src-line a { color: #fff; }
+.index-panel .src-fold { border-top-color: rgba(255, 255, 255, 0.16); }
+.index-panel details.src-fold summary { color: rgba(255, 255, 255, 0.72); }
+.index-panel details.src-fold summary::after { border-color: rgba(255, 255, 255, 0.72); }
 .rv-pd .src-line { text-align: center; font-size: var(--fs-xs); }
 
 /* ---------- 아래 탭 ---------- */
@@ -760,7 +767,6 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   /* 덩어리는 둥근 흰 판 */
   .sec, .asset, .intro, .stock-head, .chart-wrap { border-radius: var(--r-lg); }
   .sec { padding: 24px 28px; margin-bottom: 16px; }
-  .part { padding: 12px 28px 0; }
   .asset { padding: 24px 28px; margin-bottom: 16px; }
   .cols .sec, .cols .asset { margin-bottom: 0; }
   /* 두 칸이 아닌 화면은 한 줄로, 글줄이 너무 길지 않게 */
@@ -790,8 +796,10 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   /* 첫 화면 */
   .intro { margin: 20px 0; padding: 26px 32px 28px; }
   .intro .intro-brand { display: none; } /* PC는 왼쪽 메뉴 맨 위에 이름이 있음 */
-  .intro-home { display: flex; flex-direction: row-reverse; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 8px 0 20px; padding: 0 4px; background: none; }
-  .intro-home .intro-top { flex: none; margin: 0 0 8px; }
+  .intro-home { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 8px 0 20px; padding: 0 4px; background: none; }
+  .intro-home .intro-top { display: none; } /* 이름과 검색은 왼쪽 메뉴에 */
+  .intro-home h1 { margin: 0; }
+  .intro p.intro-say { flex: none; margin: 0 0 9px; }
   .intro h1 { font-size: 40px; max-width: 16em; letter-spacing: -0.04em; }
   .intro p { max-width: 36em; font-size: var(--fs-xl); }
 
@@ -863,10 +871,15 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   .col-b .ai-name { white-space: normal; overflow-wrap: anywhere; }
 }
 
-/* 작은 PC (1024~1279px): 메뉴를 조금 좁혀 두 칸에 자리를 줌 */
+/* 작은 PC·가로로 든 태블릿 (1024~1279px): 메뉴와 판 안 여백을 조금 좁혀 두 칸에 자리를 줌. 제목 오른쪽에 자리가 없는 지수 한 줄은 제목 아래로 */
 @media (min-width: 1024px) and (max-width: 1279.98px) {
   :root { --side: 200px; }
-  .app, .app.has-cta { padding-left: 28px; padding-right: 28px; }
+  .app, .app.has-cta { padding-left: 24px; padding-right: 24px; }
+  .cols { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+  .cols .sec, .cols .asset, .cols .index-panel, .cols .cta-bar { padding-left: 22px; padding-right: 22px; }
+  .intro-home { display: block; }
+  .intro-home h1 { margin: 0 0 4px; }
+  .intro p.intro-say { margin: 0; }
 }
 @keyframes pop { from { transform: translate(-50%, -47%); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
 
@@ -1175,9 +1188,16 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .list li.has-buy > .row { width: calc(100% + 10px); margin: 0 0 0 -10px; }
 .row-buy { display: inline-flex; align-items: center; justify-content: center; min-width: 58px; min-height: 44px; padding: 0 14px; border-radius: var(--r-sm); background: var(--rise); color: #fff; font-size: var(--fs-md); font-weight: 700; text-decoration: none; }
 .row-buy:active { transform: scale(0.97); }
-.buy-next { margin: 12px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.6; }
-.buy-now .intro-actions { grid-template-columns: 1fr 1fr; margin-top: 16px; }
-.buy-now .intro-cta { min-height: 48px; padding: 0 10px; }
+/* 이름 자리가 좁은 폭: 업종 그림을 빼서 브랜드 이름이 한두 글자씩 꺾이지 않게 */
+@media (min-width: 1024px) and (max-width: 1279.98px), (max-width: 359.98px) {
+  .has-buy .pic { display: none; }
+  .has-buy > .row { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (max-width: 359.98px) {
+  .row.with-rank.with-spark { grid-template-columns: 22px auto minmax(0, 1fr) auto; }
+  .row.with-spark { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .row.with-spark > span:has(> .spark) { display: none; }
+}
 
 /* 이번 주 시황: GenRank.com 데이터에서 찾은 사실. 사실마다 제목, 해당 업종과 종목, 근거 숫자, GenRank.com 링크 */
 .rep-list { margin: 0; padding: 0; list-style: none; }
@@ -1204,6 +1224,11 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 /* 목록 아래 근거 줄: 그 목록이 나온 GenRank.com 업종, 브랜드, 질문 페이지 */
 .src-line { margin: 8px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.7; }
 .src-line a { color: var(--ink-2); text-underline-offset: 3px; }
+/* 3곳부터는 접은 한 줄. 줄 묶음(.more-rows) 밖에서는 위 목록과 가는 선으로 나눔 */
+.src-fold { margin: 10px 0 -10px; border-top: 1px solid var(--line); }
+.src-fold p { margin: 0; }
+/* 가격제한폭에 닿은 종목 */
+.lim { margin-right: 2px; font-size: var(--fs-xs); font-weight: 700; }
 
 /* ---------- 연습: 지난 몇 주를 한 주씩 넘겨 보기 (12/24) ---------- */
 .practice-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; }
@@ -1228,7 +1253,6 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .bar-val { min-width: 4.4em; text-align: right; font-weight: 700; }
 .what-if-line { margin: 0; font-size: var(--fs-md); line-height: 1.65; }
 .what-if-line strong { font-weight: 800; }
-.btn.what-if-btn { margin-top: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); } /* 화면 아래 사기 버튼과 다투지 않게 */
 /* AI 첫 답 배당 (종목 화면): 최근 8주 첫 답 횟수 막대(이번 주와 가장 많은 주만 숫자), 다음 배당 예상 */
 .div-hist { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; align-items: end; }
 .div-hist li { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
@@ -1676,12 +1700,17 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 /* 보기는 호가창처럼 줄로: 이름, 꼬리표, 게임 가격. 카드 격자로 두지 않습니다. */
 .pd-ask { margin-top: var(--gap-step); }
 /* 첫 화면: 칸 제목 없이 질문이 가장 크고, 그 아래 누구의 답인가 → 규칙 한 줄 → 보기 → 단서 → 지난 답 */
-.pd-home { padding-top: 16px; }
+.pd-home { padding-top: 12px; }
 .pd-home .pd-ask { margin-top: 0; font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
 .pd-home .pd-ask small { margin-bottom: var(--gap-in); letter-spacing: 0; line-height: 1.4; }
+.pd-ask small a { position: relative; color: inherit; text-decoration-color: rgba(8, 122, 103, 0.4); text-underline-offset: 3px; } /* 이 질문의 GenRank.com 페이지 */
+.pd-ask small a::after { content: ''; position: absolute; inset: -13px -10px; }
 .pd-who { margin: var(--gap-step) 0 0; font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; line-height: 1.4; }
-.pd-hist-head { margin: var(--gap-ref) 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; }
-.pd-hist-head + .pd-hist { margin-top: var(--gap-in); }
+/* 보기 아래 참고할 것 두 줄: 왼쪽에 이름(단서, 지난 답), 오른쪽에 내용 */
+.pd-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--gap-step) 14px; margin: var(--gap-ref) 0 0; font-size: var(--fs-sm); line-height: 1.55; }
+.pd-k { margin: 0; color: var(--ink-3); font-weight: 600; white-space: nowrap; }
+.pd-k.mid { align-self: center; }
+.pd-facts .pd-hist { min-width: 0; margin: 0; }
 /* 줄을 바꾸지 않음: 넘치면 왼쪽(오래된 주)이 넘치고 fitHist가 그 칸을 숨깁니다. 글꼴이 늦게 와도 한 줄이라 아래가 밀리지 않습니다. */
 .pd-hist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; justify-content: flex-end; gap: var(--gap-in); overflow: hidden; }
 .pd-hist li:last-child { margin-right: auto; }
@@ -1709,28 +1738,29 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-cal .btn { flex: 1 1 auto; }
 .pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 /* 곁길 둘은 보기(사기)와 다투지 않게 글자만, 누르는 곳은 44px 그대로. 하나뿐이면 옅은 바탕의 버튼 */
-.pd-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 12px; }
-.pd-actions .btn { position: relative; padding: 0 8px; font-size: var(--fs-sm); }
-.pd-actions .btn.soft:not(:only-child) { background: none; color: var(--ink-2); }
-.pd-actions .btn.soft + .btn.soft::before { content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 18px; margin-top: -9px; background: var(--line); }
-.predict .src-line { margin-top: 10px; }
+.pd-now { margin-top: var(--gap-step); }
+/* 칸 아래 더 할 것: 버튼을 늘어놓지 않고 같은 모양의 줄로 (오늘의 5문제, AI 6곳 모두, 근거 펴기, 공유, GenRank.com 원문) */
+.more-rows { margin: var(--gap-step) 0 -10px; }
+.more-rows > * { margin: 0; border: 0; border-top: 1px solid var(--line); }
+.more-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0; background: none; color: var(--ink-2); font-size: var(--fs-md); font-weight: 600; line-height: 1.4; text-align: left; text-decoration: none; }
+.more-row::after, .chev::after { content: ''; flex: none; display: block; width: 7px; height: 7px; margin-right: 3px; border: solid var(--ink-3); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.chev { align-self: center; }
+.more-row:active { color: var(--ink); }
 .pd-row { padding: 16px 0 0; margin-top: 16px; border-top: 1px solid var(--line); }
 .pd-row .answer-who { margin: 0; }
 .pd-mine { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg); }
-.pd-mine-empty { margin: 12px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.55; }
-/* 첫 화면 보기 값의 근거: 접어 둠. 펴면 첫 답이 바뀌는 비율, 옮는 답, 그 AI의 흐름 */
-details.pd-basis { margin: 12px 0 0; border-top: 1px solid var(--line); }
-details.pd-basis summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
-details.pd-basis summary::-webkit-details-marker { display: none; }
-details.pd-basis summary::after { content: "열기"; color: var(--ink-3); font-weight: 500; }
-details.pd-basis[open] summary::after { content: "닫기"; }
+/* 접어 둔 줄: 보기 값의 근거, 센 방법, GenRank.com 원문 목록. 화살표가 아래로, 펴면 위로 */
+details.pd-basis summary, details.src-fold summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; cursor: pointer; list-style: none; color: var(--ink-2); font-size: var(--fs-md); font-weight: 600; line-height: 1.4; }
+details.pd-basis summary::-webkit-details-marker, details.src-fold summary::-webkit-details-marker { display: none; }
+details.pd-basis summary::after, details.src-fold summary::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 3px 0 0; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+details.pd-basis[open] summary::after, details.src-fold[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
 details.pd-basis > .pd-note:first-of-type { margin-top: 0; }
+details.pd-basis[open], details.src-fold[open] { padding-bottom: 14px; }
 /* 업종 목록: 이벤트·조직·동물 업종은 접어 둠 */
-details.more-cats { margin: 12px 0 0; }
-details.more-cats summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; cursor: pointer; list-style: none; color: var(--ink); font-size: var(--fs-md); font-weight: 600; }
-details.more-cats summary::-webkit-details-marker { display: none; }
-details.more-cats summary::after { content: "열기"; flex: none; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; }
-details.more-cats[open] summary::after { content: "닫기"; }
+details.more-cats > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; cursor: pointer; list-style: none; color: var(--ink-2); font-size: var(--fs-md); font-weight: 600; }
+details.more-cats > summary::-webkit-details-marker { display: none; }
+details.more-cats > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 3px 0 0; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
 /* 친구와 내기: 친구가 고른 보기에 '친구', 그 시장 보기 위에 한 줄 (AI 초록은 AI 데이터에만 쓰므로 먹색 테두리) */
 .pd-friend { margin-left: 8px; padding: 1px 7px; border: 1px solid var(--ink-2); border-radius: 999px; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 700; vertical-align: 1px; white-space: nowrap; }
 .pd-vs { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--bg); font-size: var(--fs-sm); line-height: 1.55; }
@@ -1743,6 +1773,12 @@ details.more-cats[open] summary::after { content: "닫기"; }
 .part { padding: 26px 20px 12px; }
 .part-title { margin: 0; font-size: var(--fs-2xl); font-weight: 800; line-height: 1.25; letter-spacing: -0.03em; }
 .part-sub { margin: 6px 0 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.55; }
+@media (min-width: 1024px) {
+  /* '브랜드 주식' 머리와 이번 주 대장주를 한 판으로 (왼쪽 예측 카드와 위 끝이 맞음) */
+  .part { margin-bottom: -16px; padding: 24px 28px 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface); }
+  .part ~ .buy-now { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) { .part { padding: 24px 22px 0; } }
 .pd-mine-head { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .pd-mine-head strong { color: var(--ink); margin-right: 4px; }
 .pd-mine-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; font-size: var(--fs-sm); line-height: 1.45; }
@@ -1789,12 +1825,15 @@ details.more-cats[open] summary::after { content: "닫기"; }
 /* 주소의 #predict 같은 칸으로 바로 열 때 휴대폰 위 고정 바(52px)에 제목이 가려지지 않게 */
 .sec[id] { scroll-margin-top: 64px; }
 
-/* AI 변덕 지수: 로고 줄 오른쪽의 시세 한 줄(누르는 곳 아님), 예측 카드 아래 지수 칸 (큰 숫자, 주간 흐름, AI별·업종별, 다음 주 선물) */
-.intro-top { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 14px; }
+/* AI 변덕 지수: 제목 바로 아래 한 줄(이름, 값, 뜻. 누르면 지수 페이지), '옮는 답' 아래 지수 칸 (큰 숫자, 주간 흐름, 다음 주 선물) */
+.intro-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
 .intro .intro-top .intro-brand { margin: 0; }
-.vix-tick { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-.intro .vix-tick { font-size: var(--fs-sm); line-height: 1.3; }
-.vix-tick strong { color: var(--ink); font-size: var(--fs-md); font-weight: 800; }
+.intro-top .icon-btn { margin: -10px -10px -10px 0; }
+.intro p.intro-say { font-size: var(--fs-sm); line-height: 1.5; }
+.vix-tick { display: inline-flex; align-items: baseline; gap: 7px; max-width: 100%; color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+.vix-tick strong { color: var(--ink); font-weight: 700; }
+@media (max-width: 1023.98px) { .vix-tick .vix-chg { display: none; } } /* 휴대폰은 이름·값·뜻 한 줄. 지난주와의 차이는 아래 지수 칸에 */
+@media (max-width: 359.98px) { .vt-wk { display: none; } }
 .vix-chg { font-weight: 700; }
 .vix-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 12px 0 0; }
 .vix-now strong { font-size: 40px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
@@ -1814,15 +1853,19 @@ details.more-cats[open] summary::after { content: "닫기"; }
 .vb-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ai); }
 .vix-bars[style] .vb-bar::after { content: ''; position: absolute; top: -3px; bottom: -3px; left: calc(var(--all) - 1px); width: 2px; border-radius: 1px; background: var(--ink); opacity: .45; }
 .vix-key { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-xs); color: var(--ink-3); }
-/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대(vix-bars), 이번 주 옮겨 갈 답 */
-.sp-lead { margin: 10px 0 0; font-size: var(--fs-md); line-height: 1.55; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+/* AI끼리 옮는 답: 찾은 사실 한 줄, 먼저 말한 AI 수별 막대 6개(.div-hist와 같은 모양), 지난주의 예, 이번 주 옮겨 갈 답 */
+.sp-lead { margin: 0; font-size: var(--fs-lg); font-weight: 700; line-height: 1.5; letter-spacing: -0.02em; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
 .sp-lead strong { color: var(--ai); font-weight: 800; }
-.sp-case { margin: var(--gap-step) 0 var(--gap-ref); }
-.sp-when { display: grid; grid-template-columns: auto 1fr; gap: var(--gap-in) 12px; margin: var(--gap-step) 0 0; font-size: var(--fs-md); line-height: 1.5; }
-.sp-when dt { color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.75; white-space: nowrap; }
-.sp-when dd { margin: 0; color: var(--ink-2); word-break: keep-all; }
-.sp-when dd span { display: block; }
-.sp-when dd strong { color: var(--ink); font-weight: 700; }
+.sp-axis { margin: var(--gap-step) 0 0; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; }
+.div-hist.sp-cols { margin: var(--gap-ref) 0 0; gap: 10px; }
+.sp-cols .div-bar { max-width: 44px; }
+.sp-cols .div-n { font-size: var(--fs-sm); }
+.sp-cols li.now .div-n { font-size: var(--fs-md); font-weight: 800; }
+.sp-cols .div-wk { font-size: var(--fs-sm); }
+.sp-case { margin: var(--gap-ref) 0 0; }
+.sp-case p { margin: var(--gap-in) 0 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 500; line-height: 1.6; word-break: keep-all; }
+.sp-case p strong { color: var(--ink); font-weight: 700; }
+.sp-sub { margin: 28px 0 0; font-size: var(--fs-md); font-weight: 700; }
 .sp-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .sp-list li { padding: 10px 0 14px; border-top: 1px solid var(--line); }
 .sp-list li:first-child { border-top: 0; }
@@ -1831,16 +1874,12 @@ details.more-cats[open] summary::after { content: "닫기"; }
 .sp-who strong { color: var(--ink); font-weight: 700; }
 .sp-buy { width: 100%; }
 /* 보기 아래 단서: 다른 AI가 지난주 먼저 말한 답과 따라 말한 비율. 보기 줄에는 이름 바로 뒤에 '지난주 답' 또는 '다른 AI 5곳의 답' */
-.pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 6px; margin: var(--gap-step) 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
+.pd-sp-who { display: flex; flex-wrap: wrap; column-gap: 5px; margin: 0; color: var(--ink-2); }
 .pd-sp-who strong { color: var(--ink); font-weight: 700; }
 @media (max-width: 1023.98px) { .pd-sp-who > span { flex: 1 0 100%; } } /* 휴대폰은 늘 두 줄: 글꼴이 늦게 와도 아래가 밀리지 않게 */
 .pd-tag { position: relative; flex: none; margin-right: auto; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
 .pd-tag.ai { font-weight: 700; color: var(--ai); }
-.pd-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ai); }
-.pd-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
-.pd-dot.me { background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink); }
 .vk-line { flex: none; width: 2px; height: 12px; border-radius: 1px; background: var(--ink); opacity: .45; }
-.vix-more { margin-top: 18px; }
 a.vix-tick { position: relative; text-decoration: none; }
 a.vix-tick::after { content: ''; position: absolute; inset: -12px -8px; }
 .vix-h1 { margin: 0; font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; }

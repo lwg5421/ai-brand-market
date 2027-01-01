@@ -134,30 +134,28 @@ LAYOUT = r"""() => {
   const st = (s, p) => { const e = q(s); return e ? getComputedStyle(e)[p] : null; };
   const txt = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
   const lines = (e) => (e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : 0);
-  const tick = q('.intro-top .vix-tick');
+  const seenText = (e) => (e ? [...e.children].filter((c) => c.getClientRects().length).map((c) => c.innerText.replace(/\s+/g, ' ').trim()).join(' ') : '');
   const ask = q('.predict .pd-ask');
   const o = [...document.querySelectorAll('.predict .pd-opt')];
   const ob = o.map((e) => e.getBoundingClientRect());
-  return { top: y(q('.intro-top')), tick: tick ? [...tick.children].map(txt).join(' ') : '',
+  return { top: y(q('.intro-top')),
     h1: y(q('.intro h1')), h1Text: txt(q('.intro h1')), h1Lines: lines(q('.intro h1')), h1Font: st('.intro h1', 'fontSize'), h1Weight: st('.intro h1', 'fontWeight'),
-    lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'),
+    lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'), leadText: seenText(q('.intro .vix-tick')),
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
     ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '', askFont: st('.predict .pd-ask', 'fontSize'), askWeight: st('.predict .pd-ask', 'fontWeight'),
     spWho: y(q('.predict .pd-sp-who')),
     spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map(txt).join(' '),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      const steps = [['.pd-ask', '.pd-who'], ['.pd-lead', '.pd-opts'], ['.pd-opts', '.pd-sp-who']].map(([a, c]) => g(b(a), b(c)));
-      return { steps, ref: g(b('.pd-sp-who') || b('.pd-opts'), b('.pd-hist-head')), same: g(b('.pd-who'), b('.pd-lead')) }; })(),
+      const steps = [['.pd-ask', '.pd-who'], ['.pd-lead', '.pd-opts'], ['.pd-sp-who', '.pd-hist'], ['.pd-facts', '.more-rows']].map(([a, c]) => g(b(a), b(c)));
+      return { steps, ref: g(b('.pd-opts'), b('.pd-facts')), same: g(b('.pd-who'), b('.pd-lead')) }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
     hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden]) > span')].map(txt),
     note: y(q('.predict .pd-lead')), noteText: txt(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
-    basis: y(q('.predict .pd-basis > summary')), basisText: txt(q('.predict .pd-basis > summary')),
-    mine: y(q('.predict .pd-mine-empty')), mineLines: lines(q('.predict .pd-mine-empty')),
-    acts: y(q('.predict .pd-actions')), actsText: [...document.querySelectorAll('.predict .pd-actions .btn')].map(txt),
+    acts: y(q('.predict .more-rows')), actsText: [...document.querySelectorAll('.predict .more-row, .predict .more-rows summary')].map(txt),
     opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')) })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
@@ -169,7 +167,7 @@ def cols(s):
     return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in s)
 
 
-def drawing(L, w, h, small):
+def drawing(L, w, h, small, after):
     """잰 값으로 그린 첫 화면 배치 그림 (README.md에 그대로 들어가는 줄들). 칸은 잰 y 위치 순서로 놓고, 아래 탭 위에 다 보이는 칸만 그립니다."""
     sp = lambda v: f'{v[0]}~{v[1]}' if v else '-'
     out = [f'{w}×{h} 첫 화면 (y 위치 px)']
@@ -179,13 +177,12 @@ def drawing(L, w, h, small):
     pw = max([cols(o['px']) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {float(L['h1Font'][:-2]):.0f}px 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
-             (L['lead'], f"소개 {L['leadLines']}줄 {L['leadFont']}"),
+             (L['lead'], f"{L['leadText']}"),
              (L['ask'], f"질문(민트 바탕 {L['askFont']} 굵기 {L['askWeight']}) {L['askText']}"),
-             (L['spWho'], L['spWhoText']),
+             (L['spWho'], f"단서: {L['spWhoText']}"),
              (L['who'], f"{L['whoText']} {L['whoFont']}"),
              (L['note'], f"규칙({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
              (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' → '.join(L['histNames'])}"),
-             (L['mine'], f"고른 뒤 할 일 {L['mineLines']}줄: 월요일 아침 알림, 친구와 내기"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
         t = f"[{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}{o['px']}]"
@@ -195,6 +192,8 @@ def drawing(L, w, h, small):
     for y, t in sorted((x for x in items if x[0] and x[0][1] > 0 and x[0][1] <= L['tab'][0]), key=lambda x: x[0][0]):
         row(sp(y), t)
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
+    if after:
+        out.append(f"하나 누르면 바로 아래(~{after['end']}px)에 {' '.join('[' + t + ']' for t in after['btns'])}")
     s = L['seen']
     out.append(f"이 화면에 있는 것: 살 수 있는 답 {s['buy']}개, 순위표 {s['rank']}개, 차트 {s['chart']}개, 검색·채팅 칸 {s['ask']}개")
     if small:
@@ -205,7 +204,7 @@ def drawing(L, w, h, small):
 def gaps(L):
     """첫 칸의 여백 세 가지. README '휴대폰 첫 화면과 디자인'의 여백 줄이 이 문장을 그대로 씁니다"""
     steps = sorted({x for x in L['gaps']['steps'] if x is not None})
-    return f"견주는 보기끼리 {L['gap']}px, 다음에 볼 것 {'·'.join(map(str, steps))}px, 이미 지난 답 {L['gaps']['ref']}px"
+    return f"견주는 보기끼리 {L['gap']}px, 다음에 볼 것 {'·'.join(map(str, steps))}px, 참고할 것 {L['gaps']['ref']}px"
 
 
 results = []
@@ -220,7 +219,10 @@ summary = {'taps': 0, 'minTap': 999, 'minFont': 99, 'minRatio': 99, 'maxCls': 0.
 design = {'glass': 0, 'stripe': 0, 'emoji': 0, 'colored': 0, 'grid': 0, 'plain': set(), 'font': set()}
 FIT = """() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; const tb = document.querySelector('.tabbar');
   return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }"""
-layout = small = None
+# 보기 하나를 누른 뒤: '내 예측' 칸과 그 안의 버튼이 보기 바로 아래, 아래 탭 위에 나오는지
+AFTER = """() => { const r = (e) => e.getBoundingClientRect(); const o = [...document.querySelectorAll('.predict .pd-opt')].pop(); const m = document.querySelector('.predict .pd-mine');
+  return m ? { gap: Math.round(r(m).top - r(o).bottom), end: Math.round(r(m).bottom), tab: Math.round(r(document.querySelector('.tabbar')).top), btns: [...m.querySelectorAll('.pd-cal .btn')].map((b) => b.textContent.trim()) } : null; }"""
+layout = small = after = None
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for w, h in SIZES:
@@ -268,6 +270,13 @@ with sync_playwright() as p:
                 f = pg.evaluate(FIT)
                 check(f'390×844 첫 화면: 보기 {f and f["n"]}개가 아래 탭 위에 다 들어감 ({f and f["last"]}px ≤ {f and f["tab"]}px)', bool(f) and f['n'] >= 4 and f['last'] <= f['tab'], str(f))
                 layout = pg.evaluate(LAYOUT)
+                pg.locator('.predict .pd-opt').nth(1).tap()
+                pg.wait_for_timeout(250)
+                after = pg.evaluate(AFTER)
+                check(f'390×844 첫 화면: 하나 누르면 보기 바로 아래에 내 예측과 할 일 버튼 {len(after["btns"]) if after else 0}개가 아래 탭 위에 나옴 ({after})',
+                      bool(after) and 0 <= after['gap'] <= 16 and after['end'] <= after['tab'] and len(after['btns']) == 2)
+                pg.locator('.predict .pd-opt').nth(1).tap()  # 취소하고 다음 화면으로
+                pg.wait_for_timeout(100)
         check('화면 오류 없음', not errors, str(errors[:3]))
         check('다른 사이트에서 받는 파일 없음, 화면 글자가 모두 글꼴 한 파일 안에 있음', not outside, str(outside[:3]))
         ctx.close()
@@ -294,7 +303,7 @@ sum_line = (f"요약: 페이지 {len(PAGES)}종 × 폭 {len(SIZES)}가지, 누�
             f", 가장 낮은 명암비 {summary['minRatio']}:1, " + ('CLS 모두 0.01 미만' if summary['maxCls'] < 0.01 else f"CLS 최대 {summary['maxCls']:.3f}"))
 design_line = (f"디자인: 유리 효과 {design['glass']}곳, 색 있는 그라데이션 {design['colored']}곳, "
                f"두꺼운 한쪽 색 띠 {design['stripe']}곳, 화면 이모지 {design['emoji']}개, 카드·숫자 상자 격자 {design['grid']}곳, 글꼴 {', '.join(sorted(design['font']))}")
-draw = drawing(layout, 390, 844, small) if layout else []
+draw = drawing(layout, 390, 844, small, after) if layout else []
 print()
 for ln in draw + [design_line, sum_line]:
     print(ln)

@@ -1926,7 +1926,8 @@
       const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
-      toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
+      // 첫 화면·업종 화면의 카드는 보기 위 줄('… 샀어요')과 보기 바로 아래 '내 예측' 칸이 바로 바뀌므로 알림으로 화면을 가리지 않음
+      if (d || !el.closest('.predict')) toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
         : `‘${p.n}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
     }
     afterPredict();
@@ -1984,8 +1985,11 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
     });
-    // 산 뒤에는 보기 위 규칙 줄이 '산 답을 다시 누르면 취소'로 바뀜
-    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.innerHTML = V.pdLead(!!e.parentElement.querySelector('.pd-opt[aria-pressed="true"]')); });
+    // 산 뒤에는 보기 위 규칙 줄이 '무엇을 얼마에 샀는지, 다시 누르면 취소'로 바뀜
+    app.querySelectorAll('.predict .pd-lead').forEach((e) => {
+      const b = e.parentElement.querySelector('.pd-opt[aria-pressed="true"]');
+      e.innerHTML = V.pdLead(b ? PD.pickOf(s, b.dataset.q, DATA.models[Number(b.dataset.m)].id, wk) : null);
+    });
     markDuels(s, wk);
     markDaily();
     afterVix();
