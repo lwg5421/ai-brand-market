@@ -1954,11 +1954,9 @@
     if (!PD || !app.querySelector('[data-action="vix-pick"]')) return;
     const T = V.pdTarget();
     const cur = T == null ? null : PD.vixPickOf(T);
-    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => markPick(b, !!cur && cur.k === b.dataset.k));
+    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => markPick(b, cur));
     app.querySelectorAll('[data-slot="vix-mine"]').forEach((slot) => { slot.innerHTML = V.vixMine(PD.vixMine()); });
   }
-  // 지난 답(주별 칸)을 한 줄에 맞춤 (views.js fitHist)
-  const fitHist = (root) => { if (V.fitHist) V.fitHist(root || app); };
   // 위 '뒤로'(<): 이 사이트의 다른 화면에서 왔으면 온 곳으로(브라우저 뒤로), 링크로 바로 열었으면 한 단계 위 화면으로
   const LOAD_LEN = history.length;
   document.addEventListener('click', (e) => {
@@ -1972,24 +1970,23 @@
       history.back();
     }
   });
-  let fitTimer = 0;
-  window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitHist(), 120); });
-  // 보기 버튼 하나: 산 것이면 [4,600원에 사기]가 [4,600원에 샀어요]로
-  function markPick(b, on) {
+  // 보기 버튼 하나. cur: 그 시장에서 산 것(없으면 null). 산 답은 [4,500원에 샀어요], 나머지는 누르면 그 답으로 바뀌므로 [4,600원으로 바꾸기]
+  function markPick(b, cur) {
+    const on = !!cur && cur.k === b.dataset.k;
     b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('is-swap', !!cur && !on);
     const t = b.querySelector('.pd-buy');
-    if (t) t.textContent = on ? V.PD_DONE : V.PD_GO;
+    if (t) t.textContent = on ? V.PD_DONE : cur ? V.PD_SWAP : V.PD_GO;
   }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
     if (!PD) return;
-    fitHist();
     const s = PD.load();
     const wk = V.pdWeek();
     app.querySelectorAll('.pd-opt[data-action="pick"]').forEach((b) => {
       const m = DATA.models[Number(b.dataset.m)];
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
-      markPick(b, !!p && p.k === b.dataset.k);
+      markPick(b, p);
     });
     // 산 뒤에는 보기 위 규칙 줄이 '샀어요. 다시 누르면 취소돼요.'로 바뀜
     app.querySelectorAll('.predict .pd-lead').forEach((e) => {
@@ -2235,12 +2232,8 @@
     const marksOf = () => { const r = dailyLoad().days[today]; return r && r.w === wk && typeof r.m === 'string' ? [...r.m] : []; };
     const stepText = () => (at < list.length ? `${dayName(today)} · ${at + 1}/${list.length} · 맞힌 수 ${right}` : dayName(today));
     const OTHER = PD.OTHER;
-    const ask = (mk) => {
-      const c = M.catByKey.get(mk.q.cat);
-      return `<p class="ask pd-ask"><small>${c ? esc(c.name) + ' 질문' : '질문'}</small>‘${esc(mk.q.text)}’</p>
-        <p class="pd-who">${esc(wkName)} 주 <strong>${esc(V.aiName(mk.mi))}</strong>의 첫 번째 답은?</p>
+    const ask = (mk) => `<p class="pd-who">${V.pdAsk(mk.q, `${esc(wkName)} 주`, mk.mi, '라고 물었을 때')}</p>
         ${V.pdPast(mk)}`;
-    };
     const body = () => {
       if (at >= list.length) {
         const pnl = got - spent;
@@ -2299,7 +2292,6 @@
       const step = sheet.querySelector('[data-slot="pdt-step"]');
       const paint = (html) => {
         box.innerHTML = html;
-        fitHist(box); // 지난 답 칩은 한 줄 (넘치면 오래된 주부터 숨김)
         step.textContent = stepText();
         const f = box.querySelector('button:not([disabled])');
         if (f) f.focus({ preventScroll: true });

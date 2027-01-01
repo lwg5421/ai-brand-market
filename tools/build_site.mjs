@@ -105,10 +105,10 @@ const WAIT_FACES = waitFace('ABM Wait M', 86, ['Malgun Gothic', 'MalgunGothic'],
   + waitFace('ABM Wait N', 97, ['Noto Sans CJK KR', 'NotoSansCJKkr-Regular', 'Noto Sans KR'], ['Noto Sans CJK KR Bold', 'NotoSansCJKkr-Bold', 'Noto Sans KR Bold']);
 const fontHead = (root) => `<link rel="preload" href="${root}fonts/abm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <style>@font-face{font-family:"ABM Sans";src:url("${root}fonts/abm-sans.woff2") format("woff2");font-weight:45 930;font-display:swap}@font-face{font-family:"ABM Sans More";src:url("${root}fonts/abm-sans-more.woff2") format("woff2");font-weight:45 930;font-display:swap}${WAIT_FACES}.font-wait body{visibility:hidden}</style>
-  <script>(function(d,h){var n=0,t=setTimeout(go,300);h.classList.add('font-wait');function go(){clearTimeout(t);h.classList.remove('font-wait');if(window.fitFirst)fitFirst()}window.READY=function(){if(++n===2)go()};d.fonts&&d.fonts.load?d.fonts.load('700 16px "ABM Sans"').then(READY,READY):READY()})(document,document.documentElement)</script>`;
-// 본문 바로 뒤: 지난 답을 한 줄에 맞추는 화면 코드(views.js fitHist)를 그대로 넣고, 글꼴까지 오면 첫 화면을 보여 줍니다.
+  <script>(function(d,h){var n=0,t=setTimeout(go,300);h.classList.add('font-wait');function go(){clearTimeout(t);h.classList.remove('font-wait')}window.READY=function(){if(++n===2)go()};d.fonts&&d.fonts.load?d.fonts.load('700 16px "ABM Sans"').then(READY,READY):READY()})(document,document.documentElement)</script>`;
+// 본문 바로 뒤: 글꼴까지 오면 첫 화면을 보여 줍니다.
 // 주소에 #이 있거나 새로 고침·뒤로 가기로 왔으면 스크롤 자리가 맞아야 하므로 아래 칸도 처음부터 다 계산합니다(settling 없앰).
-const FIT_FIRST = `(function(a,n){if(location.hash||(n&&n.type!=='navigate'))a.classList.remove('settling')})(document.getElementById('app'),performance.getEntriesByType&&performance.getEntriesByType('navigation')[0]);window.fitFirst=function(){(${V(0).fitHist})(document)};READY()`;
+const FIT_FIRST = `(function(a,n){if(location.hash||(n&&n.type!=='navigate'))a.classList.remove('settling')})(document.getElementById('app'),performance.getEntriesByType&&performance.getEntriesByType('navigation')[0]);READY()`;
 
 function page({ rel, depth, kind, key, id, slug, body, meta, og, crumbs, hasCta }) {
   const root = depth ? '../'.repeat(depth) : './';

@@ -13,7 +13,7 @@
    README.md의 그림·디자인·요약 줄이 이번에 잰 값과 같은지 봄 (다르면 실패). 가장 작은 휴대폰(320×568)에서도 보기가 다 보이는지,
    글꼴 파일이 1.2초 늦게 와서 기기 글꼴로 먼저 보였다가 바뀔 때도 첫 화면이 밀리지 않는지 봄
 8) 흔한 AI 디자인 없음: 유리 효과(backdrop-filter) 0, 색 있는 그라데이션 0, 두꺼운 한쪽 색 띠 0, 화면 글자 속 이모지 0,
-   카드·숫자 상자 격자(테두리나 바탕이 있는 칸 4개 이상이 2줄×2칸 이상) 0. 한 줄 띠(지난 답 주별 칸, 요일)는 시간 순서라 격자로 세지 않음
+   카드·숫자 상자 격자(테두리나 바탕이 있는 칸 4개 이상이 2줄×2칸 이상) 0. 한 줄 띠(요일)는 시간 순서라 격자로 세지 않음
 시계는 데이터의 마지막 측정 주 다음 화요일 낮 12시로 고정합니다(tests/e2e_check.py와 같음). 요일마다 바뀌는 안내 문구 때문에
 배치가 달라지지 않게 하려는 것입니다.
 필요: pip install playwright
@@ -134,7 +134,6 @@ LAYOUT = r"""() => {
   const st = (s, p) => { const e = q(s); return e ? getComputedStyle(e)[p] : null; };
   const txt = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
   const lines = (e) => (e ? Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)) : 0);
-  const ask = q('.predict .pd-ask');
   const o = [...document.querySelectorAll('.predict .pd-opt')];
   const ob = o.map((e) => e.getBoundingClientRect());
   return { top: y(q('.intro-top')),
@@ -142,17 +141,17 @@ LAYOUT = r"""() => {
     lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'), leadText: txt(q('.intro > p')),
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
     title: y(q('.predict .week-head')), titleText: txt(q('.predict .sec-title')), week: txt(q('.predict .week-head .week-date')),
-    ask: y(ask), askText: ask ? txt(ask).slice(txt(ask.querySelector('small')).length).trim() : '', askFont: st('.predict .pd-ask', 'fontSize'), askWeight: st('.predict .pd-ask', 'fontWeight'),
+    box: y(q('.predict .pd-box')), src: y(q('.predict .pd-from')), srcText: txt(q('.predict .pd-from')),
     spWho: y(q('.predict .pd-sp-who')),
     spWhoText: [...document.querySelectorAll('.predict .pd-sp-who > span')].map(txt).join(' '),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      const steps = [['.pd-lead', '.pd-opts'], ['.pd-sp-who', '.pd-hist'], ['.pd-facts', '.more-rows']].map(([a, c]) => g(b(a), b(c)));
-      return { steps, ref: [['.pd-ask', '.pd-who'], ['.pd-opts', '.pd-facts']].map(([a, c]) => g(b(a), b(c))), same: g(b('.pd-who'), b('.pd-lead')) }; })(),
+      const steps = [['.pd-lead', '.pd-opts'], ['.pd-sp-who', '.pd-past-say'], ['.pd-past-say', '.pd-from'], ['.pd-facts', '.more-rows']].map(([a, c]) => g(b(a), b(c)));
+      return { steps, ref: [g(q('.intro > p').getBoundingClientRect(), b('.pd-box')), g(b('.pd-box'), b('.pd-facts'))], same: g(b('.pd-who'), b('.pd-lead')) }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
-    who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
-    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden])')].map((e) => [e.querySelector('span'), e.querySelector('em')].map(txt).join(' ').trim()),
+    who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'), whoLines: lines(q('.predict .pd-who')),
+    hist: y(q('.predict .pd-past-say')), histText: txt(q('.predict .pd-past-say')),
     note: y(q('.predict .pd-lead')), noteText: txt(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
     acts: y(q('.predict .more-rows')), actsText: [...document.querySelectorAll('.predict .more-row, .predict .more-rows summary')].map(txt),
     opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')), buy: e.querySelector('.pd-buy') ? e.querySelector('.pd-buy').textContent : '' })),
@@ -177,11 +176,11 @@ def drawing(L, w, h, small, after):
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {float(L['h1Font'][:-2]):.0f}px 굵기 {L['h1Weight']}: {L['h1Text']}"),
              (L['title'], f"칸 제목: {L['titleText']} | {L['week']}"),
              (L['lead'], f"하는 법({L['leadFont']}) {L['leadText']}"),
-             (L['ask'], f"질문(민트 바탕 {L['askFont']} 굵기 {L['askWeight']}) {L['askText']}"),
              (L['spWho'], f"단서: {L['spWhoText']}"),
-             (L['who'], f"{L['whoText']} {L['whoFont']}"),
+             (L['who'], f"질문(민트 칸 {L['whoFont']} {L['whoLines']}줄) {L['whoText']}"),
              (L['note'], f"규칙({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
-             (L['hist'], f"지난 답: {' → '.join(L['histNames'])}"),
+             (L['hist'], f"지난 답: {L['histText']}"),
+             (L['src'], f"출처: {L['srcText']}"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
         t = f"{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}[{o['px']}{o['buy']}]"

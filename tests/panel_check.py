@@ -199,6 +199,10 @@ with sync_playwright() as p:
             ok = ok and g['app']['r'] <= g['panel']['l'] + 0.5 and abs(g['panel']['r'] - g['rail']['l']) < 0.5 and abs(g['panel']['w'] - 328) < 0.5
         if not pc:
             ok = ok and g['app']['w'] <= w and 'rp-open' not in g['cls']
+        # 차트 눈금 글씨: 차트를 놓인 자리의 폭으로 그려 어느 화면에서도 줄어들지 않음 (SVG 배율까지 곱한 실제 크기)
+        small = pg.evaluate("""() => Math.min(99, ...[...document.querySelectorAll('svg.chart')].flatMap((s) => { const k = s.getBoundingClientRect().width / s.viewBox.baseVal.width;
+          return [...s.querySelectorAll('text')].map((t) => parseFloat(t.getAttribute('font-size')) * k); }))""")
+        check(f'폭 {w}: 첫 화면 차트의 가장 작은 글씨 {small:.1f}px ≥ 11.5px', 11.5 <= small < 99)
         check(f'폭 {w}: 막대 {"보임" if pc else "없음"}, 칸 {"열림(밀어냄)" if wide else "닫힘"}, 가로 넘침 없음', ok, str({k: g[k] for k in ('vw', 'sw', 'cls', 'exp')}) + f" app={g['app']} rail={g['rail']} panel={g['panel']}")
         app_r[w] = g['app']['r']
         if ENGINE == 'chromium' and w in (1280, 1680, 1920):

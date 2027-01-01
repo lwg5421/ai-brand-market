@@ -160,11 +160,12 @@ for b in (b for b in blocks if b['lang'] == 'text'):
         if p:
             check(p.group(1).strip() in tests_src, f'시험 출력 "{p.group(1).strip()[:40]}"이 tests/ 점검 이름', '같은 이름이 없음')
 
-# 5. html 칸: 만든 페이지에 글자 그대로
+# 5. html 칸: 만든 페이지에 글자 그대로 (…은 그 태그에서 줄인 속성)
 pages = [SITE / 'index.html'] + sorted(SITE.glob('q/*/index.html')) + sorted(SITE.glob('c/**/index.html'))
 for b in (b for b in blocks if b['lang'] == 'html'):
     snip = '\n'.join(b['lines']).strip()
-    hit = next((p for p in pages if snip in p.read_text(encoding='utf-8')), None)
+    want = re.compile(r'[^<>\n]{1,80}'.join(re.escape(x) for x in snip.split('…')))
+    hit = next((p for p in pages if want.search(p.read_text(encoding='utf-8'))), None)
     check(hit, f'HTML 예 {snip[:50]}… 가 만든 페이지에 그대로', '어느 페이지에도 없음')
 
 # 7. '첫 화면 HTML에 N개': 만든 첫 화면의 GenRank.com 링크 수
