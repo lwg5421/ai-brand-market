@@ -8,6 +8,7 @@
   --ink-2: #4e5461;
   --ink-3: #5f6572;   /* 흰 바탕 5.9:1, 회색 바탕 5.4:1 (작은 글씨 기준 4.5:1 이상) */
   --line: #e7e9ee;
+  --edge: #cbd0d9;    /* 흰 버튼의 테두리 */
   --press: #eef0f4;
   --rise: #d9303a;    /* 흰 바탕 4.7:1 */
   --rise-ink: #c8222d; /* 회색·옅은 빨강 바탕 위 글씨용: 회색 5.2:1, 옅은 빨강 4.9:1 (기본 빨강은 4.2~4.3:1로 모자람) */
@@ -1741,16 +1742,16 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-name { min-width: 0; overflow-wrap: anywhere; }
 .pd-px { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; }
 /* 값과 사기를 한 버튼으로: [4,600원에 사기]. 사는 버튼은 어디서나 민트(첫 칸은 꽉 채움, 여럿이 이어지는 목록은 옅게).
-   산 줄은 버튼이 아니라 상태: 민트 테두리, 이름 옆 '샀어요', 오른쪽에 낸 값과 [취소]. 나머지 줄은 회색 [4,600원에 바꿔 사기].
+   산 줄은 버튼이 아니라 상태: 민트 테두리, 이름 옆 '샀어요', 오른쪽에 낸 값과 테두리만 있는 [취소]. 나머지 줄은 옅은 민트 [4,600원에 바꿔 사기].
    글자가 바뀌어도 같은 폭에 들어가 산 뒤에도 줄이 움직이지 않음 */
 .pd-go { flex: none; min-width: 148px; margin-left: auto; padding: 0 10px; border-radius: 8px; background: var(--ai-bg); color: var(--ai); font-weight: 700; line-height: 36px; text-align: center; white-space: nowrap; }
-.pd-opt.is-swap .pd-go { background: var(--bg); color: var(--ink-2); }
+.pd-box .pd-opt.is-swap .pd-go { background: var(--ai-bg); color: var(--ai); }
 .pd-got { display: none; flex: none; align-items: center; gap: 6px; margin-right: auto; color: var(--ai); font-size: var(--fs-sm); font-weight: 700; }
 .pd-got::before { content: ''; width: 5px; height: 9px; margin: -3px 2px 0 3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .pd-opt[aria-pressed="true"] .pd-got { display: inline-flex; }
 .pd-opt[aria-pressed="true"] .pd-tag { display: none; }
 .pd-opt[aria-pressed="true"] .pd-go { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; background: none; color: var(--ink); }
-.pd-opt[aria-pressed="true"] .pd-buy { padding: 0 14px; border-radius: 8px; background: var(--bg); color: var(--ink-2); }
+.pd-opt[aria-pressed="true"] .pd-buy { padding: 0 14px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); }
 .pd-opt:active:not(:disabled) { transform: scale(0.99); }
 .pd-opt:disabled { color: var(--ink-3); cursor: not-allowed; }
 .pd-opt:disabled .pd-px { color: var(--ink-3); }
@@ -1762,7 +1763,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-lead > span { display: inline-block; }
 .pd-cal { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pd-cal .btn { flex: 1 1 auto; }
-.pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.pd-mine .btn.soft { background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
 /* 곁길 둘은 보기(사기)와 다투지 않게 글자만, 누르는 곳은 44px 그대로. 하나뿐이면 옅은 바탕의 버튼 */
 .pd-now { margin-top: var(--gap-step); }
 /* 칸 아래 더 할 것: 버튼을 늘어놓지 않고 같은 모양의 줄로 (오늘의 5문제, AI 6곳 모두, 근거 펴기, 공유, GenRank.com 원문) */
@@ -1846,7 +1847,12 @@ details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(22
 /* PC: 마우스로는 옆으로 밀기 어려워, 테마·업종 칸을 줄을 바꿔 모두 보이게 */
 @media (min-width: 1024px) {
   .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); overflow: visible; }
-  .sec.pd-home { padding-top: 16px; } /* 초록 칸의 위 여백을 옆 여백과 같게 */
+  /* PC에서는 카드가 통째로 민트 한 칸: 흰 카드 안의 민트 칸 안의 흰 줄로 겹치지 않게. 오늘의 5문제는 왼쪽 메뉴에 늘 있으므로 여기서는 뺌 */
+  .sec.pd-home { padding-top: 24px; padding-bottom: 22px; background: var(--ai-bg); }
+  .pd-home .pd-box { margin: 0; padding: 0; border-radius: 0; background: none; }
+  .pd-home .more-rows { margin-top: 18px; }
+  .pd-home .more-rows > * { border-top-color: #c6e4dd; }
+  .predict .more-rows > [data-action="pd-try"] { display: none; }
 }
 .pd-vs-q { display: block; margin-bottom: 2px; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; }
 .pd-vs:focus { outline: none; }

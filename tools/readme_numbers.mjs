@@ -190,8 +190,8 @@ if (sb.length >= 3) {
       `${wd(LAST - 1)} 주 ‘${cs.q.text}’에 다른 AI ${cs.k}곳은${cs.k === N_AI - 1 ? ' 모두' : ''} ${cs.o.name}, ${ai}만 ${josa(cs.now.join('·'), '을', '를')} 먼저 말했습니다. 그때까지의 답으로 매긴 '다음 주 ${josa(ai, '은', '는')} ${cs.o.name}'의 값은 ${won(cs.o.px)}. ${wd(LAST)} 주, ${ai}도 ${josa(cs.o.name, '을', '를')} 먼저 말해 1만 원이 됐습니다`);
   }
   add('옮는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
-  // 첫 화면 단서는 비율을 '10번 중 몇 번꼴'로 적음 (js/views.js pdClue), 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (pdSpread)
-  add('첫 화면 단서의 비율', String.raw`\d+%는 '10번 중 \d+번꼴'`, `${sr(top)}%는 '10번 중 ${Math.round(sr(top) / 10)}번꼴'`);
+  // 첫 화면 단서는 비율을 '10번 중 몇 번'으로 적음 (js/views.js pdClue), 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (pdSpread)
+  add('첫 화면 단서의 비율', String.raw`\d+%는 '10번 중 \d+번'`, `${sr(top)}%는 '10번 중 ${Math.round(sr(top) / 10)}번'`);
   const two = sp.bins.find((b) => b.k === 2);
   if (two) add('업종 카드의 옮는 답 비율', String.raw`「다른 AI 2곳은 지난주 ○○부터 말했어요\. … 따라 말한 비율은 \d+%예요」`, `「다른 AI 2곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 ${sr(two)}%예요」`);
   for (const b of sp.bins) add(`옮는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);

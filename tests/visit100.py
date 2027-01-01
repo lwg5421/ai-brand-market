@@ -202,7 +202,7 @@ class Visitor:
         return ok
 
     def quiz(self):
-        self.tap('[data-action=pd-try]')
+        self.tap('[data-action=pd-try]:visible')
         for k in range(5):
             opt = self.g.locator('.pdt-sheet [data-action=pdt-pick]')
             opt.first.wait_for()

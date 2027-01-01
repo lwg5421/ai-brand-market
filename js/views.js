@@ -1320,7 +1320,7 @@
     // 그다음 주에 거는 동안(일요일, 결과를 받기 전 월요일): 값이 어느 주까지의 답으로 매겨졌는지
     const pdLag = () => (pdTarget() > PD.NEXT ? ` ${weekDate(PD.weekOf(PD.NEXT))} 주 답은 아직 받는 중이라, 값은 ${weekDate(M.weeks[LAST])} 주까지의 답으로 매겼어요.` : '');
     // 보기 버튼: 브랜드 이름과 게임 가격. 누르면 app.js가 이 기기에 저장합니다(산 줄의 [취소]로 되돌림).
-    // 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '이 AI의 최근 답',
+    // 보기 줄의 꼬리표: 이 시장의 AI가 지난주에 한 답은 '지난주 답',
     // 다른 AI가 지난주 가장 많이 먼저 말한 답 하나에만 '다른 AI 5곳의 답' (그럴 때 얼마나 따라 말했는지는 보기 아래 한 문장 pdClue),
     // '다른 답'에는 무엇을 사는 것인지 '그 밖의 브랜드'.
     const pdFrom = (k) => `<small class="pd-tag ai">다른 AI ${k}곳의 답</small>`;
@@ -1331,7 +1331,7 @@
     function pdTags(mk, o, hint) {
       const named = mk.opts.map((x) => x.k).filter((k) => k !== PD.OTHER);
       const was = (PD.firstAt(mk.q, mk.mi, mk.T - 1) || []).some((k) => (o.k === PD.OTHER ? !named.includes(k) : k === o.k));
-      return was ? '<small class="pd-tag">이 AI의 최근 답</small>'
+      return was ? '<small class="pd-tag">지난주 답</small>'
         : hint && hint.o.k === o.k ? pdFrom(hint.k)
           : o.k === PD.OTHER && !o.incl ? '<small class="pd-tag">그 밖의 브랜드</small>' : '';
     }
@@ -1447,7 +1447,7 @@
       const b = s && PD.spread().bins[s.k];
       return b && b.n >= SPREAD_MIN ? { ...s, p: spPct(b) } : null;
     }
-    const pdClue = (h, mi) => `<p class="pd-clue"><span>${h.k === N_AI - 1 ? `${esc(aiName(mi))}처럼 혼자 다른 답을 한 AI는` : `이렇게 다른 AI ${h.k}곳과 답이 다르면`}</span> <span><strong>10번 중 ${Math.round(h.p / 10)}번꼴</strong>로 다음 주에 ${h.k === N_AI - 1 ? '나머지를 ' : ''}따라 답했어요.</span></p>`;
+    const pdClue = (h, mi) => `<p class="pd-clue"><span>지난주엔 ${h.k === N_AI - 1 ? `${esc(aiName(mi))}만` : `다른 AI ${h.k}곳과`} 답이 달랐어요.</span> <span>이럴 때 <strong>10번 중 ${Math.round(h.p / 10)}번</strong>은 다음 주에 ${h.k === N_AI - 1 ? '나머지를' : '그 답을'} 따라갔어요.</span></p>`;
     // 지금 옮겨 갈 답 n개: 다른 AI min곳 이상이 먼저 말한 보기, 첫 화면 카드와 같은 시장은 빼고 업종이 겹치지 않게
     function spreadList(min = 3, n = 3) {
       const hero = heroMarket();
@@ -1724,11 +1724,11 @@
         <ul class="pd-mine-list">${list.slice(0, 4).map(row).join('')}</ul>
       </div>`;
     }
-    // 보기 바로 위 규칙 한 줄(HTML): 맞으면 받는 돈과 결과 나오는 날
+    // 보기 바로 위 규칙(HTML): 맞으면 언제 얼마를 받는지, 보기마다 값이 왜 다른지
     function pdLead() {
       const closed = pdClosed();
       const say = closed ? [closed, '그동안 아래 ‘오늘의 5문제 풀기’로 지난주 답을 맞혀 볼 수 있어요.']
-        : ['맞으면 *가상 돈 1만 원*을 받아요.', `결과는 ${pdMonday()}.`];
+        : [`맞으면 ${pdMonday()}에 *가상 돈 1만 원*을 받아요.`, '최근에 자주 나온 답일수록 비싸요.'];
       return say.map((x) => `<span>${esc(x).replace(/\*([^*]+)\*/g, '<strong>$1</strong>')}</span>`).join(' '); // 좁은 폭에서는 문장 사이에서 줄이 바뀜
     }
     // AI에게 하는 질문과 내가 맞힐 것을 한 문장으로: ‘치킨 프랜차이즈 순위 알려줘’라고 물으면 다음 주 Naver AI Tab의 첫 번째 답은?
@@ -1842,12 +1842,12 @@
       };
       const w0 = wait.map((x) => x.pick.w).sort()[0];
       const line = (k, v) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`;
-      const slip = wait.length ? `<dl class="pd-slip">${line('낸 가상 돈', won(wait.reduce((a, x) => a + x.pick.px, 0)))}${line(wait.length > 1 ? '모두 맞으면 받는 돈' : '맞으면 받는 돈', won(wait.length * 10000))}${line('결과 나오는 날', `${esc(md(addDays(w0, 1)))} 월요일${day ? '' : '부터'}`)}</dl>` : '';
+      const slip = wait.length ? `<dl class="pd-slip">${line(`${only ? `${esc(wait[0].pick.n)}에 ` : ''}낸 가상 돈`, won(wait.reduce((a, x) => a + x.pick.px, 0)))}${line(wait.length > 1 ? '모두 맞으면 받는 돈' : '맞으면 받는 돈 (틀리면 0원)', won(wait.length * 10000))}${line('결과 나오는 날', `${esc(md(addDays(w0, 1)))} 월요일${day ? '' : '부터'}`)}</dl>` : '';
       return `<div class="pd-mine">
         ${only ? '' : `<p class="pd-mine-head"><strong>내 예측</strong> ${wait.length ? `${wait.length}개` : ''}${done.length ? `${wait.length ? ', ' : ''}정산 ${done.length}개 ${pnl > 0 ? '+' : ''}${won(pnl)}` : ''}</p>
         <ul class="pd-mine-list">${list.slice(0, 6).map(row).join('')}</ul>`}
         ${slip}
-        ${wait.length ? `<p class="pd-cal"><button class="btn small" type="button" data-action="pd-cal" data-w="${esc(w0)}">${day ? '' : `${esc(md(addDays(w0, 1)))} `}월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">친구와 내기</button></p>` : ''}
+        ${wait.length ? `<p class="pd-cal"><button class="btn small soft" type="button" data-action="pd-cal" data-w="${esc(w0)}">${day ? '' : `${esc(md(addDays(w0, 1)))} `}월요일 아침 알림 넣기</button><button class="btn small soft" type="button" data-action="pd-share">친구와 내기</button></p>` : ''}
       </div>`;
     }
 
