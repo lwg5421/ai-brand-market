@@ -1928,7 +1928,7 @@
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
       // 첫 화면·업종 화면의 카드는 고른 줄의 [사기]가 '샀어요'로, 보기 바로 아래 칸이 결과 날과 할 일로 바로 바뀌므로 알림으로 화면을 가리지 않음
       if (d || !el.closest('.predict')) toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
-        : `‘${p.n}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
+        : `‘${p.n}’ ${won(p.px)}에 샀어요. 결과는 ${V.pdMonday()}에 나와요`);
     }
     afterPredict();
   }
@@ -1946,7 +1946,7 @@
     } else {
       const p = PD.vixChoose(k, T);
       if (!p) { toast(STORAGE_MSG); return; }
-      toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. ${V.pdMonday()} 정산`);
+      toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. 결과는 ${V.pdMonday()}에 나와요`);
     }
     afterVix();
   }
@@ -1954,7 +1954,7 @@
     if (!PD || !app.querySelector('[data-action="vix-pick"]')) return;
     const T = V.pdTarget();
     const cur = T == null ? null : PD.vixPickOf(T);
-    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => b.setAttribute('aria-pressed', String(!!cur && cur.k === b.dataset.k)));
+    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => markPick(b, !!cur && cur.k === b.dataset.k));
     app.querySelectorAll('[data-slot="vix-mine"]').forEach((slot) => { slot.innerHTML = V.vixMine(PD.vixMine()); });
   }
   // 지난 답(주별 칸)을 한 줄에 맞춤 (views.js fitHist)
@@ -1974,6 +1974,12 @@
   });
   let fitTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitHist(), 120); });
+  // 보기 버튼 하나: 산 것이면 [4,600원에 사기]가 [4,600원에 샀어요]로
+  function markPick(b, on) {
+    b.setAttribute('aria-pressed', String(on));
+    const t = b.querySelector('.pd-buy');
+    if (t) t.textContent = on ? V.PD_DONE : V.PD_GO;
+  }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
     if (!PD) return;
@@ -1983,7 +1989,7 @@
     app.querySelectorAll('.pd-opt[data-action="pick"]').forEach((b) => {
       const m = DATA.models[Number(b.dataset.m)];
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
-      b.setAttribute('aria-pressed', String(!!p && p.k === b.dataset.k));
+      markPick(b, !!p && p.k === b.dataset.k);
     });
     // 산 뒤에는 보기 위 규칙 줄이 '샀어요. 다시 누르면 취소돼요.'로 바뀜
     app.querySelectorAll('.predict .pd-lead').forEach((e) => {
@@ -2245,7 +2251,7 @@
           ${marks.length ? `<p class="pdt-marks" role="img" aria-label="문제별 결과: ${marks.map((c) => (c === 'o' ? '맞힘' : c === 'x' ? '틀림' : '측정 없음')).join(', ')}">${marks.map((c) => `<span class="pdt-mark${c === 'o' ? ' is-hit' : c === '-' ? ' is-void' : ''}"></span>`).join('')}</p>` : ''}
           <p class="pdt-calc">산 값 ${won(spent)}, 받은 돈 ${won(got)} → <strong class="${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${pnl > 0 ? '+' : ''}${won(pnl)}</strong>. 연습이라 내 자산에는 더하지 않아요.</p>
           <p class="pd-note">${st >= 2 ? `${st}일째 이어서 풀었어요. ` : ''}내일 0시에 새 문제를 뽑아요. 같은 날에는 누구나 같은 문제라 친구와 맞힌 수를 견줘 볼 수 있어요.</p>
-          <p class="pd-note">이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `${esc(V.pdMonday())} 월요일에 정산해요.`}</p>
+          <p class="pd-note">이번엔 다음 주 답을 맞혀 보세요. ${V.pdTarget() == null ? '다음 주 시장은 이번 주 결과가 들어오면 다시 열려요.' : `결과는 ${esc(V.pdMonday())} 월요일에 나와요.`}</p>
           <button class="btn block" type="button" data-pdt="done">다음 주 답 맞히러 가기</button>
           <button class="btn block soft" type="button" data-pdt="share">결과 공유하기</button>
           ${installHint()}
@@ -2551,6 +2557,8 @@
         // 첫 화면·시황의 [사기](#buy)로 들어오면 바로 사기 창을 엽니다. #buy도 지워 둡니다.
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* 파일로 열면 막힐 수 있음 */ }
         openBuy();
+      } else if (lastHash !== null && hashSpot()) {
+        hashSpot().scrollIntoView({ block: 'start' });
       } else if (lastHash !== null) {
         window.scrollTo(0, 0);
         const h1 = app.querySelector('h1');
@@ -2560,6 +2568,11 @@
     }
   }
 
+  // 주소의 #이름이 지금 화면 안의 칸(#ai-index, #predict 등)이면 그 칸
+  function hashSpot() {
+    const e = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+    return e && app.contains(e) ? e : null;
+  }
   // 어느 화면이든: PC 왼쪽 메뉴의 내 자산 요약, AI 지수 차트 반응
   function afterCommon() {
     document.documentElement.dataset.ready = '1'; // 데이터를 받아 한 번 이상 그렸음 (화면 시험이 기다리는 표시)
@@ -2932,7 +2945,7 @@
     if (S && !review) { if (!PAGE.kind || PAGE.kind === 'home') location.hash = '#/'; return; }
     const buyS = then && then.startsWith('buy:') ? M.stockById.get(then.slice(4)) : null;
     if (buyS && !SERVER && !V.tradeStopped()) { openTrade(firstCtx(), buyS.id, 'buy', opener); return; }
-    const cta = buyS ? (buyS.name.length <= 12 ? `1,000만 원 받고 ${buyS.name} 사기` : '1,000만 원 받고 바로 사기') : '1,000만 원 받고 시작하기';
+    const cta = buyS ? (buyS.name.length <= 12 ? `1,000만 원 받고 ${buyS.name} 사 보기` : '1,000만 원 받고 바로 사기') : '1,000만 원 받고 시작하기';
     openSheet(V.tour({ live: !!(LS && LS.active()), review, nick: review ? '' : suggestNick() }), (sheet) => {
       sheet.classList.add('tour-sheet');
       const steps = [...sheet.querySelectorAll('.tour-step')];
@@ -3323,6 +3336,7 @@
     if (location.hash.startsWith('#pair=')) { closeSheet(); handlePairHash(); return; }
     if (PAGE.kind && PAGE.kind !== 'home') return;
     closeSheet();
+    if (hashSpot()) { lastHash = location.hash; return; } // 다시 그리지 않고, 브라우저가 그 칸으로 내려가게 둠
     render();
   });
 

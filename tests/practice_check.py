@@ -116,6 +116,7 @@ def run(p):
     page.wait_for_selector("#big-price")
     sid = page.evaluate("decodeURIComponent(location.hash.split('/').pop())")
     check(page.locator(".practice-note").count() == 1, "연습 종목 화면 위에 '연습 중' 안내")
+    check(page.locator(".side-idx").count() == 0 and "측정" in page.inner_text(".stock-head"), "연습 중에는 왼쪽 메뉴에 지금 지수가 없고, 값 아래에 어느 주의 측정인지 적힘")
     check(page.locator("#ai-votes").count() == 0 and page.locator(".what-if").count() == 0, "연습 종목 화면에는 AI 의견·'샀다면' 칸이 없음 (앞날을 알려 주지 않게)")
     weeks = page.evaluate("MARKET_DATA.weeks")
     start_label = page.evaluate(f"(() => {{ const d = new Date('{P['startWeek']}T00:00:00Z'); return (d.getUTCMonth()+1) + '월 ' + d.getUTCDate() + '일'; }})()")

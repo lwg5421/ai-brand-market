@@ -152,10 +152,10 @@ LAYOUT = r"""() => {
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       return { buy: n('.pd-opt[data-action="pick"]:not(:disabled)'), rank: n('table, .row-rank, .stock-row, ul.list > li'), chart: n('svg[data-chart], svg[role="img"], canvas'), ask: n('input, textarea, [contenteditable]') }; })(),
     who: y(q('.predict .pd-who')), whoText: txt(q('.predict .pd-who')), whoFont: st('.predict .pd-who', 'fontSize'),
-    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden]) > span')].map(txt),
+    hist: y(q('.predict .pd-hist')), histNames: [...document.querySelectorAll('.predict .pd-hist li:not([hidden])')].map((e) => [e.querySelector('span'), e.querySelector('em')].map(txt).join(' ').trim()),
     note: y(q('.predict .pd-lead')), noteText: txt(q('.predict .pd-lead')), noteLines: lines(q('.predict .pd-lead')), noteFont: st('.predict .pd-lead', 'fontSize'),
     acts: y(q('.predict .more-rows')), actsText: [...document.querySelectorAll('.predict .more-row, .predict .more-rows summary')].map(txt),
-    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')), buy: e.querySelector('.pd-buy') ? getComputedStyle(e.querySelector('.pd-buy'), '::after').content.replace(/["']/g, '') : '' })),
+    opts: o.map((e, i) => ({ y: [Math.round(ob[i].top), Math.round(ob[i].bottom)], name: txt(e.querySelector('.pd-name')), tag: txt(e.querySelector('.pd-tag')), px: txt(e.querySelector('.pd-px')), buy: e.querySelector('.pd-buy') ? e.querySelector('.pd-buy').textContent : '' })),
     optH: ob.length ? Math.round(ob[0].height) : null, gap: ob.length > 1 ? Math.round(ob[1].top - ob[0].bottom) : null, optFont: st('.predict .pd-opt', 'fontSize'),
     tab: y(q('.tabbar')), tabText: [...document.querySelectorAll('.tabbar a')].filter((e) => e.getBoundingClientRect().width > 0).map(txt) };
 }"""
@@ -181,10 +181,10 @@ def drawing(L, w, h, small, after):
              (L['spWho'], f"단서: {L['spWhoText']}"),
              (L['who'], f"{L['whoText']} {L['whoFont']}"),
              (L['note'], f"규칙({L['noteFont']} {L['noteLines']}줄) {L['noteText']}"),
-             (L['hist'], f"지난 {len(L['histNames'])}주 첫 답: {' → '.join(L['histNames'])}"),
+             (L['hist'], f"지난 답: {' → '.join(L['histNames'])}"),
              (L['acts'], ' '.join('[' + t + ']' for t in L['actsText']))]
     for k, o in enumerate(L['opts']):
-        t = f"[{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}{o['px']}  {o['buy']}]"
+        t = f"{label(o)}{' ' * (nw - cols(label(o)) + pw - cols(o['px']))}[{o['px']}{o['buy']}]"
         if k == 0:
             t += f"  높이 {L['optH']}px, 글자 {L['optFont']}"
         items.append((o['y'], t))
@@ -192,7 +192,7 @@ def drawing(L, w, h, small, after):
         row(sp(y), t)
     row(sp(L['tab']), f"아래 탭: {' | '.join(L['tabText'])}")
     if after:
-        out.append(f"하나 누르면 바로 아래(~{after['end']}px)에 {' '.join('[' + t + ']' for t in after['btns'])}")
+        out.append(f"하나 누르면 바로 아래(~{after['end']}px)에 {' | '.join(after['slip'])} {' '.join('[' + t + ']' for t in after['btns'])}")
     s = L['seen']
     out.append(f"이 화면에 있는 것: 살 수 있는 답 {s['buy']}개, 순위표 {s['rank']}개, 차트 {s['chart']}개, 검색·채팅 칸 {s['ask']}개")
     if small:
@@ -220,7 +220,8 @@ FIT = """() => { const o = [...document.querySelectorAll('.predict .pd-opt')]; c
   return o.length ? { n: o.length, last: Math.round(o[o.length - 1].getBoundingClientRect().bottom), tab: Math.round(tb ? tb.getBoundingClientRect().top : innerHeight) } : null; }"""
 # 보기 하나를 누른 뒤: '내 예측' 칸과 그 안의 버튼이 보기 바로 아래, 아래 탭 위에 나오는지
 AFTER = """() => { const r = (e) => e.getBoundingClientRect(); const o = [...document.querySelectorAll('.predict .pd-opt')].pop(); const m = document.querySelector('.predict .pd-mine');
-  return m ? { gap: Math.round(r(m).top - r(o).bottom), end: Math.round(r(m).bottom), tab: Math.round(r(document.querySelector('.tabbar')).top), btns: [...m.querySelectorAll('.pd-cal .btn')].map((b) => b.textContent.trim()) } : null; }"""
+  return m ? { gap: Math.round(r(m).top - r(o).bottom), end: Math.round(r(m).bottom), tab: Math.round(r(document.querySelector('.tabbar')).top), btns: [...m.querySelectorAll('.pd-cal .btn')].map((b) => b.textContent.trim()),
+    slip: [...m.querySelectorAll('.pd-slip > div')].map((d) => [...d.children].map((c) => c.textContent.trim()).join(' ')) } : null; }"""
 layout = small = after = None
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -273,7 +274,7 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(250)
                 after = pg.evaluate(AFTER)
                 check(f'390×844 첫 화면: 하나 누르면 보기 바로 아래에 내 예측과 할 일 버튼 {len(after["btns"]) if after else 0}개가 아래 탭 위에 나옴 ({after})',
-                      bool(after) and 0 <= after['gap'] <= 16 and after['end'] <= after['tab'] and len(after['btns']) == 2)
+                      bool(after) and 0 <= after['gap'] <= 16 and after['end'] <= after['tab'] and len(after['btns']) == 2 and len(after['slip']) == 3)
                 pg.locator('.predict .pd-opt').nth(1).tap()  # 취소하고 다음 화면으로
                 pg.wait_for_timeout(100)
         check('화면 오류 없음', not errors, str(errors[:3]))

@@ -161,7 +161,7 @@
         </ol>
         <p class="small muted" style="margin:10px 0 0">연습 기록은 이 기기에만 남고, 실전 자산과는 따로예요.</p>
       </section>
-      ${V.footer()}${V.tabbar('market')}`;
+      ${V.footer()}${V.tabbar('market', true)}`;
     }
 
     // 연습 자산 칸: 실전 자산 칸과 같은 모양
@@ -219,7 +219,7 @@
         <button type="button" class="link-btn" data-action="practice-skip">남은 주 한 번에 넘기기</button>
         <button type="button" class="link-btn" data-action="practice-quit">연습 그만하기</button>
       </section>`)}
-      ${V.footer()}${V.tabbar('market')}`;
+      ${V.footer()}${V.tabbar('market', true)}`;
     }
 
     function result() {
@@ -263,7 +263,7 @@
         ${env.started() ? `<a class="btn block" href="${esc(link.home())}">실전 시장으로 가기</a>` : `<a class="btn block" href="${esc(link.start(''))}" data-action="start">1,000만 원 받고 실전 시작하기</a>`}
         <p style="text-align:center;margin:10px 0 0"><button type="button" class="link-btn" data-action="practice-restart">연습 다시 하기</button></p>
       </section>`)}
-      ${V.footer()}${V.tabbar('market')}`;
+      ${V.footer()}${V.tabbar('market', true)}`;
     }
 
     // 연습 중인 업종·종목 화면 (#/practice/cat/업종, #/practice/stock/종목id)
