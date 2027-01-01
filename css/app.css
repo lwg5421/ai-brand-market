@@ -1372,7 +1372,9 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
   border-radius: 50%;
   background: none;
   color: #878c96; /* 흰 바탕 3.4:1, 회색 바탕 3.1:1 (아이콘 기준 3:1 이상), 그래도 글씨보다 옅게 */
-  vertical-align: -0.3em;
+  font-size: inherit;
+  vertical-align: middle; /* 옆 글자의 한가운데에: 한글은 소문자 가운데보다 조금 위라 0.08em 올림 */
+  top: -0.08em;
   cursor: help;
 }
 .info::after { content: ""; position: absolute; inset: -10px; } /* 손가락으로 누르기 쉽게 (44px) */
