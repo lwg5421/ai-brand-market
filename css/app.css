@@ -64,6 +64,7 @@ p, li { text-wrap: pretty; }
 :focus-visible { outline: 3px solid #15171c; outline-offset: 2px; border-radius: 6px; }
 h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치만 옮기는 제목: 누를 수 있는 것이 아니라 테두리 없음 */
 .num { font-variant-numeric: tabular-nums; }
+.stock-price:not([data-px]), .wi-now { font-variant-numeric: normal; } /* 움직이지 않는 큰 숫자: '1'로 시작해도 윗줄과 같은 선에서 시작 */
 .up { color: var(--rise); }
 .down { color: var(--fall); }
 .flat { color: var(--ink-3); }
@@ -267,17 +268,6 @@ a.row:active, button.row:active { background: var(--press); }
 .pd-more-row .row-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .row.with-spark { grid-template-columns: auto 1fr 56px auto; }
 .spark { width: 56px; height: 24px; display: block; }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--bg);
-  color: var(--ink-2);
-  font-weight: 700;
-  font-size: var(--fs-md);
-}
 
 .seg {
   display: inline-flex;
@@ -778,7 +768,6 @@ h1.ask { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
   .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .cols.wide-b { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
   .col-a, .col-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
-  .cols.stick-a .col-a { position: sticky; top: calc(var(--bar) + 24px); }
 
   /* 덩어리는 둥근 흰 판 */
   .sec, .asset, .intro, .stock-head, .chart-wrap { border-radius: var(--r-lg); }
@@ -1366,7 +1355,6 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
   .sheet.tour-sheet { width: 460px; height: min(640px, 88vh); padding: 18px 28px 24px; }
   .intro-cta { margin-top: 26px; }
   .intro-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-  .intro .intro-note { max-width: 40em; font-size: var(--fs-md); }
 }
 
 /* ---------- 용어 설명: 용어 옆 작은 ⓘ, 마우스를 대면(휴대폰은 누르면) 말풍선 (12/22) ---------- */

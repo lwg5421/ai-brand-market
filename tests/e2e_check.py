@@ -1764,7 +1764,9 @@ def the_rest(browser):
     no_overflow(page, "휴대폰 종목")
     ctx.close()
 
-    # ---------- PC 크기: 맨 위 막대, 첫 화면 한 판, 두 칸, 주문 판, 가운데 창 ----------
+
+def on_pc(browser):
+    # ---------- PC 크기: 맨 위 막대, 첫 화면 한 판, 두 칸, 주문 판, 가운데 창. 이어서 기록 옮기기 (PC → 휴대폰) ----------
     pc_errors = []
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="ko-KR")
     ctx.add_init_script(TUESDAY)
@@ -1876,8 +1878,8 @@ def the_rest(browser):
     ctx.close()
 
 
-# 서로 상관없는 세 부분: E2E_PART=1~3이면 그 부분만 (tests/run_all.py가 함께 돌림)
-PARTS = [first_visit, predictions, the_rest]
+# 서로 상관없는 네 부분: E2E_PART=1~4이면 그 부분만 (tests/run_all.py가 함께 돌림)
+PARTS = [first_visit, predictions, the_rest, on_pc]
 with sync_playwright() as p:
     browser = launch(p)
     for part in [PARTS[int(os.environ["E2E_PART"]) - 1]] if os.environ.get("E2E_PART") else PARTS:

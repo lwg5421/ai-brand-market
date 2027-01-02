@@ -252,8 +252,6 @@
       heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.2s-7.8-4.7-7.8-10.4A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.8 2.5c0 5.7-7.8 10.4-7.8 10.4z"/></svg>',
       clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
       quiz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.5 2.5 4.9-5.3"/></svg>',
-      spread: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="6" r="2.5"/><circle cx="17.5" cy="18" r="2.5"/><path d="M8.3 10.8l6.9-3.6M8.3 13.2l6.9 3.6"/></svg>',
-      vix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5h3.7l2.6-6.5 4.2 12 2.6-5.5h3.9"/></svg>',
       out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16l8-8M9.5 8H16v6.5"/></svg>',
     };
 
@@ -2239,13 +2237,6 @@
     }
 
     /* ---------- 화면: 종목 ---------- */
-
-    function aiOpinion(rate) {
-      if (rate >= 0.5) return '자주 추천';
-      if (rate >= 0.25) return '추천';
-      if (rate >= 0.08) return '가끔 언급';
-      return '거의 언급 안 함';
-    }
 
     // AI 큰손 의견: 같은 업종 브랜드(언급 수를 받은 상위 브랜드) 가운데 AI마다 이 브랜드를 몇 번째로 많이 언급했는지.
     // 답 전체에서 언급한 비율로만 보면 질문마다 맞는 브랜드가 달라서, 업종 1위도 '가끔 언급'처럼 보였습니다.
