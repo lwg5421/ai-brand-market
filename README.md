@@ -64,7 +64,7 @@ npm run refresh   # 새 주가 있을 때만 받아 다시 만들기
 자동 시험 100번(화면 크기 100가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 것 100번, 화면 174장 중 넘침·잘림·겹침 0장, 누르는 곳 가장 작은 변 44px, 가장 작은 글자 12px, 화면 오류 0건
 ```
 
-**주소마다 따로 열리는 페이지:** 업종·종목·질문 페이지 1,038개와 `/spread/`·`/vix/`가 내용이 든 HTML로 따로 열리고(`sitemap.xml`에 1,041개), 페이지마다 `<title>`·`description`·내용으로 그린 `og:image`(1,040개)가 다릅니다.
+**주소마다 따로 열리는 페이지:** 업종·종목·질문 페이지 1,038개와 `/spread/`·`/vix/`가 내용이 든 HTML로 따로 열리고(`sitemap.xml`에 1,041개), 페이지마다 `<title>`·`description`·내용으로 그린 `og:image`(1,041개)가 다릅니다.
 ```js
 // js/views.js
 172   cat: (key) => `c/${key}/`,
@@ -73,7 +73,7 @@ npm run refresh   # 새 주가 있을 때만 받아 다시 만들기
 127   <title>${esc(meta.title)}</title>
 128   <meta name="description" content="${esc(meta.description)}">
 137   <meta property="og:image" content="${esc(SITE + og)}">
-303   : `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
+313   : `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
 ```
 
 **데이터 옆 GenRank.com 원문 링크와 측정 주:** 데이터 칸마다 근거 줄(`srcLine`, 화면 20곳)을 달아 그 데이터의 질문(`/ko-kr/q/{slug}`)·업종(`/ko-kr/c/{key}`)·브랜드(`/ko-kr/e/{이름}`) 페이지로 잇습니다. 첫 화면 HTML 하나에도 원문 페이지 링크 63개(업종 37, 질문 16, 브랜드 10)이고, 칸 제목 옆에는 측정 주를 적습니다.
@@ -114,7 +114,7 @@ npm run refresh   # 새 주가 있을 때만 받아 다시 만들기
 
 ## 페이지마다 제목·설명·공유 그림
 
-`tools/build_site.mjs`가 업종·종목·질문 페이지를 내용이 든 HTML로 따로 만들고(noindex·robots 차단 없음), 제목·설명은 `js/views.js` 2568행 `meta`, `og:image`(1200×630)는 `tools/build_site.mjs` 223행 `og/c/`·244행 `og/c/${s.cat}`·263행 `og/q/`가 정합니다.
+`tools/build_site.mjs`가 업종·종목·질문 페이지를 내용이 든 HTML로 따로 만들고(noindex·robots 차단 없음), 제목·설명은 `js/views.js` 2568행 `meta`, `og:image`(1200×630)는 `tools/build_site.mjs` 233행 `og/c/`·254행 `og/c/${s.cat}`·273행 `og/q/`가 정합니다.
 
 | 주소 | `<title>` | `og:image` |
 | --- | --- | --- |

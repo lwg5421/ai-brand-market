@@ -71,7 +71,7 @@ const copy = (rel) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, rel), f);
 };
-for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/predict.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'og.png', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'fonts/abm-sans.woff2', 'fonts/abm-sans-more.woff2', 'fonts/OFL.txt']) copy(f);
+for (const f of ['css/app.css', 'js/config.js', 'js/engine.js', 'js/pics.js', 'js/predict.js', 'js/views.js', 'js/card.js', 'js/live.js', 'js/community.js', 'js/practice.js', 'js/app.js', 'js/vendor/qrcode.js', 'js/vendor/LICENSE-qrcode-generator.txt', 'data/market.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'fonts/abm-sans.woff2', 'fonts/abm-sans-more.woff2', 'fonts/OFL.txt']) copy(f);
 if (BAL) copy('data/balance.js');
 // 브라우저가 첫 화면을 열 때마다 시세 8천 개와 시장 천여 개를 다시 세지 않게, 같은 코드로 센 값을 같이 둡니다.
 // 데이터나 규칙이 다르면 열쇠(Engine.preKey)가 달라 쓰지 않습니다. 내용이 바뀌면 주소의 ?v=도 바뀝니다.
@@ -181,7 +181,17 @@ const ogList = []; // make_og.py가 그릴 그림
 const priceSeries = (s) => V0.priceSeries(s, LAST).slice(-12).map((p) => p.v);
 
 // 첫 화면
-page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), meta: V0.meta('home'), og: 'og.png' });
+page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), meta: V0.meta('home'), og: 'og/home.png' });
+// 첫 화면의 공유 그림: 첫 화면 맨 위와 같은 질문·보기·값 (데이터가 바뀌면 같이 바뀜)
+{
+  const mk = V0.PD && V0.heroMarket();
+  const ch = V0.PD && V0.PD.churnSpan(1, LAST);
+  ogList.push({
+    file: 'og/home.png', kind: 'home', title: '다음 주 AI의 답을 미리 사는 증시',
+    sub: ch && ch.n ? `같은 질문에도 AI의 첫 번째 답은 매주 10개 중 ${Math.round(ch.share * 10)}개꼴로 바뀌어요.` : '', rule: '맞히면 1만 원, 틀리면 0원.',
+    ...(mk ? { ask: `‘${mk.q.text}’라고 물으면 다음 주 ${V0.aiName(mk.mi)}의 첫 번째 답은?`, opts: mk.opts.map((o) => ({ name: o.name, px: o.px })) } : {}),
+  });
+}
 
 // AI 변덕 지수 (측정 주가 모자라면 만들지 않음)
 const VX = V0.vixData();
@@ -213,7 +223,7 @@ if (SP) {
   const pc = (b) => `${Math.round((b.win / b.n) * 100)}%`;
   ogList.push({
     file: 'og/spread.png', kind: 'AI끼리 따라가는 답', title: 'AI는 다른 AI를 따라간다',
-    sub: `지난주 다른 AI가 먼저 말한 브랜드를 다음 주 따라 말한 비율 (${SP.sp.n.toLocaleString('ko-KR')}건)`, week: V0.measured(LAST),
+    sub: `지난주 다른 AI가 먼저 말한 브랜드를 다음 주 따라 말한 비율 (${SP.sp.n.toLocaleString('ko-KR')}건)`, week: V0.measured(LAST), max: 1, // 비율이라 칸 전체가 100%
     bars: SP.bins.slice().reverse().map((b) => ({ name: b.k === 0 ? '아무 AI도 안 말함' : `다른 AI ${b.k}곳${b.k === SP.top.k && b.k === DATA.models.length - 1 ? ' 모두' : ''}`, v: b.win / b.n, text: pc(b) })),
   });
 }

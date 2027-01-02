@@ -152,6 +152,15 @@ heads = [head_of(h) for h in (home_html, cat_html, stock_html, q_html) if h]
 check(len(heads) == 4 and all(all(h.values()) for h in heads), "첫 화면·업종·종목·질문 페이지마다 제목·설명·공유 그림·대표 주소가 있음")
 check(len({h["title"] for h in heads}) == len(heads) and len({h["desc"] for h in heads}) == len(heads), "페이지마다 제목과 설명이 다름")
 check(len({h["image"] for h in heads}) == len(heads) and len({h["canonical"] for h in heads}) == len(heads), "페이지마다 공유 그림 주소와 대표 주소가 다름")
+# 첫 화면의 공유 그림은 첫 화면 맨 위와 같은 질문·AI·보기·값 (배포할 때 tools/make_og.py가 og-pages.json을 읽어 그림)
+_ogh = next((x for x in json.loads((ROOT / "_site" / "og-pages.json").read_text(encoding="utf-8"))["items"] if x["file"] == "og/home.png"), {})
+_hp = home_html[home_html.find('id="predict"'):]
+_hp = _hp[:_hp.find("</section>")]
+_hq = re.search(r'id="predict-title">(.*?)<button', _hp, re.S)
+_hq = html_lib.unescape(re.sub(r"<[^>]+>", "", _hq.group(1))) if _hq else None
+_ho = [(html_lib.unescape(a), int(b.replace(",", ""))) for a, b in re.findall(r'<span class="pd-name">([^<]*)</span>.*?<span class="pd-px">([\d,]+)원</span>', _hp)]
+check(heads[0]["image"].endswith("/og/home.png") and _ogh.get("ask") == _hq and [(o["name"], o["px"]) for o in _ogh.get("opts") or []] == _ho and len(_ho) >= 2,
+      f"첫 화면의 공유 그림(og/home.png)이 첫 화면 맨 위와 같은 질문·보기·값 ({_ogh.get('ask')} {_ho})")
 check(DATA["categories"][0]["name"] in cat_html and 'class="row' in cat_html, "업종 페이지 HTML에 업종 이름과 종목 목록이 들어 있음")
 check('id="big-price"' in stock_html and "원</p>" in stock_html, "종목 페이지 HTML에 시세가 들어 있음")
 check("<h1>" in home_html and 'data-action="start"' in home_html, "첫 화면 HTML에 소개와 시작 버튼이 들어 있음")

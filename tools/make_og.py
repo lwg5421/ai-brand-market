@@ -1,14 +1,16 @@
-"""링크 미리보기 이미지(1200×630)를 만듭니다.
+"""링크 미리보기 그림(1200×630)을 만듭니다. 페이지마다 한 장씩 _site/og/에 (먼저 node tools/build_site.mjs).
 
-    python tools/make_og.py            # og.png (첫 화면용, tools/og.html을 찍음)
-    python tools/make_og.py --pages    # _site/og/… 업종·종목·질문 페이지마다 한 장 (먼저 node tools/build_site.mjs)
+    python tools/make_og.py --pages                 # 첫 화면, 업종, 종목, 질문 페이지 모두
+    python tools/make_og.py --pages --only=og/q/    # 몇 장만 확인할 때
 
-페이지마다의 내용은 tools/build_site.mjs가 만든 _site/og-pages.json에서 읽습니다.
+내용은 tools/build_site.mjs가 만든 _site/og-pages.json에서 읽습니다. 그래서 데이터가 바뀌면 그림도 같이 바뀝니다.
+글이 겹치거나 칸을 넘친 그림이 있으면 이름을 알려 줍니다 (그림 한 장 때문에 매주 갱신이 멈추지 않게 실패로 끝내지는 않음).
 """
 import html
 import json
 import pathlib
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from playwright.sync_api import sync_playwright
 
@@ -20,7 +22,7 @@ PAGE_CSS = """
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { width: 1200px; height: 630px; padding: 60px 72px 52px; display: flex; flex-direction: column;
-  background: #fff; color: #15171c; font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -0.02em; }
+  background: #fff; color: #15171c; font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -0.02em; word-break: keep-all; }
 .top { display: flex; align-items: center; justify-content: space-between; font-size: 26px; font-weight: 700; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand svg { width: 40px; height: 40px; }
@@ -29,6 +31,7 @@ body { width: 1200px; height: 630px; padding: 60px 72px 52px; display: flex; fle
 h1 { margin: 44px 0 0; font-size: 72px; line-height: 1.12; font-weight: 800; letter-spacing: -0.035em;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 h1.q { font-size: 56px; line-height: 1.2; }
+h1.long { margin-top: 26px; font-size: 50px; } /* 두 줄로 넘어가는 긴 종목 이름 */
 .price { display: flex; align-items: baseline; gap: 20px; margin-top: 18px; font-size: 54px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .up { color: #e0323c; } .down { color: #2c64e3; } .flat { color: #8a909c; }
 .chg { font-size: 36px; font-weight: 700; }
@@ -42,14 +45,26 @@ h1.q { font-size: 56px; line-height: 1.2; }
 .rows .n { color: #8a909c; width: 44px; display: inline-block; }
 .foot { display: flex; justify-content: space-between; margin-top: 18px; font-size: 20px; color: #8a909c; }
 .who { margin: 16px 0 0; font-size: 30px; font-weight: 800; }
-.opts { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.opts li { position: relative; display: flex; justify-content: space-between; align-items: center; height: 50px; padding: 0 22px;
-  border-radius: 14px; background: #f4f5f8; font-size: 27px; font-weight: 700; overflow: hidden; }
-.opts li::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--p); background: #e7e9ee; }
-.opts li span { position: relative; }
-.opts .r { font-variant-numeric: tabular-nums; }
-h1.q.has-opts { margin-top: 30px; font-size: 50px; }
+.opts { width: 100%; margin: 0; padding: 12px; border-radius: 24px; background: #e2f4f0; list-style: none; display: grid; gap: 6px; }
+.opts li { display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 50px; padding: 0 6px 0 22px;
+  border-radius: 15px; background: #fff; font-size: 26px; font-weight: 700; }
+.opts .o { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opts .b { flex: none; min-width: 200px; height: 38px; display: flex; align-items: center; justify-content: center;
+  border-radius: 11px; background: #087a67; color: #fff; font-size: 23px; font-variant-numeric: tabular-nums; }
+h1.has-opts { margin-top: 28px; font-size: 60px; }
+h1.q.has-opts { margin-top: 22px; font-size: 46px; }
+.home { flex: 1; display: grid; grid-template-columns: 1fr 530px; gap: 44px; align-items: center; }
+.home h1 { display: block; margin: 0; font-size: 64px; line-height: 1.16; }
+.home .sub { margin: 22px 0 0; line-height: 1.45; }
+.rule { margin: 10px 0 0; font-size: 28px; font-weight: 700; }
+.card { padding: 26px 22px 22px; border-radius: 28px; background: #e2f4f0; }
+.ask { margin: 0 4px 18px; font-size: 29px; line-height: 1.36; font-weight: 800; letter-spacing: -0.03em; }
+.card .opts { padding: 0; background: none; }
+.card .opts li { height: 62px; padding: 0 8px 0 22px; font-size: 27px; }
+.card .opts .b { height: 46px; font-size: 24px; }
 .bars { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.bars.many { gap: 8px; }
+h1.tight { margin-top: 30px; }
 .bars li { display: grid; grid-template-columns: 290px 1fr 92px; align-items: center; gap: 22px; font-size: 28px; font-weight: 700; }
 .bars .bb { height: 16px; border-radius: 8px; background: #eef0f4; overflow: hidden; }
 .bars .bb i { display: block; height: 100%; border-radius: 8px; background: #087a67; }
@@ -81,19 +96,32 @@ def spark(series, change):
             f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>')
 
 
+def market(opts):
+    # 사이트의 답 줄과 같은 모양: 답, 값이 적힌 사기 버튼
+    return '<ol class="opts">' + "".join(f'<li><span class="o">{e(o["name"])}</span><span class="b">{o["px"]:,}원에 사기</span></li>' for o in opts) + "</ol>"
+
+
 def render(item, sample):
+    """그림 한 장의 본문 HTML"""
+    src = "예시 데이터 (실제 GenRank.com 순위 아님)" if sample else "데이터 출처: GenRank.com"
+    tag = '<span class="sample">예시</span>' if sample else ""
+    if item["kind"] == "home":  # 첫 화면: 왼쪽은 무엇인지, 오른쪽은 첫 화면 맨 위의 질문 칸
+        card = f'<div class="card"><p class="ask">{e(item["ask"])}</p>{market(item["opts"])}</div>' if item.get("opts") else ""
+        return f"""<div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span>{tag}</div>
+  <div class="home"><div><h1>{e(item["title"])}</h1><p class="sub">{e(item["sub"])}</p><p class="rule">{e(item["rule"])}</p></div>{card}</div>
+  <div class="foot"><span>가상 돈으로 하는 무료 게임, 가입 없음</span><span>{src}</span></div>"""
     is_q = "질문" in item["kind"]
+    wide = sum(1 if ord(c) > 0x2000 else .56 for c in item["title"])  # 한글을 1로 본 글 길이
     if item.get("opts"):
         # 다음 주 AI의 답 맞히기: 그 AI의 첫 번째 답 보기와 게임 가격 (첫 화면·질문 페이지와 같은 시장)
         middle = f'<p class="who">{e(item.get("who", ""))}</p>'
-        lis = "".join(f'<li style="--p:{max(1, round(o["px"] / 100))}%"><span>{e(o["name"])}</span><span class="r">{o["px"]:,}원</span></li>' for o in item["opts"])
-        low = f'<ol class="opts">{lis}</ol>'
+        low = market(item["opts"])
     elif item.get("bars"):
-        # 막대 목록 (사이트의 막대와 같이 번호 없이 이름, 막대, 값): 길이는 가장 큰 값에 맞춤
+        # 막대 목록 (사이트의 막대와 같이 번호 없이 이름, 막대, 값): 길이는 가장 큰 값에 맞춤. max가 있으면 그 값이 칸 전체 (비율은 1 = 100%)
         middle = f'<p class="sub">{e(item.get("sub", ""))}</p>' if item.get("sub") else ""
-        mx = max((b["v"] for b in item["bars"]), default=1) or 1
+        mx = item.get("max") or max((b["v"] for b in item["bars"]), default=1) or 1
         lis = "".join(f'<li><span>{e(b["name"])}</span><span class="bb"><i style="width:{b["v"] / mx * 100:.1f}%"></i></span><span class="r">{e(b["text"])}</span></li>' for b in item["bars"])
-        low = f'<ol class="bars">{lis}</ol>'
+        low = f'<ol class="bars{" many" if len(item["bars"]) > 5 else ""}">{lis}</ol>'
     elif "price" in item:
         middle = f'<div class="price">{e(item["price"])}{chg(item.get("change"))}</div><p class="sub">{e(item.get("sub", ""))}</p>'
         low = spark(item.get("series"), item.get("change"))
@@ -105,15 +133,11 @@ def render(item, sample):
                      else f'<span class="r flat">{e(r.get("note", ""))}</span>')
             lis.append(f'<li><span><span class="n">{i + 1}</span>{e(r["name"])}</span>{right}</li>')
         low = f'<ol class="rows">{"".join(lis)}</ol>' if lis else ""
-    src = "예시 데이터 (실제 GenRank.com 순위 아님)" if sample else "데이터 출처: GenRank.com"
-    return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{PAGE_CSS}</style></head>
-<body>
-  <div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span><span class="kind">{e(item["kind"])}{'<span class="sample">예시</span>' if sample else ''}</span></div>
-  <h1 class="{'q' if is_q else ''}{' has-opts' if item.get('opts') else ''}">{e(item["title"])}</h1>
+    return f"""<div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span><span class="kind">{e(item["kind"])}{tag}</span></div>
+  <h1 class="{'q' if is_q else 'long' if 'price' in item and wide > 14 else ''}{' has-opts' if item.get('opts') else ''}{' tight' if len(item.get('bars') or []) > 5 or len(item.get('rows') or []) > 3 else ''}">{e(item["title"])}</h1>
   {middle}
   <div class="mid">{low}</div>
-  <div class="foot"><span>{e(item.get("week", ""))}</span><span>{src}</span></div>
-</body></html>"""
+  <div class="foot"><span>{e(item.get("week", ""))}</span><span>{src}</span></div>"""
 
 
 def launch(p):
@@ -125,27 +149,47 @@ def launch(p):
     raise SystemExit("Edge나 Chrome을 찾지 못했어요.")
 
 
-with sync_playwright() as p:
-    browser = launch(p)
-    page = browser.new_page(viewport={"width": 1200, "height": 630})
-    if "--pages" in sys.argv:
-        src = SITE / "og-pages.json"
-        if not src.exists():
-            raise SystemExit("먼저 node tools/build_site.mjs 를 실행해 주세요.")
-        spec = json.loads(src.read_text(encoding="utf-8"))
-        only = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--only=")), None)  # 몇 장만 확인할 때: --only=og/q/
-        items = [x for x in spec["items"] if not only or only in x["file"]]
+SHELL = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{PAGE_CSS}</style></head><body></body></html>'
+# 본문을 바꾸고, 그 글자의 글꼴 조각이 올 때까지 기다린 뒤, 넘치거나 겹친 칸이 있는지 봄
+DRAW = """async (h) => {
+  document.body.innerHTML = h;
+  document.body.offsetHeight;
+  await document.fonts.ready;
+  const box = (q) => { const x = document.querySelector(q); return x ? x.getBoundingClientRect() : null; };
+  const low = box('.mid > *'), up = [...document.querySelectorAll('h1, .sub, .who, .price')].pop(), foot = box('.foot'), card = box('.card'), top = box('.top');
+  const gap = low && up ? low.top - up.getBoundingClientRect().bottom : 99;
+  return foot.bottom > 630 - 40 || gap < 8 || (card && (card.top < top.bottom + 8 || card.bottom > foot.top)) ? `아래 끝 ${Math.round(foot.bottom)}px, 글과 아래 칸 사이 ${Math.round(gap)}px` : '';
+}"""
+
+
+def draw(items, sample):
+    """그림 여러 장을 브라우저 하나로. 넘치거나 겹친 그림의 이름을 돌려줌"""
+    bad = []
+    with sync_playwright() as p:
+        browser = launch(p)
+        page = browser.new_page(viewport={"width": 1200, "height": 630})
+        page.set_content(SHELL, wait_until="load")
         for item in items:
-            page.set_content(render(item, spec.get("sample")), wait_until="load")
-            page.evaluate("document.fonts.ready")
+            why = page.evaluate(DRAW, render(item, sample))
+            if why:
+                bad.append(f'{item["file"]} ({why})')
             out = SITE / item["file"]
             out.parent.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out))
-        print(f"_site/og/ 에 공유 그림 {len(items)}장을 만들었어요.")
-    else:
-        page.goto((ROOT / "tools" / "og.html").as_uri())
-        page.evaluate("document.fonts.ready")
-        page.wait_for_timeout(300)
-        page.screenshot(path=str(ROOT / "og.png"))
-        print("og.png를 만들었어요.")
-    browser.close()
+        browser.close()
+    return bad
+
+
+if __name__ == "__main__":
+    src = SITE / "og-pages.json"
+    if not src.exists():
+        raise SystemExit("먼저 node tools/build_site.mjs 를 실행해 주세요.")
+    spec = json.loads(src.read_text(encoding="utf-8"))
+    only = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--only=")), None)
+    todo = [x for x in spec["items"] if not only or only in x["file"]]
+    n = min(4, max(1, len(todo) // 20))  # 브라우저 4개까지 나눠 그림
+    with ThreadPoolExecutor(n) as pool:
+        bad = [b for part in pool.map(lambda k: draw(todo[k::n], spec.get("sample")), range(n)) for b in part]
+    print(f"_site/og/ 에 공유 그림 {len(todo)}장을 만들었어요.")
+    if bad:
+        print("주의: 글이 넘치거나 겹친 그림 " + f"{len(bad)}장: " + ", ".join(bad[:10]))
