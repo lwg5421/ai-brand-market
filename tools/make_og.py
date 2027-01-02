@@ -56,12 +56,11 @@ h1.q.has-opts { margin-top: 22px; font-size: 46px; }
 .home { flex: 1; display: grid; grid-template-columns: 1fr 560px; gap: 40px; align-items: center; }
 .home h1 { display: block; margin: 0; font-size: 62px; line-height: 1.18; letter-spacing: -0.045em; }
 .home .sub { margin: 22px 0 0; line-height: 1.45; }
-.me { margin: 0; font-size: 24px; font-weight: 500; }
-.ask { margin: 2px 0 0; font-size: 36px; line-height: 1.3; font-weight: 800; letter-spacing: -0.04em; }
-.card { margin-top: 16px; padding: 0 26px 6px; border-radius: 26px; background: #fff; }
-.rule { margin: 0; padding: 14px 0 13px; color: #4e5461; font-size: 20px; line-height: 1.4; }
-.rule b { display: block; color: #15171c; font-size: 24px; }
+.ask { margin: 0; padding: 24px 0 20px; font-size: 29px; line-height: 1.36; font-weight: 800; letter-spacing: -0.04em; word-break: keep-all; }
+.ask span { display: block; }
+.card { padding: 0 26px 6px; border-radius: 26px; background: #fff; }
 .card .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 80px; border-top: 2px solid #e7e9ee; font-size: 26px; font-weight: 700; }
+.card .row i { margin-left: 4px; color: #087a67; font-size: 20px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .card .row small { display: block; margin-top: 1px; color: #4e5461; font-size: 19px; font-weight: 400; }
 .card .row b { flex: none; min-width: 190px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: #087a67; color: #fff; font-size: 23px; font-variant-numeric: tabular-nums; }
 .bars { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
@@ -107,13 +106,12 @@ def render(item, sample):
     """그림 한 장의 본문 HTML"""
     src = "예시 데이터 (실제 GenRank.com 순위 아님)" if sample else "데이터 출처: GenRank.com"
     tag = '<span class="sample">예시</span>' if sample else ""
-    if item["kind"] == "home":  # 첫 화면과 같은 모양: 민트 바탕, 왼쪽은 무엇인지, 오른쪽은 물음과 답 판 (규칙, 보기)
-        rows = "".join(f'<div class="row"><span>{e(o["name"])}<small>{e(o["tag"])}</small></span><b>{o["px"]:,}원에 사기</b></div>' for o in item.get("opts") or [])
-        say = item["rule"]
-        card = f'<div><p class="me">다음 주 ‘{e(item["q"])}’라고 물으면</p><p class="ask">{e(item["ask"])}</p><div class="card"><p class="rule"><b>{e(say[0])}</b>{e(" ".join(say[1:]))}</p>{rows}</div></div>' if rows else ""
+    if item["kind"] == "home":  # PC 첫 화면과 같은 모양: 민트 바탕, 왼쪽은 무엇인지와 규칙, 오른쪽 흰 판 하나에 물음과 답
+        rows = "".join(f'<div class="row"><span>{e(o["name"])} <i>맞을 확률 {o["px"] // 100}%</i><small>{e(o["tag"])}</small></span><b>{o["px"]:,}원에 사기</b></div>' for o in item.get("opts") or [])
+        card = f'<div class="card"><p class="ask"><span>‘{e(item["q"])}’라고 물으면</span><span>{e(item["ask"])}</span></p>{rows}</div>' if rows else ""
         return f"""<style>body {{ background: #e2f4f0; }} .foot {{ color: #4e5461; }}</style><div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span>{tag}</div>
-  <div class="home"><div><h1>{e(item["title"])}</h1><p class="sub">{e(item["sub"])}</p></div>{card}</div>
-  <div class="foot"><span>가상 돈으로 하는 무료 게임, 가입 없음</span><span>{src}</span></div>"""
+  <div class="home"><div><h1>{e(item["title"])}</h1><p class="sub">{"<br>".join(e(x) for x in item["rule"])}</p></div>{card}</div>
+  <div class="foot"><span>{e(item["sub"])}</span><span>{src}</span></div>"""
     is_q = "질문" in item["kind"]
     wide = sum(1 if ord(c) > 0x2000 else .56 for c in item["title"])  # 한글을 1로 본 글 길이
     if item.get("opts"):

@@ -311,6 +311,52 @@ test('지수 선물 값: 지난 주들 가운데 지금보다 높았던 비율(�
   assert.deepEqual(mk.opts.map((o) => [o.k, o.px]), [['up', 3300], ['down', 6700]]);
 });
 
+test('답을 살 돈: 매주 5만 원 안에서만 사고, 바꾸면 차액만 쓰고, 취소하면 돌아오고, 지난주에 쓴 돈은 이번 주 돈에서 빠지지 않음', () => {
+  store.clear();
+  const { P } = setup([[0, 1, 0, 1, 0, 1, 0, 1, 0], steady, steady]);
+  const px = (k) => P.market(P.bySlug.get('q1'), 0, P.NEXT).opts.find((o) => o.k === k).px, X = px('c1:x'), Y = px('c1:y');
+  const wk = P.weekOf(P.NEXT), other = (n, w = wk) => ({ s: 'q9', m: 'ai/z', w, k: 'c1:x', n: 'X', px: n, o: ['c1:x'], at: '' });
+  assert.equal(P.WEEK, 50000);
+  assert.equal(P.left(), 50000);
+  assert.equal(P.choose('q1', 0, 'c1:x').px, X);
+  assert.equal(P.left(), 50000 - X);
+  assert.equal(P.choose('q1', 0, 'c1:y').px, Y);
+  assert.equal(P.left(), 50000 - Y, '바꾸면 새로 산 값만 빠짐');
+  assert.ok(P.cancel('q1', 0));
+  assert.equal(P.left(), 50000, '취소하면 모두 돌아옴');
+  // 다른 답을 사느라 X보다 100원 모자란 때: 못 사고, 기록도 그대로. 딱 X만큼 남으면 살 수 있음
+  P.save({ v: 1, picks: [other(50000 - X + 100)] });
+  assert.deepEqual(P.choose('q1', 0, 'c1:x'), { short: true });
+  assert.equal(P.load().picks.length, 1);
+  P.save({ v: 1, picks: [other(50000 - X)] });
+  assert.equal(P.choose('q1', 0, 'c1:x').px, X);
+  assert.equal(P.left(), 0);
+  // 바꿔 살 때는 먼저 산 값이 돌아온 셈: 남은 돈이 0원이어도 더 싼 답으로는 바꿀 수 있고, 더 비싼 답으로는 못 바꿈
+  const [lo, hi] = X < Y ? ['c1:x', 'c1:y'] : ['c1:y', 'c1:x'];
+  P.save({ v: 1, picks: [other(50000 - px(hi))] });
+  assert.ok(P.choose('q1', 0, hi).px && P.left() === 0 && P.choose('q1', 0, lo).px, '더 싼 답으로 바꾸기');
+  P.save({ v: 1, picks: [other(50000 - px(lo))] });
+  assert.ok(P.choose('q1', 0, lo).px);
+  assert.deepEqual(P.choose('q1', 0, hi), { short: true }, '더 비싼 답으로는 모자람');
+  assert.equal(P.pickOf(P.load(), 'q1', MODELS[0].id, wk).k, lo, '못 바꾸면 산 답이 그대로');
+  // 지난주에 쓴 돈은 이번 주와 따로, 다음다음 주(일요일에 거는 주)도 따로
+  P.save({ v: 1, picks: [other(48000, P.weekOf(P.LAST)), other(30000)] });
+  assert.equal(P.left(), 20000);
+  assert.equal(P.left(P.NEXT + 1), 50000);
+  // 규칙이 생기기 전에 5만 원 넘게 산 기록이 있어도 0원으로 보임
+  P.save({ v: 1, picks: [other(40000), { ...other(40000), s: 'q8' }] });
+  assert.equal(P.left(), 0);
+  // 지수 선물도 같은 돈으로
+  store.clear();
+  const V = setupVix();
+  const up = V.vixChoose('up').px;
+  assert.equal(V.left(), 50000 - up);
+  V.save({ v: 1, picks: [other(50000 - up, V.weekOf(V.NEXT))] });
+  assert.deepEqual(V.vixChoose('down'), { short: true }, '내린다(6,700원)로 바꿀 돈이 모자람');
+  assert.equal(V.vixPickOf(V.NEXT).k, 'up');
+  store.clear();
+});
+
 test('지수 선물 고르기·바꾸기·취소, 지난 주는 그 주 지수로 정산(같으면 돌려받음)', () => {
   store.clear();
   const P = setupVix();

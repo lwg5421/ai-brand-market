@@ -24,17 +24,24 @@
     // 미리 그려 둔 내용이 있으면 그대로 두고 알림만 띄웁니다.
     const msg = '<p class="notice" role="alert">데이터를 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.</p>';
     if (app.children.length) app.insertAdjacentHTML('afterbegin', msg); else app.innerHTML = msg;
+    document.documentElement.dataset.ready = '0'; // 못 받은 것으로 끝남: '받는 중' 알림(tools/build_site.mjs SLOW_NOTE)은 거둠
+    const waiting = document.getElementById('slow-note');
+    if (waiting) waiting.remove();
     // 미리 그려 둔 버튼(다음 주 답 보기, 사기)을 누르면 왜 안 되는지 알려 줍니다
     let failTimer = 0;
-    app.addEventListener('click', (ev) => {
-      const b = ev.target.closest('button[data-action], a[href$="#buy"]');
-      if (!b || !toastEl) return;
-      ev.preventDefault();
+    const cannot = () => {
+      if (!toastEl) return;
       toastEl.textContent = '데이터를 불러오지 못해 지금은 고를 수 없어요. 페이지를 새로 고쳐 주세요.';
       toastEl.classList.add('show');
       clearTimeout(failTimer);
       failTimer = setTimeout(() => toastEl.classList.remove('show'), 3200);
+    };
+    app.addEventListener('click', (ev) => {
+      if (!ev.target.closest('button[data-action], a[href$="#buy"]')) return;
+      ev.preventDefault();
+      cannot();
     });
+    if (window.EARLY) { window.EARLY.classList.remove('is-wait'); cannot(); } // 받는 동안 누른 것이 있으면 바로 알림
     return;
   }
 
@@ -1655,6 +1662,7 @@
     </a></li>`).join('')}</ul>`;
   }
 
+  const mePredict = () => `<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">답은 매주 드리는 가상 돈 ${PD.WEEK / 10000}만 원으로 사고, 브랜드 주식의 1,000만 원과 따로 세요. 맞으면 하나에 1만 원이고, 기록은 이 기기에 남아요.</p>`;
   // 시작 전 '내 자산': 브랜드 주식 시작 안내와, 이미 고른 예측(1,000만 원과 따로). 시장 화면에 머물지 않게
   function viewMeGuest() {
     const n = PD ? PD.mine().length : 0;
@@ -1665,7 +1673,7 @@
       <a class="btn block" href="${esc(link.start(''))}" data-action="start">가상 돈 1,000만 원 받기</a>
     </section>`, PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
       <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
-      ${n ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 가입 없이 이 기기에 남고, 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
+      ${n ? mePredict()
         : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. ${esc(V.churnLine())}</p>
       <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
     </section>` : '')}
@@ -1698,7 +1706,7 @@
     </section>
     ${PD ? `<section class="sec" id="me-predict" aria-labelledby="me-predict-title">
       <h2 class="sec-title" id="me-predict-title">다음 주 AI의 답 맞히기${V.info('predict')}</h2>
-      ${PD.mine().length ? '<div data-slot="pd-mine"></div><p class="small muted" style="margin:8px 0 0">예측은 1,000만 원과 따로 세요. 맞으면 보기마다 1만 원이에요.</p>'
+      ${PD.mine().length ? mePredict()
         : `<p class="empty" style="margin:0 0 12px">아직 고른 예측이 없어요. ${esc(V.churnLine())}</p>
       <a class="btn block soft" href="${esc(link.home())}#predict">다음 주 AI의 답 고르러 가기</a>`}
     </section>` : ''}
@@ -1907,6 +1915,7 @@
 
   const PD = V.PD;
   // 보기를 누르면 고름(산 줄을 누르면 물림). 시작(닉네임) 전에도 됩니다.
+  const shortMsg = (T) => `이번 주 가상 돈이 ${won(PD.left(T))} 남아서 살 수 없어요. 산 답을 취소하면 그 돈이 돌아와요`;
   function pickAnswer(el) {
     if (!PD || el.disabled) return;
     const slug = el.dataset.q, mi = Number(el.dataset.m), k = el.dataset.k;
@@ -1922,7 +1931,7 @@
       toast('예측을 취소했어요');
     } else {
       const p = PD.choose(slug, mi, k, T);
-      if (!p) { toast(STORAGE_MSG); return; }
+      if (!p || p.short) { toast(p ? shortMsg(T) : STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
       // 첫 화면·업종 화면의 답 상자는 그 자리가 '샀어요'와 영수증으로 바로 바뀌므로 알림으로 화면을 가리지 않음 (앞서 보인 '취소했어요'도 치움)
       if (!d && el.closest('.predict')) toastEl.classList.remove('show');
@@ -1944,16 +1953,16 @@
       toast('지수 선물을 취소했어요');
     } else {
       const p = PD.vixChoose(k, T);
-      if (!p) { toast(STORAGE_MSG); return; }
+      if (!p || p.short) { toast(p ? shortMsg(T) : STORAGE_MSG); return; }
       toast(`‘${k === 'up' ? '오른다' : '내린다'}’ ${won(p.px)}에 샀어요. 결과는 ${V.pdMonday()}에 나와요`);
     }
-    afterVix();
+    afterPredict(); // 지수 선물도 같은 5만 원에서 사므로 답 버튼과 남은 돈도 함께
   }
   function afterVix() {
     if (!PD || !app.querySelector('[data-action="vix-pick"]')) return;
     const T = V.pdTarget();
-    const cur = T == null ? null : PD.vixPickOf(T);
-    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => markPick(b, cur));
+    const cur = T == null ? null : PD.vixPickOf(T), left = T == null ? Infinity : PD.left(T);
+    app.querySelectorAll('.pd-opt[data-action="vix-pick"]').forEach((b) => markPick(b, cur, left));
     app.querySelectorAll('[data-slot="vix-mine"]').forEach((slot) => { slot.innerHTML = V.vixMine(PD.vixMine()); });
   }
   // 위 '뒤로'(<): 이 사이트의 다른 화면에서 왔으면 온 곳으로(브라우저 뒤로), 링크로 바로 열었으면 한 단계 위 화면으로
@@ -1970,23 +1979,33 @@
     }
   });
   // 보기 줄 하나. cur: 그 시장에서 산 것(없으면 null). 산 줄은 '4,500원에 샀어요'와 [다시 고르기](답 판)나 [취소](목록), 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기]
-  function markPick(b, cur) {
+  function markPick(b, cur, left) {
     const on = !!cur && cur.k === b.dataset.k;
     b.setAttribute('aria-pressed', String(on));
     b.classList.toggle('is-swap', !!cur && !on);
     const t = b.querySelector('.pd-buy'), got = b.querySelector('.pd-got');
     if (t) t.textContent = on ? (b.closest('.pd-card') ? V.PD_AGAIN : V.PD_UNDO) : cur ? V.PD_SWAP : V.PD_GO;
+    // 남은 돈으로 못 사는 답은 버튼을 흐리게 (눌러 보면 얼마 남았는지 알려 줌)
+    b.classList.toggle('is-short', !on && Number(b.querySelector('.pd-go')?.dataset.cost) > left + (cur ? cur.px : 0));
     if (got) got.textContent = on ? `${won(cur.px)}에 샀어요` : '';
+  }
+  // 이번 주 답을 살 돈이 얼마나 남았는지. 규칙 줄의 '매주 가상 돈 5만 원을 드려요.'는 답을 하나라도 산 뒤부터 '남은 가상 돈 45,500원.'
+  function leftNow() {
+    const T = V.pdTarget();
+    if (T == null) return Infinity;
+    const n = PD.left(T);
+    app.querySelectorAll('[data-slot="pd-left"]').forEach((e) => { e.textContent = V.pdLeft(n); });
+    return n;
   }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
     if (!PD) return;
     const s = PD.load();
-    const wk = V.pdWeek();
+    const wk = V.pdWeek(), left = leftNow();
     app.querySelectorAll('.pd-opt[data-action="pick"]').forEach((b) => {
       const m = DATA.models[Number(b.dataset.m)];
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
-      markPick(b, p);
+      markPick(b, p, left);
     });
     // 답 상자(첫 화면, 업종 화면)는 산 답 한 줄만 남기고 그 아래가 영수증이 됨 (css .has-pick). [다시 고르기]를 누르면 보기가 다시 나옴
     app.querySelectorAll('.pd-card').forEach((c) => c.classList.toggle('has-pick', !!c.querySelector('.pd-opt[aria-pressed="true"]')));
@@ -2235,7 +2254,7 @@
     const stepText = () => (at < list.length ? `${dayName(today)} · ${at + 1}/${list.length} · 맞힌 수 ${right}` : dayName(today));
     const OTHER = PD.OTHER;
     // 문제 하나: 첫 화면과 같은 물음과 답 판. 고르기 전에는 물음 아래에 그 주 전까지 이 AI가 한 답
-    const ask = (mk, rows, clue) => `<div class="pd-box">${V.askCard(mk, `${esc(wkName)} 주`, clue, rows, { tail: '라고 물었을 때' })}</div>`;
+    const ask = (mk, rows, clue) => `<div class="pd-box">${V.askCard(mk, clue, rows, { past: `${esc(wkName)} 주` })}</div>`;
     const body = () => {
       if (at >= list.length) {
         const pnl = got - spent;
@@ -3505,4 +3524,13 @@
   }
   if (SERVER && S) syncFromServer();
   if (S) runLocalOrders(); // 서버가 없는 판: 닫혀 있던 동안 체결될 주문(예약은 새 결과가 나온 뒤)
+  // 데이터를 받는 동안 누른 버튼(tools/build_site.mjs SLOW_NOTE가 기억)을 대신 눌러 줍니다.
+  // 이미 산 답(다시 누르면 취소됨), 그새 가려진 버튼, 다른 창이 먼저 열린 때는 누르지 않습니다.
+  if (window.EARLY) {
+    const key = JSON.stringify(window.EARLY.dataset);
+    const b = window.EARLY.isConnected ? window.EARLY : [...document.querySelectorAll('button[data-action]')].find((x) => JSON.stringify(x.dataset) === key);
+    window.EARLY = null;
+    if (b) b.classList.remove('is-wait');
+    if (b && b.getClientRects().length && b.getAttribute('aria-pressed') !== 'true' && !sheetRoot.querySelector('.sheet')) b.click();
+  }
 })();

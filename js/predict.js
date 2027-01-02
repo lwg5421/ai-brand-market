@@ -12,6 +12,7 @@
  *   GenRank.com의 숫자가 아니라 이 게임이 정한 값입니다.
  * - 정산: 그 주 그 AI가 첫 번째로 말한 브랜드를 고른 사람은 1만 원, 아니면 0원. 함께 1번째면 나눠 받고,
  *   보기에 없는 브랜드를 먼저 말했으면 '다른 답'이 맞아요. 그 주에 그 AI를 재지 않았으면 산 값을 돌려줍니다.
+ * - 살 돈: 매주 가상 돈 5만 원(WEEK)을 새로 드리고, 그 주 답과 지수 선물은 모두 이 안에서 삽니다. 취소하면 그 돈이 돌아오고, 안 쓴 돈은 다음 주로 넘어가지 않습니다.
  * - 기록: 이 기기(localStorage 'abm.predict')에만, 1,000만 원 실전 자산과 따로 셉니다.
  */
 (function (root, factory) {
@@ -22,6 +23,7 @@
 
   const KEY = 'abm.predict';
   const PAY = 10000;    // 맞으면 받는 돈
+  const WEEK = 50000;   // 매주 새로 드리는, 답을 살 가상 돈
   const STEP = 100;     // 값의 단위
   const LOOK = 8;       // 값을 정할 때 보는 지난 주 수 (그 AI를 잰 주만)
   const DECAY = 0.7;    // 한 주 전 답의 무게 (지난주 1, 2주 전 0.7, 3주 전 0.49 …)
@@ -581,6 +583,7 @@
       const wk = weekOf(T);
       const pick = { w: wk, k, px: o.px, base: mk.base, at: new Date().toISOString() };
       const old = s.picks.find((p) => p.w === wk);
+      if (o.px > left(T) + (old ? old.px : 0)) return { short: true };
       if (old) Object.assign(old, pick); else s.picks.push(pick);
       return vixSave(s) ? pick : null;
     }
@@ -642,7 +645,13 @@
       return T <= NEXT ? NEXT : T === NEXT + 1 ? T : null;
     }
     const pickOf = (s, slug, modelId, wk) => s.picks.find((p) => p.s === slug && p.m === modelId && p.w === wk) || null;
+    // 목표 주 T의 답을 살 돈이 얼마나 남았는지: 그 주에 드린 5만 원에서 그 주에 걸어 둔 답과 지수 선물의 값을 뺌
+    function left(T = NEXT) {
+      const wk = weekOf(T), spent = (s) => s.picks.reduce((a, p) => a + (p.w === wk ? p.px : 0), 0);
+      return Math.max(0, WEEK - spent(load()) - spent(vixLoad()));
+    }
     // 고르기(같은 시장은 한 번만, 다시 고르면 바꿈). 목표 주 T(target())에 겁니다. 값은 가진 데이터로 매긴 다음 주 시장의 값.
+    // 남은 돈보다 비싸면 사지 않고 { short: true } (바꿔 살 때는 먼저 산 값이 돌아온 셈으로 봄)
     function choose(slug, mi, k, T = NEXT) {
       const q = BY_SLUG.get(slug);
       const mk = q && market(q, mi, NEXT);
@@ -651,6 +660,7 @@
       const s = load();
       const wk = weekOf(T);
       const old = pickOf(s, slug, models[mi].id, wk);
+      if (o.px > left(T) + (old ? old.px : 0)) return { short: true };
       const pick = { s: slug, m: models[mi].id, w: wk, k, n: o.name, px: o.px, o: mk.opts.filter((x) => x.k !== OTHER).map((x) => x.k), at: new Date().toISOString() };
       if (old) Object.assign(old, pick); else s.picks.push(pick);
       return save(s) ? pick : null;
@@ -747,15 +757,15 @@
     }
 
     return {
-      PAY, OTHER, NEXT, LAST, pre,
+      PAY, WEEK, OTHER, NEXT, LAST, pre,
       questions: QS, bySlug: BY_SLUG,
       firstAt, nameOf, market, settle, strip, outName, said, featured, churn, churnWhere, churnSpan, streaks, calibration, othersSaid, spread, spreadOpt, spreading, spreadCalib, spreadHero, spreadRecord, spreadCase,
       vixOf, vixSeries, vixByAi, vixByCat, vixByQuestion, nameShift, vixNameShifts, vixMarket, vixLoad, vixSave, vixChoose, vixCancel, vixPickOf, vixMine, VIX_KEY,
-      weekOf, weekIndex, target, load, save, choose, cancel, mine, pickOf,
+      weekOf, weekIndex, target, load, save, left, choose, cancel, mine, pickOf,
       duelLoad, duelSave, duelParams, duelFrom, duelOf, duelAdd, duelResult, duels,
       modelIndex: (id) => models.findIndex((x) => x.id === id),
     };
   }
 
-  return { create, KEY, PAY, STATS_KEY, DUEL_KEY: 'abm.duel', VIX_KEY: 'abm.vix' };
+  return { create, KEY, PAY, WEEK, STATS_KEY, DUEL_KEY: 'abm.duel', VIX_KEY: 'abm.vix' };
 });

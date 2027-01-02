@@ -331,8 +331,8 @@ def report(R):
     broken = [(r['no'], s['name'], s['over'], s['broken']) for r, s in screens if s['over'] > 0 or s['broken']]
     mon = [r for r in R if 'monday' in r]
     undone = [(r['no'], r['goal'], r.get('want', ''), r.get('fail', '')[:120]) for r in R if not r.get('done')]
-    line = (f"자동 시험 {n}번(화면 크기 {len({(r['w'], r['h']) for r in R})}가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 것 {sum(bool(r.get('first')) and r['firstTaps'] == 1 for r in R)}번, "
-            f"화면 {len(screens)}장 중 넘침·잘림·겹침 {len(broken)}장, 누르는 곳 가장 작은 변 {min(s['tap'] for _, s in screens)}px, 가장 작은 글자 {min(s['font'] for _, s in screens):g}px, 화면 오류 {sum(len(r['err']) for r in R)}건")
+    line = (f"자동 시험 {n}번(폭 {min(r['w'] for r in R)}~{max(r['w'] for r in R)}px, 크기 {len({(r['w'], r['h']) for r in R})}가지): 첫 화면에서 스크롤 없이 한 번 눌러 산 것 {sum(bool(r.get('first')) and r['firstTaps'] == 1 for r in R)}번, "
+            f"화면 {len(screens)}장 중 넘침·잘림·겹침 {len(broken)}장, 가장 작은 버튼 {min(s['tap'] for _, s in screens)}px, 글자 {min(s['font'] for _, s in screens):g}px, 화면 오류 {sum(len(r['err']) for r in R)}건")
     print(line)
     print(f"  질문과 보기 2개 이상이 스크롤 없이 보임 {sum(r['see'][0] and r['see'][1] >= 2 for r in saw)}명, 보기 4개 모두 {sum(r['see'][1] >= min(4, r['see'][2]) for r in saw)}명, "
           f"화면 밀림 최대 {max(r['cls'] for r in saw):.3f}, 명암비 모자란 글자 {sum(len(s['dim']) for _, s in screens)}곳")

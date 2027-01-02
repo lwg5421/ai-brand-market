@@ -93,10 +93,10 @@ if (hero) {
   add('첫 화면 카드의 값 (보기 줄)', String.raw`\(\[[\d,]+원에 사기\]\)\. 사면 그 줄만 체크와 함께 남아 '[\d,]+원에 샀어요'와 \[다시 고르기\]`,
     `([${won(top.px)}에 사기]). 사면 그 줄만 체크와 함께 남아 '${won(top.px)}에 샀어요'와 [다시 고르기]`);
   add('질문 페이지의 바꿔 사기 값', String.raw`나머지 줄이 \[[\d,]+원에 바꿔 사기\]처럼`, `나머지 줄이 [${won(hero.opts[1].px)}에 바꿔 사기]처럼`);
-  add('첫 화면 답의 가능성', String.raw`값이 곧 가능성입니다\([\d,]+원이면 \d+%,`, `값이 곧 가능성입니다(${won(top.px)}이면 ${Math.round(top.px / 100)}%,`);
+  add('첫 화면 답의 가능성', String.raw`값이 곧 맞을 확률입니다\([\d,]+원이면 \d+%,`, `값이 곧 맞을 확률입니다(${won(top.px)}이면 ${Math.round(top.px / 100)}%,`);
   // 답마다 이름 아래에 적는 글 (js/views.js pdWho): 첫 화면 카드의 처음 두 답 그대로
   const who = (o) => `${o.name} 「${V.pdWho(hero, o).replace(/<[^>]+>/g, '')}」`;
-  add('첫 화면 답마다 누가 그렇게 답했는지', String.raw`이번 주 누가 그렇게 답했는지 적습니다: .+?\(\x60js`, `이번 주 누가 그렇게 답했는지 적습니다: ${hero.opts.slice(0, 2).map(who).join(', ')}(\x60js`);
+  add('첫 화면 답마다 누가 그렇게 답했는지', String.raw`이번 주 누가 꼽았는지 적습니다: .+?\(\x60js`, `이번 주 누가 꼽았는지 적습니다: ${hero.opts.slice(0, 2).map(who).join(', ')}(\x60js`);
   // 첫 화면 '브랜드 주식' 첫 줄의 종목 (종목 화면 아래 버튼 이름)
   const first = V.leaderPicks()[0];
   if (first) {

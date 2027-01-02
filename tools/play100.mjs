@@ -133,11 +133,13 @@ function run(seed, live) {
       p.days.forEach((d, i) => ev.push([sun + d * 24 * HOUR + (p.hour + p.r() * 0.05) * HOUR, p, i]));
       const n = w + 1 >= 3 ? p.guesses : 0; // 값은 그 AI를 3주 넘게 잰 질문부터
       const seen = new Set();
+      let left = Predict.WEEK; // 답을 살 돈은 매주 5만 원: 남은 돈보다 비싼 답은 사지 못함 (js/predict.js left와 같은 규칙)
       for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
         const q = PD.questions[Math.floor(p.r() * PD.questions.length)], mi = Math.floor(p.r() * DATA.models.length), key = q.slug + mi;
         if (seen.has(key)) continue; seen.add(key);
         const mk = PD.market(q, mi, w + 1), o = mk && p.guess[1](mk, p.r);
-        if (!o) continue;
+        if (!o || o.px > left) continue;
+        left -= o.px;
         k++; p.picks.push({ q, mi, T: w + 1, k: o.k, px: o.px, name: o.name, o: mk.opts.filter((y) => y.k !== PD.OTHER).map((y) => y.k) });
       }
     }

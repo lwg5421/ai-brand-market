@@ -93,8 +93,10 @@ const jsonScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 // PC 오른쪽 '보유 종목' 칸 자리를 첫 화면 전에 잡아 둡니다 (규칙은 js/app.js와 같음: 시작했거나 관심·최근 본 종목이 있으면 막대, 1600px 이상이고 닫아 두지 않았으면 칸까지).
 // 스타일 파일보다 앞에 둬야 스타일을 기다리느라 페이지 읽기가 멈추지 않습니다 (뒤에 두면 인라인 스크립트가 스타일을 기다림).
 const PANEL_BOOT = "(function(){var c=document.documentElement.classList,g=function(k){try{return localStorage.getItem(k)}catch(e){return null}};if(!(g('ai-brand-market.v1')||g('abm.watch')||g('abm.recent')))return;c.add('has-rail');if(g('abm.panel')!=='closed'&&matchMedia('(min-width: 1600px)').matches)c.add('rp-open','rp-push')})()";
-// 데이터 파일(약 0.8MB)이 8초 안에 오지 않으면, 미리 그려 둔 내용 위에 받는 중이라고 알립니다. 다 받아 그리면(js/app.js) 사라집니다.
-const SLOW_NOTE = "setTimeout(function(){if(document.documentElement.dataset.ready)return;var a=document.getElementById('app');if(!a||document.getElementById('slow-note'))return;var p=document.createElement('p');p.id='slow-note';p.className='notice';p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 인터넷이 느리면 조금 더 걸려요. 그동안 이 화면의 내용은 읽을 수 있어요.';a.insertBefore(p,a.firstChild)},8000)";
+// 데이터 파일(압축해 약 0.3MB)이 오기 전의 두 가지 일. 알림은 읽던 화면을 밀거나 가리지 않게 맨 위 막대 안에 띄우고(css #slow-note), 다 받아 그리면(js/app.js) 사라집니다.
+//  1. 8초 안에 오지 않으면 받는 중이라고 알립니다.
+//  2. 그 전에 사기 같은 버튼을 누르면 바로 알리고 기억해 두었다가(EARLY), 다 받으면 js/app.js가 대신 눌러 줍니다. 느린 휴대폰에서 화면이 보인 뒤 2~3초 동안 눌러도 잃어버리지 않습니다.
+const SLOW_NOTE = "(function(d,r){function say(){if(r.dataset.ready||d.getElementById('slow-note'))return;var p=d.createElement('p');p.id='slow-note';p.className='toast show';p.setAttribute('role','status');p.textContent='데이터를 받는 중이에요. 조금만 기다려 주세요.';d.body.appendChild(p)}setTimeout(say,8000);d.addEventListener('click',function(e){var b=!r.dataset.ready&&e.target.closest('button[data-action]');if(!b)return;if(window.EARLY)window.EARLY.classList.remove('is-wait');window.EARLY=b;b.classList.add('is-wait');say()})})(document,document.documentElement)";
 
 // 글꼴: Pretendard에서 이 사이트가 쓰는 글자만 담은 한 파일 (tools/make_font.py). 둘째 파일은 새 글자가 나올 때만 받습니다.
 // 다른 글꼴로 먼저 그렸다가 바뀌면 줄이 다시 접혀 화면이 밀립니다. 그래서 글꼴이 오고 지난 답 줄을 맞출 때까지(READY), 길어야 0.3초만 첫 표시를 기다립니다(늦으면 기기 글꼴로 먼저).
@@ -188,8 +190,8 @@ page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), m
   const ch = V0.PD && V0.PD.churnSpan(1, LAST);
   ogList.push({
     file: 'og/home.png', kind: 'home', title: '다음 주 AI의 답을 미리 사는 증시',
-    sub: ch && ch.n ? `같은 질문에도 AI의 첫 번째 답은 매주 10개 중 ${Math.round(ch.share * 10)}개꼴로 바뀌어요.` : '', rule: V0.PD_SAY,
-    ...(mk ? { q: mk.q.text, ask: `${V0.aiName(mk.mi)}의 첫 번째 답은?`, opts: mk.opts.map((o) => ({ name: o.name, tag: V0.pdWho(mk, o), px: o.px })) } : {}),
+    sub: ch && ch.n ? `같은 질문에도 AI의 첫 번째 답은 매주 10개 중 ${Math.round(ch.share * 10)}개꼴로 바뀌어요.` : '', rule: [V0.PD_SAY.stake, V0.PD_SAY.give],
+    ...(mk ? { q: mk.q.text, ask: `다음 주 ${V0.aiName(mk.mi)}의 첫 번째 답은?`, opts: mk.opts.map((o) => ({ name: o.name, tag: V0.pdWho(mk, o), px: o.px })) } : {}),
   });
 }
 

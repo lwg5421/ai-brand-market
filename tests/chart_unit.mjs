@@ -1,4 +1,4 @@
-// 종목 화면의 주간 차트에서 값 눈금이 맞고, 글씨가 서로 겹치거나 차트 밖으로 나가지 않는지 (브라우저 없이): node --test tests/chart_unit.mjs
+// 종목 화면의 주간 차트에서 값 눈금이 맞고, 글씨가 서로 겹치거나 차트 밖으로 나가지 않는지, 첫 화면의 작은 차트가 시세와 맞는지 (브라우저 없이): node --test tests/chart_unit.mjs
 // 모든 종목을 세 가지 폭(좁은 휴대폰, 보통 휴대폰, PC)과 다섯 가지 평단가로 그려 글씨 자리를 봅니다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,9 @@ const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ctx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/market.js'), 'utf8'), ctx);
-const CFG = require('../js/config.js');
 const Engine = require('../js/engine.js');
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/balance.js'), 'utf8'), ctx);
+const CFG = Engine.rules(require('../js/config.js'), ctx.window.BALANCE_BY_CAT); // 사이트와 같은 업종별 규칙
 const Views = require('../js/views.js');
 const M = Engine.createMarket(ctx.window.MARKET_DATA, CFG);
 const V = Views.create({ DATA: ctx.window.MARKET_DATA, CFG, E: Engine, M, root: './' });
@@ -108,4 +109,33 @@ test('아래 날짜는 첫 주와 마지막 주를 포함해 같은 간격', () 
     const gap = d.slice(1).map((x, i) => x[1] - d[i][1]);
     assert.ok(Math.max(...gap) - Math.min(...gap) < 0.5, `${c.name}: 간격 ${gap.map((x) => x.toFixed(1))}`);
   }
+});
+
+test('첫 화면 브랜드 주식의 작은 차트: 최근 9주 시세를 이은 한 색 선이 다섯 모두 같은 세로 눈금이고, 끝점만 옆에 적힌 등락의 색', () => {
+  const D = ctx.window.MARKET_DATA, plain = (t) => t.replace(/&amp;/g, '&');
+  const html = V.viewHomeGuest({ tab: 'up' }), list = html.slice(html.indexOf('class="list quotes"'));
+  const rows = list.slice(0, list.indexOf('</ul>')).split('<li>').slice(1);
+  assert.equal(rows.length, 5);
+  const n = Math.min(9, M.last), scale = [];
+  assert.ok(html.includes(`<span class="on-pc">차트는 최근 ${n}주, 등락은 </span>지난주 대비</span>`), '차트와 등락이 저마다 어느 동안인지 제목 줄에');
+  for (const h of rows) {
+    const get = (re) => plain((h.match(re) || [])[1] || ''), name = get(/class="row-name">([^<]+)</);
+    const cat = D.categories.find((c) => c.name === get(/class="row-sub">([^<]+)</)), s = D.stocks.find((x) => x.cat === cat.key && x.name === name);
+    const px = Array.from({ length: n + 1 }, (_, i) => M.price(s, M.last - n + i));
+    const line = [...h.matchAll(/<path class="spark-line" d="M([^"]*)"\/>/g)];
+    assert.equal(line.length, 1, `${name}: 선 하나`);
+    const pts = line[0][1].split('L').map((p) => p.split(',').map(Number));
+    const dot = h.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="[\d.]+" fill="var\(--([a-z0-9-]+)\)"/);
+    assert.equal(pts.length, px.filter((v) => v != null).length, `${name}: 점 수`);
+    assert.deepEqual([Number(dot[1]), Number(dot[2])], pts[pts.length - 1], `${name}: 끝점 자리`);
+    const last = px[n] - px[n - 1];
+    assert.equal(dot[3], last > 0 ? 'rise' : last < 0 ? 'fall' : 'ink-3', `${name}: 끝점 색`);
+    assert.ok(new RegExp(`class="row-chg"><span class="${last > 0 ? 'up' : last < 0 ? 'down' : 'flat'}`).test(h), `${name}: 등락 글씨`);
+    // 로그 눈금: 어느 두 주를 견줘도 (세로 차이) = (값 비율의 로그) × 모두 같은 배율
+    const v = px.filter((x) => x != null), hi = v.indexOf(Math.max(...v)), lo = v.indexOf(Math.min(...v)), k = (pts[lo][1] - pts[hi][1]) / Math.log(v[hi] / v[lo]);
+    scale.push(k);
+    v.forEach((x, i) => assert.ok(Math.abs((pts[lo][1] - pts[i][1]) - k * Math.log(x / v[lo])) < 0.3, `${name}: ${i + 1}번째 점`));
+    pts.forEach(([x, y], i) => assert.ok(x >= 0 && x <= 174 && y >= 0 && y <= 52 && (!i || Math.abs(x - pts[i - 1][0] - (pts[pts.length - 1][0] - pts[0][0]) / n) < 0.3), `${name}: ${i + 1}번째 점이 밖이거나 간격이 다름`));
+  }
+  assert.ok(Math.max(...scale) / Math.min(...scale) < 1.05, `세로 눈금 ${scale.map((x) => x.toFixed(0))}`);
 });
