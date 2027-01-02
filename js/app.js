@@ -1906,7 +1906,7 @@
   /* ---------- 다음 주 AI의 답 맞히기 (js/predict.js): 이 기기에만 저장, 1,000만 원 자산과 따로 ---------- */
 
   const PD = V.PD;
-  // 보기를 누르면 고름(산 줄은 [취소]). 시작(닉네임) 전에도 됩니다.
+  // 보기를 누르면 고름(산 줄을 누르면 물림). 시작(닉네임) 전에도 됩니다.
   function pickAnswer(el) {
     if (!PD || el.disabled) return;
     const slug = el.dataset.q, mi = Number(el.dataset.m), k = el.dataset.k;
@@ -1969,13 +1969,13 @@
       history.back();
     }
   });
-  // 보기 줄 하나. cur: 그 시장에서 산 것(없으면 null). 산 줄은 '4,500원에 샀어요'와 [취소], 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기]
+  // 보기 줄 하나. cur: 그 시장에서 산 것(없으면 null). 산 줄은 '4,500원에 샀어요'와 [다시 고르기](답 판)나 [취소](목록), 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기]
   function markPick(b, cur) {
     const on = !!cur && cur.k === b.dataset.k;
     b.setAttribute('aria-pressed', String(on));
     b.classList.toggle('is-swap', !!cur && !on);
     const t = b.querySelector('.pd-buy'), got = b.querySelector('.pd-got');
-    if (t) t.textContent = on ? V.PD_UNDO : cur ? V.PD_SWAP : V.PD_GO;
+    if (t) t.textContent = on ? (b.closest('.pd-card') ? V.PD_AGAIN : V.PD_UNDO) : cur ? V.PD_SWAP : V.PD_GO;
     if (got) got.textContent = on ? `${won(cur.px)}에 샀어요` : '';
   }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
@@ -1988,7 +1988,7 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       markPick(b, p);
     });
-    // 답 상자(첫 화면, 업종 화면)는 산 답 한 줄만 남기고 그 아래가 영수증이 됨 (css .has-pick). [취소]하면 보기가 다시 나옴
+    // 답 상자(첫 화면, 업종 화면)는 산 답 한 줄만 남기고 그 아래가 영수증이 됨 (css .has-pick). [다시 고르기]를 누르면 보기가 다시 나옴
     app.querySelectorAll('.pd-card').forEach((c) => c.classList.toggle('has-pick', !!c.querySelector('.pd-opt[aria-pressed="true"]')));
     markDuels(s, wk);
     markDaily();
@@ -2234,8 +2234,8 @@
     const marksOf = () => { const r = dailyLoad().days[today]; return r && r.w === wk && typeof r.m === 'string' ? [...r.m] : []; };
     const stepText = () => (at < list.length ? `${dayName(today)} · ${at + 1}/${list.length} · 맞힌 수 ${right}` : dayName(today));
     const OTHER = PD.OTHER;
-    // 문제 하나: 첫 화면과 같은 질문 말풍선과 답 상자. 고르기 전에는 물음 아래에 그 주 전까지 이 AI가 한 답
-    const ask = (mk, rows, clue) => `<div class="pd-box">${V.askCard(mk, `${esc(wkName)} 주`, clue, rows, 'h3')}</div>`;
+    // 문제 하나: 첫 화면과 같은 물음과 답 판. 고르기 전에는 물음 아래에 그 주 전까지 이 AI가 한 답
+    const ask = (mk, rows, clue) => `<div class="pd-box">${V.askCard(mk, `${esc(wkName)} 주`, clue, rows, { tail: '라고 물었을 때' })}</div>`;
     const body = () => {
       if (at >= list.length) {
         const pnl = got - spent;

@@ -138,15 +138,14 @@ LAYOUT = r"""() => {
   const ob = o.map((e) => e.getBoundingClientRect());
   return { top: y(q('.intro-top')),
     h1: y(q('.intro h1')), h1Text: txt(q('.intro h1')), h1Lines: lines(q('.intro h1')), h1Font: st('.intro h1', 'fontSize'), h1Weight: st('.intro h1', 'fontWeight'),
-    lead: y(q('.intro > p')), leadLines: lines(q('.intro > p')), leadFont: st('.intro > p', 'fontSize'), leadText: txt(q('.intro > p')),
     card: y(q('.predict')), pad: [st('.predict', 'paddingTop'), st('.predict', 'paddingLeft')],
-    rule: y(q('.predict .pd-top')), ruleFont: st('#predict-title', 'fontSize'), ruleText: txt(q('#predict-title')) + ' (' + txt(q('.predict .pd-rule')) + ')',
-    me: y(q('.predict .pd-me')), meText: txt(q('.predict .pd-me')).replace(/^AI에게 하는 질문: /, ''), meFont: st('.predict .pd-me', 'fontSize'),
-    head: y(q('.predict .pd-head')), thenText: txt(q('.predict .pd-then')), thenFont: st('.predict .pd-then', 'fontSize'), whyText: txt(q('.predict .pd-why')),
-    part: (() => { const a = y(q('#part-stock')), c = y(q('.buy-now .part-sub')); return a && c ? [a[0], c[1]] : null; })(), partText: txt(q('#part-stock')) + '(' + q('.buy-now .week-date').innerText.trim() + '): ' + txt(q('.buy-now .part-rule')),
+    me: y(q('.predict .pd-me')), meText: txt(q('.predict .pd-me')), meFont: st('.predict .pd-me', 'fontSize'),
+    then: y(q('.predict .pd-then')), thenText: txt(q('.predict .pd-then')), thenFont: st('.predict .pd-then', 'fontSize'),
+    rule: y(q('.predict .pd-rule')), ruleText: txt(q('.predict .pd-rule strong')) + '. ' + txt(q('.predict .pd-rule p')), ruleFont: st('.predict .pd-rule strong', 'fontSize'), ruleSub: st('.predict .pd-rule p', 'fontSize'),
+    part: (() => { const a = y(q('#part-stock')), c = y(q('.buy-now .part-sub')); return a && c ? [a[0], c[1]] : null; })(), partText: txt(q('#part-stock')) + '(' + q('.buy-now .week-date').innerText.trim() + '): ' + txt(q('.buy-now .part-sub')),
     stocks: [...document.querySelectorAll('.buy-now .quotes > li')].map((e) => ({ y: y(e), text: txt(e.querySelector('.row-name')) + '  ' + txt(e.querySelector('.row-sub')) + '  ' + txt(e.querySelector('.row-price')) + ' ' + txt(e.querySelector('.row-chg > :last-child')) })),
     gaps: (() => { const b = (s) => { const e = q('.predict ' + s); return e ? e.getBoundingClientRect() : null; }; const g = (a, c) => (a && c ? Math.round(c.top - a.bottom) : null);
-      return { steps: [['.pd-top', '.pd-me'], ['.pd-me', '.pd-card'], ['.pd-card', '.pd-links']].map(([a, c]) => g(b(a), b(c))), ref: [g(q('.intro > p').getBoundingClientRect(), b('.pd-box'))] }; })(),
+      return { steps: [['.pd-then', '.pd-card'], ['.pd-card', '.pd-links']].map(([a, c]) => g(b(a), b(c))), ref: [g(q('.intro h1').getBoundingClientRect(), b('.pd-box'))] }; })(),
     seen: (() => { const lim = q('.tabbar').getBoundingClientRect().top; const on = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < lim && r.bottom > 0; };
       const n = (s) => [...document.querySelectorAll(s)].filter(on).length;
       const all = (s) => [...document.querySelectorAll(s)].filter((e) => on(e) && e.getBoundingClientRect().bottom <= lim).length;
@@ -172,10 +171,9 @@ def drawing(L, w, h, small, after):
     nw = max([cols(label(o)) for o in L['opts']] or [0]) + 4
     pw = max([cols(o['px']) for o in L['opts']] or [0])
     items = [(L['h1'], f"제목 {L['h1Lines']}줄 {float(L['h1Font'][:-2]):.0f}px 굵기 {L['h1Weight']}: {L['h1Text']}"),
-             (L['lead'], f"한 줄 소개({L['leadFont']}): {L['leadText']}"),
-             (L['rule'], f"칸 제목({L['ruleFont']}): {L['ruleText']}"),
-             (L['me'], f"말풍선(오른쪽, {L['meFont']}) AI에게 하는 질문: {L['meText']}"),
-             (L['head'], f"답 상자({L['thenFont']}): {L['thenText']} {L['whyText']}"),
+             (L['me'], f"질문({L['meFont']}): {L['meText']}"),
+             (L['then'], f"물음({L['thenFont']} 굵게): {L['thenText']}"),
+             (L['rule'], f"답 판 맨 위({L['ruleFont']} 굵게, {L['ruleSub']}): {L['ruleText']}"),
              (L['links'], ' '.join('[' + t + ']' for t in L['linksText'])),
              (L['part'], L['partText'])] + [(s['y'], s['text']) for s in L['stocks']]
     for k, o in enumerate(L['opts']):
@@ -198,7 +196,7 @@ def drawing(L, w, h, small, after):
 def gaps(L):
     """첫 칸의 여백 두 가지와 답 줄 높이. README '휴대폰 첫 화면과 디자인'의 여백 줄이 이 문장을 그대로 씁니다"""
     steps, ref = (sorted({x for x in L['gaps'][k] if x is not None}) for k in ('steps', 'ref'))
-    return f"칸 제목, 질문, 답 상자, 더 볼 것 사이 {'·'.join(map(str, steps))}px, 묶음 사이 {'·'.join(map(str, ref))}px, 답 한 줄 {L['optH']}px"
+    return f"물음, 답 판, 더 볼 것 사이 {'·'.join(map(str, steps))}px, 제목과 첫 칸 사이 {'·'.join(map(str, ref))}px, 답 한 줄 {L['optH']}px"
 
 
 results = []

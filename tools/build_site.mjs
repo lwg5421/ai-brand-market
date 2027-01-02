@@ -188,8 +188,8 @@ page({ rel: '', depth: 0, kind: 'home', body: V0.viewHomeGuest({ tab: 'up' }), m
   const ch = V0.PD && V0.PD.churnSpan(1, LAST);
   ogList.push({
     file: 'og/home.png', kind: 'home', title: '다음 주 AI의 답을 미리 사는 증시',
-    sub: ch && ch.n ? `같은 질문에도 AI의 첫 번째 답은 매주 10개 중 ${Math.round(ch.share * 10)}개꼴로 바뀌어요.` : '', rule: '맞히면 1만 원, 틀리면 0원.',
-    ...(mk ? { q: mk.q.text, ask: `다음 주 ${V0.aiName(mk.mi)}의 첫 번째 답은?`, opts: mk.opts.map((o) => ({ name: o.name, tag: V0.pdTag(o).replace(/<[^>]+>/g, ''), px: o.px })) } : {}),
+    sub: ch && ch.n ? `같은 질문에도 AI의 첫 번째 답은 매주 10개 중 ${Math.round(ch.share * 10)}개꼴로 바뀌어요.` : '', rule: V0.PD_SAY,
+    ...(mk ? { q: mk.q.text, ask: `${V0.aiName(mk.mi)}의 첫 번째 답은?`, opts: mk.opts.map((o) => ({ name: o.name, tag: V0.pdWho(mk, o), px: o.px })) } : {}),
   });
 }
 

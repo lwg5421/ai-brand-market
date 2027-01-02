@@ -1,4 +1,4 @@
-"""시험 13개(e2e는 넷으로 나눠 16개로)를 한 번에: python tests/run_all.py [이름 …]   (예: python tests/run_all.py e2e mobile)
+"""시험 14개(e2e는 넷으로 나눠 17개로)를 한 번에: python tests/run_all.py [이름 …]   (예: python tests/run_all.py e2e mobile)
 
 사이트(_site)를 한 번만 만들고 모든 시험이 그 폴더를 읽기만 합니다(SITE_BUILT=1이면 build_site.mjs가 다시 만들지 않음).
 화면 시험은 서버 주소(포트)를 저마다 비어 있는 것으로 받아 서로 부딪히지 않으므로 네 개씩 함께 돌립니다.
@@ -67,7 +67,7 @@ ALL = {
     'panel': py('panel_check', True), 'trade': py('trade_check', closed), **{f'e2e:{k}': py('e2e_check') for k in (2, 3, 4, 1)}, 'practice': py('practice_check'),
     'state': py('state_check', True), 'watch': py('watch_check'), 'search': py('search_check', True),
     'readme': py('readme_check'),
-    'unit:search': node('search_unit'),
+    'unit:search': node('search_unit'), 'unit:chart': node('chart_unit'),
 }
 want = [n for w in sys.argv[1:] or ALL for n in ALL if n == w or n.startswith(w + ':')]  # 'e2e'라고 적으면 e2e:1~4 모두
 bad = [w for w in sys.argv[1:] if not any(n == w or n.startswith(w + ':') for n in ALL)]

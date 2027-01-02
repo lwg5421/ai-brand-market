@@ -56,14 +56,14 @@ h1.q.has-opts { margin-top: 22px; font-size: 46px; }
 .home { flex: 1; display: grid; grid-template-columns: 1fr 560px; gap: 40px; align-items: center; }
 .home h1 { display: block; margin: 0; font-size: 62px; line-height: 1.18; letter-spacing: -0.045em; }
 .home .sub { margin: 22px 0 0; line-height: 1.45; }
-.rule { margin: 10px 0 0; font-size: 28px; font-weight: 700; }
-.me { width: fit-content; margin: 0 0 0 auto; padding: 12px 22px 14px; border-radius: 24px 24px 7px 24px; background: #a9dbcf; font-size: 25px; font-weight: 600; }
-.card { margin-top: 14px; padding: 0 26px 8px; border-radius: 26px; background: #fff; }
-.ask { display: flex; align-items: center; gap: 16px; margin: 0; padding: 18px 0 16px; font-size: 27px; line-height: 1.3; font-weight: 800; letter-spacing: -0.04em; }
-.ask i { flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #15171c; color: #fff; font-size: 20px; font-style: normal; letter-spacing: 0; }
-.card .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 84px; border-top: 2px solid #e7e9ee; font-size: 26px; font-weight: 700; }
-.card .row small { display: flex; align-items: center; gap: 12px; margin-top: 1px; color: #4e5461; font-size: 19px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.card .row i { width: 104px; height: 8px; border-radius: 4px; background: linear-gradient(#087a67, #087a67) 0 / var(--w) 100% no-repeat #e7e9ee; }
+.me { margin: 0; font-size: 24px; font-weight: 500; }
+.ask { margin: 2px 0 0; font-size: 36px; line-height: 1.3; font-weight: 800; letter-spacing: -0.04em; }
+.card { margin-top: 16px; padding: 0 26px 6px; border-radius: 26px; background: #fff; }
+.rule { margin: 0; padding: 14px 0 13px; color: #4e5461; font-size: 20px; line-height: 1.4; }
+.rule b, .rule span { display: block; } /* 휴대폰 화면처럼 문장마다 한 줄 */
+.rule b { color: #15171c; font-size: 24px; }
+.card .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 74px; border-top: 2px solid #e7e9ee; font-size: 26px; font-weight: 700; }
+.card .row small { display: block; margin-top: 1px; color: #4e5461; font-size: 19px; font-weight: 400; }
 .card .row b { flex: none; min-width: 190px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: #087a67; color: #fff; font-size: 23px; font-variant-numeric: tabular-nums; }
 .bars { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
 .bars.many { gap: 8px; }
@@ -108,11 +108,12 @@ def render(item, sample):
     """그림 한 장의 본문 HTML"""
     src = "예시 데이터 (실제 GenRank.com 순위 아님)" if sample else "데이터 출처: GenRank.com"
     tag = '<span class="sample">예시</span>' if sample else ""
-    if item["kind"] == "home":  # 첫 화면과 같은 모양: 민트 바탕, 왼쪽은 무엇인지, 오른쪽은 질문 말풍선과 답 상자
-        rows = "".join(f'<div class="row"><span>{e(o["name"])}<small>{e(o["tag"])}<i style="--w:{o["px"] // 100}%"></i></small></span><b>{o["px"]:,}원에 사기</b></div>' for o in item.get("opts") or [])
-        card = f'<div><p class="me">{e(item["q"])}</p><div class="card"><p class="ask"><i>AI</i>{e(item["ask"])}</p>{rows}</div></div>' if rows else ""
+    if item["kind"] == "home":  # 첫 화면과 같은 모양: 민트 바탕, 왼쪽은 무엇인지, 오른쪽은 물음과 답 판 (규칙, 보기)
+        rows = "".join(f'<div class="row"><span>{e(o["name"])}<small>{e(o["tag"])}</small></span><b>{o["px"]:,}원에 사기</b></div>' for o in item.get("opts") or [])
+        say = item["rule"]
+        card = f'<div><p class="me">다음 주 ‘{e(item["q"])}’라고 물으면</p><p class="ask">{e(item["ask"])}</p><div class="card"><p class="rule"><b>{e(say[0])}</b>{"".join(f"<span>{e(x)}</span>" for x in say[1:])}</p>{rows}</div></div>' if rows else ""
         return f"""<style>body {{ background: #e2f4f0; }} .foot {{ color: #4e5461; }}</style><div class="top"><span class="brand">{LOGO}AI 브랜드 증시</span>{tag}</div>
-  <div class="home"><div><h1>{e(item["title"])}</h1><p class="sub">{e(item["sub"])}</p><p class="rule">{e(item["rule"])}</p></div>{card}</div>
+  <div class="home"><div><h1>{e(item["title"])}</h1><p class="sub">{e(item["sub"])}</p></div>{card}</div>
   <div class="foot"><span>가상 돈으로 하는 무료 게임, 가입 없음</span><span>{src}</span></div>"""
     is_q = "질문" in item["kind"]
     wide = sum(1 if ord(c) > 0x2000 else .56 for c in item["title"])  # 한글을 1로 본 글 길이
