@@ -1,5 +1,5 @@
 /* AI 브랜드 증시 — 화면 스타일
- * 빨강·파랑은 오르고 내리는 것에만(한국식: 상승 빨강, 하락 파랑). 사는 버튼은 AI의 답이든 브랜드 주식이든 민트, 그 밖의 주요 버튼은 먹색입니다.
+ * 빨강·파랑은 오르고 내리는 것에만(한국식: 상승 빨강, 하락 파랑). 누를 버튼은 AI의 답이든 브랜드 주식이든 민트 한 가지, 팔기만 먹색입니다.
  */
 :root {
   --bg: #f4f5f8;
@@ -34,7 +34,7 @@
   --fs-3xl: 34px;
 
   --gap-in: 6px;     /* 이어 읽는 것 사이 */
-  --gap-step: 12px;  /* 다음에 볼 것까지 (질문 말풍선 → 답 상자 → 더 볼 것) */
+  --gap-step: 12px;  /* 다음에 볼 것까지 (물음 → 답 판 → 더 볼 것) */
   --gap-ref: 20px;   /* 묶음 사이 */
 
   --tab-h: 64px;
@@ -200,18 +200,18 @@ h1[tabindex="-1"]:focus { outline: none; } /* 화면이 바뀔 때 읽기 위치
   padding: 0 20px;
   border: 0;
   border-radius: var(--r-md);
-  background: var(--ink);
+  background: var(--ai); /* 누를 버튼은 어디서나 한 색 */
   color: #fff;
   font-size: var(--fs-lg);
   font-weight: 700;
   text-decoration: none;
 }
 .btn:active { transform: scale(0.985); }
-.btn:disabled, .btn.buy:disabled, .btn.soft:disabled { background: #c9ccd3; color: #fff; cursor: not-allowed; transform: none; }
+.btn:disabled, .btn.soft:disabled { background: #c9ccd3; color: #fff; cursor: not-allowed; transform: none; }
 .btn.block { width: 100%; }
 .btn svg { width: 20px; height: 20px; flex: none; }
 .btn.soft { background: var(--bg); color: var(--ink); }
-.btn.buy { background: var(--ai); } /* 사기, 사러 가기 */
+.btn.sell:not(:disabled) { background: var(--ink); } /* 팔기만 먹색: 나란한 [사기]와 헷갈리지 않게 */
 .btn.small { min-height: 44px; padding: 0 14px; font-size: var(--fs-md); border-radius: var(--r-sm); }
 .link-btn { border: 0; background: none; padding: 8px 0; color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -1164,6 +1164,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 
 /* ---------- 첫 화면 '브랜드 주식': 시세 다섯 줄 (업종 그림, 이름과 업종, 값과 등락). PC에서는 다섯 칸이 나란하고 가운데에 최근 8주 선 ---------- */
 .buy-now .sec-title { margin: 0; font-size: var(--fs-xl); font-weight: 800; line-height: 1.3; letter-spacing: -0.03em; }
+.part-sub > span { display: inline-block; } /* 휴대폰에서는 문장마다 한 줄 */
 .part-sub { margin: 3px 0 4px; color: var(--ink-2); font-size: var(--fs-md); line-height: 1.45; letter-spacing: -0.02em; word-break: keep-all; }
 .buy-now .week-date { color: var(--ink-2); }
 .quotes .row { grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: 62px; padding-top: 6px; padding-bottom: 6px; }
@@ -1174,7 +1175,7 @@ textarea:focus { outline: 0; border-color: var(--ink); background: var(--surface
 .chg-k { color: var(--ink-2); font-weight: 400; }
 @media (max-width: 374.98px) { .quotes .chg-k { display: none; } } /* 좁은 휴대폰에서는 업종 이름이 다 보이게 */
 .spark-big, .part-pc { display: none; }
-.buy-now .more-rows > .intro-cta { justify-content: center; min-height: 50px; margin: 0 0 4px; padding: 0 20px; border: 0; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; } /* 주식을 시작하는 버튼 */
+.buy-now .more-rows > .intro-cta { justify-content: center; min-height: 50px; margin: 0 0 4px; padding: 0 20px; border: 0; border-radius: 12px; background: var(--ai); color: #fff; font-weight: 700; } /* 주식을 시작하는 버튼 */
 .buy-now .more-rows > .intro-cta::after { display: none; }
 .buy-now .more-rows > .intro-cta + .more-row { border-top: 0; }
 @media (min-width: 1024px) {
@@ -1772,8 +1773,7 @@ form[data-form="order"] .info-rows { margin-top: 12px; }
 .pd-opt:disabled { color: var(--ink-3); cursor: not-allowed; }
 .pd-opt:disabled .pd-px { color: var(--ink-3); }
 .pd-note { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
-/* 산 뒤에 할 일 둘: 월요일 알림이 먼저, 친구와 내기는 테두리만. 답 판 안의 주 버튼은 사기와 같은 민트 한 가지 */
-.pd-card .btn:not(.bare) { background: var(--ai); }
+/* 산 뒤에 할 일 둘: 월요일 알림이 먼저, 친구와 내기는 테두리만 */
 .pd-cal { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
 .pd-cal .btn:first-child { flex: 1 1 auto; }
 .btn.bare { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); }
@@ -1870,8 +1870,8 @@ details.more-cats[open] > summary::after { margin-top: 4px; transform: rotate(22
   @supports (grid-template-rows: subgrid) {
     .home-hero { display: grid; grid-template-columns: minmax(0, 1fr) 496px; grid-template-rows: 1fr repeat(5, auto) 1fr auto; column-gap: 36px; }
     .home-hero .intro-home { grid-area: 2 / 1; z-index: 1; }
-    .home-hero .intro-home h1 { margin: 0 0 24px; font-size: 38px; white-space: normal; text-wrap: wrap; }
-    @media (max-width: 1179.98px) { .home-hero .intro-home h1 { margin-bottom: 18px; font-size: 36px; } } /* 두 줄 */
+    .home-hero .intro-home h1 { margin: 0 0 20px; font-size: 46px; line-height: 1.24; white-space: normal; } /* 두 줄: 왼쪽 글의 높이를 오른쪽 답 판과 맞춤 */
+    .home-hero .intro-home h1 > .nb { display: block; }
     .home-hero .sec.pd-home { grid-area: 1 / 1 / 9 / 3; display: grid; grid-template: subgrid / subgrid; }
     .home-hero .pd-box { grid-area: 1 / 1 / 8 / 3; grid-template: subgrid / subgrid; }
     .home-hero .pd-me { grid-row: 3; }

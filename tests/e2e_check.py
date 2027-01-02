@@ -360,8 +360,8 @@ if _QF:
             _vs.append((_w, _v1(_c, _n), _n, _c))
     _vf = lambda v: f"{v:.1f}"
     _vnow, _vprev = _vs[-1], _vs[-2]
-    # 규칙: 무엇을 하는지 한 문장, 맞고 틀릴 때, 값의 뜻. 첫 화면과 업종 화면의 답 판 맨 위
-    _rule = ["나올 것 같은 답을 가상 돈으로 사세요", "맞으면 월요일에 1만 원, 틀리면 0원.", "비쌀수록 나올 가능성이 높아요."]
+    # 규칙: 맞고 틀릴 때 받는 돈을 굵게 먼저, 그 아래 가상 돈이라는 것과 값의 뜻. 첫 화면과 업종 화면의 답 판 맨 위
+    _rule = ["맞으면 월요일에 1만 원, 틀리면 0원", "가상 돈이에요.", "비쌀수록 나올 가능성이 높아요."]
     def _rule_of(h):
         m = re.search(r'<div class="pd-rule"><strong>(.*?)</strong><p>(.*?)</p></div>\s*<div class="pd-opts"', h, re.S)
         return [m.group(1)] + re.findall(r"<span>(.*?)</span>", m.group(2)) if m else []
@@ -607,7 +607,7 @@ if _QF:
     check(len(re.findall(r'<span class="pd-go"><span class="pd-px">[\d,]+원</span><span class="pd-buy">에 사기</span></span></button>', _pd)) == len(_hb) >= 2,
           f"첫 화면 보기 {len(_hb)}개마다 값이 적힌 버튼 [N원에 사기]")
     # 브랜드 주식은 예측 바로 다음, 무엇이 되면 오르는지 한 줄과 시세 줄, 그 아래 시작·연습·원문. 검색 칸은 그다음
-    _bs = [home_html.find(x) for x in (f'id="part-stock">브랜드 주식</h2><span class="week-date">{LAST_WEEK.month}월 {LAST_WEEK.day}일 기준<span class="part-pc">, 최근 8주 흐름</span></span>', '<p class="part-sub">AI의 답에 많이 나올수록 오르는 가상 주식이에요.</p>', 'class="list quotes"', 'class="more-row intro-cta"', 'class="home-search-wrap"')]
+    _bs = [home_html.find(x) for x in (f'id="part-stock">브랜드 주식</h2><span class="week-date">{LAST_WEEK.month}월 {LAST_WEEK.day}일 기준<span class="part-pc">, 최근 8주 흐름</span></span>', '<p class="part-sub"><span>답 대신 브랜드를 사는 가상 주식이에요.</span> <span>AI의 답에 많이 나올수록 올라요.</span></p>', 'class="list quotes"', 'class="more-row intro-cta"', 'class="home-search-wrap"')]
     check(-1 not in _bs and _bs == sorted(_bs), "첫 화면 브랜드 주식: 제목과 측정 날짜 → 무엇이 되면 오르는지 → 시세 줄 → 시작하기 → 검색 칸")
     check('<div data-slot="pd-mine" aria-live="polite"></div>' in _pd and "알림" not in _pd, "사기 전에는 보기 아래에 아직 없는 버튼을 설명하지 않음 (산 뒤 그 자리에 영수증이 나옴)")
     check('<h1>다음 주 AI의 답을 <span class="nb">미리 사는 증시</span></h1>' in home_html and "<title>AI 브랜드 증시: 다음 주 AI의 답을 미리 사는 증시" in home_html,

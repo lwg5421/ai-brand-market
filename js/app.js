@@ -1159,7 +1159,7 @@
           <li><span>주문 뒤 가격${V.info('after')}</span><strong class="num" id="after">–</strong></li>` : ''}
         </ul>
         <p class="form-error" id="trade-err" role="alert"></p>
-        <button class="btn block${isBuy ? ' buy' : ''}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
+        <button class="btn block${isBuy ? ' buy' : ' sell'}" type="submit" id="trade-go" disabled>${isBuy ? '사기' : '팔기'}</button>`;
     };
 
     const p0 = nowPx();

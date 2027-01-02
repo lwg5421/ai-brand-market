@@ -519,7 +519,7 @@
       return rows ? `<section class="sec" id="watch-sec"><h2 class="sec-title">관심 종목<span class="num sec-count">${ctx.watch.filter((id) => M.stockById.has(id)).length}</span></h2>${rows}</section>` : '';
     }
 
-    // 작은 추세선: 최근 8주 회색 선. 끝점 색은 옆에 적힌 '지난주보다'와 같은 뜻 (오름 빨강, 내림 파랑, 그대로 회색)
+    // 작은 추세선: 최근 8주 회색 선. 지난주부터 지금까지의 마지막 한 칸과 끝점만 옆에 적힌 '지난주보다'와 같은 색 (오름 빨강, 내림 파랑, 그대로 회색)
     // size [폭, 높이]: 첫 화면 시세 칸(PC)의 큰 선
     function sparkline(s, w, size) {
       const from = Math.max(0, w - 7);
@@ -532,11 +532,11 @@
       const [W, H] = size || [56, 24], pad = size ? 5 : 3;
       const x = (i) => pad + (i / (vals.length - 1)) * (W - 2 * pad);
       const y = (v) => (hi === lo ? H / 2 : pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad));
-      const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      const at = pts.map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
       const [li, lv] = pts[pts.length - 1];
       const prev = pts[pts.length - 2][1];
       const col = lv > prev ? 'var(--rise)' : lv < prev ? 'var(--fall)' : 'var(--ink-3)';
-      return `<svg class="spark${size ? ' spark-big' : ''}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${size ? '#6b7280' : '#c4c8d0'}" stroke-width="${size ? 2 : 1.5}" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="${size ? 4 : 2.6}" fill="${col}"/></svg>`;
+      return `<svg class="spark${size ? ' spark-big' : ''}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><g fill="none" stroke-width="${size ? 2.4 : 1.5}" stroke-linecap="round" stroke-linejoin="round"><path d="M${at.slice(0, -1).join('L')}" stroke="${size ? '#a3a9b5' : '#c4c8d0'}"/><path d="M${at.slice(-2).join('L')}" stroke="${col}"/></g><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="${size ? 4 : 2.6}" fill="${col}"/></svg>`;
     }
 
     /* ---------- 차트 (종목 시세, 자산) ---------- */
@@ -680,9 +680,11 @@
       const col = now > cs[last].o ? ink.up : now < cs[last].o ? ink.down : ink.text;
       const at = vals.map((v, i) => [x(i), y(v)]);
       const pts = at.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`);
-      // 값 눈금: 지금 값의 색 칸과 겹치는 숫자는 뺌
-      const grid = ticks.map((v) => {
-        const yy = y(v), name = Math.abs(yy - y(now)) < 19 ? '' : `<text class="wk-tick" x="${W}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(num(v))}</text>`;
+      // 값 눈금: 지금 값의 색 칸과 겹치는 눈금은 빼고 지금 값의 점선이 대신함 (맨 아래 선은 바닥이라 늘 둠)
+      const grid = ticks.map((v, k) => {
+        const yy = y(v), near = Math.abs(yy - y(now)) < 19;
+        if (near && k) return '';
+        const name = near ? '' : `<text class="wk-tick" x="${W}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${ink.text}">${esc(num(v))}</text>`;
         return `<line x1="0" x2="${right}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ink.grid}" stroke-width="1"/>${name}`;
       }).join('');
       const nowMark = `<rect x="${W - axis}" y="${(y(now) - 11).toFixed(1)}" width="${axis}" height="22" rx="6" fill="${col}"/>`
@@ -1805,7 +1807,7 @@
     }
     // 규칙 한 줄: 맞히면 얼마인지. 업종 화면은 칸 제목 아래에 진짜 돈이 아니고 가입이 없다는 것까지, 첫 화면은 그 둘을 페이지 제목 아래에 적고 규칙은 칸 제목으로.
     // 결과 나오는 날은 산 뒤의 영수증에 있습니다.
-    const PD_SAY = ['나올 것 같은 답을 가상 돈으로 사세요', '맞으면 월요일에 1만 원, 틀리면 0원.', '비쌀수록 나올 가능성이 높아요.'];
+    const PD_SAY = ['맞으면 월요일에 1만 원, 틀리면 0원', '가상 돈이에요.', '비쌀수록 나올 가능성이 높아요.'];
     const PD_RULE = `<div class="pd-rule"><strong>${PD_SAY[0]}</strong><p>${PD_SAY.slice(1).map((x) => `<span>${x}</span>`).join(' ')}</p></div>`; // 답 판 맨 위, 보기보다 먼저 (사면 영수증이 대신함)
     // 고르기를 멈춘 동안 단서 자리에 적는 까닭(HTML). 좁은 폭에서는 문장 사이에서 줄이 바뀜
     const pdLead = () => [pdClosed(), '그동안 ‘오늘의 5문제’로 지난주 답을 맞혀 볼 수 있어요.'].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join(' ');
@@ -1933,7 +1935,7 @@
       if (!picks.length) return '';
       return `<section class="sec buy-now" aria-labelledby="part-stock">
         <div class="week-head"><h2 class="sec-title" id="part-stock">브랜드 주식</h2><span class="week-date">${esc(weekDate(M.weeks[LAST]))} 기준<span class="part-pc">, 최근 8주 흐름</span></span></div>
-        <p class="part-sub">AI의 답에 많이 나올수록 오르는 가상 주식이에요.</p>
+        <p class="part-sub"><span>답 대신 브랜드를 사는 가상 주식이에요.</span> <span>AI의 답에 많이 나올수록 올라요.</span></p>
         <ul class="list quotes">${picks.map((s) => stockRow(ctx, s, { quote: true })).join('')}</ul>
         <div class="more-rows">
           ${ctx.mode === 'guest' ? `<a class="more-row intro-cta" href="${esc(link.start(''))}" data-action="start">가상 돈 1,000만 원으로 주식 시작하기</a>
@@ -2361,7 +2363,7 @@
           </div>
           ${note ? `<p class="cta-note">${esc(note)}</p>` : ''}
           ${qb && qb.ok ? `<button type="button" class="quick-buy" data-action="quick-buy" data-id="${esc(s.id)}"><span class="qb-label">1주 바로 사기</span><span class="qb-amt num">${won(qb.amount)}</span></button>` : ''}
-          ${pos ? `<button class="btn" data-action="trade" data-side="sell" data-id="${esc(s.id)}"${kindAttr} ${canSell || reserve ? '' : 'disabled'}>${reserve ? '예약 팔기' : '팔기'}</button>` : ''}
+          ${pos ? `<button class="btn sell" data-action="trade" data-side="sell" data-id="${esc(s.id)}"${kindAttr} ${canSell || reserve ? '' : 'disabled'}>${reserve ? '예약 팔기' : '팔기'}</button>` : ''}
           ${ctx.canTrade && !listed && !pos ? canBuyNow : `<button class="btn buy" data-action="trade" data-side="buy" data-id="${esc(s.id)}"${kindAttr} ${canBuy || reserve ? '' : 'disabled'}>${reserve ? '예약 사기' : '사기'}</button>`}
         </div>`;
       }
