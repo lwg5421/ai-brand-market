@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lwg5421.github.io/ai-brand-market/sitemap.xml
