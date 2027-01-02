@@ -5,7 +5,7 @@
     python tests/search_check.py http://127.0.0.1:8790/ --static   # 이미 띄워 둔 서버 없는 판
     E2E_ENGINE=webkit python tests/search_check.py        # 사파리와 같은 엔진
 
-PC: 왼쪽 메뉴 검색 칸과 / 키로 열림, 글을 쓰는 칸 안이나 다른 창이 열려 있을 때는 / 글자 그대로, 창이 위쪽에 붙어
+PC: 맨 위 막대의 검색 칸과 / 키로 열림, 글을 쓰는 칸 안이나 다른 창이 열려 있을 때는 / 글자 그대로, 창이 위쪽에 붙어
 결과가 바뀌어도 움직이지 않음, 이름·첫 자음·치는 중인 글자로 찾음, ↓↑로 옮기고 Enter로 맨 위 결과 열기, Esc로 닫으면 누른 버튼으로 돌아감.
 휴대폰: 첫 화면 위 검색 칸(둘러보는 사람은 소개 아래), 제목 줄 돋보기, 화면 전체 창, 글씨 16px 이상(아이폰 확대 방지), 넘침 없음.
 찾기 규칙 자체는 tests/search_unit.mjs (모든 이름을 한 글자씩 쳐 보는 시험)에서 봅니다.
@@ -130,7 +130,7 @@ with sync_playwright() as p:
 
     btn = pg.locator('.tabbar .tab-search')
     bb = btn.bounding_box()
-    check("PC 왼쪽 메뉴에 '종목 검색' 칸 (/ 표시, 이름표, 높이 40px 이상)", btn.is_visible() and bb['height'] >= 40 and pg.evaluate("(() => { const b = document.querySelector('.tabbar .tab-search'); return b.getAttribute('aria-keyshortcuts') === '/' && b.textContent.replace(/\\s+/g, '') === '종목검색/' && b.querySelector('kbd').getAttribute('aria-hidden') === 'true'; })()"), str(bb))
+    check("PC 맨 위 막대에 '종목 검색' 칸 (/ 표시, 이름표, 높이 40px 이상)", btn.is_visible() and bb['height'] >= 40 and pg.evaluate("(() => { const b = document.querySelector('.tabbar .tab-search'); return b.getAttribute('aria-keyshortcuts') === '/' && b.textContent.replace(/\\s+/g, '') === '종목검색/' && b.querySelector('kbd').getAttribute('aria-hidden') === 'true'; })()"), str(bb))
     check('PC에서는 휴대폰용 검색 칸·돋보기를 숨김', not pg.locator('.home-search-wrap').is_visible() and pg.evaluate("[...document.querySelectorAll('.top-search')].every(e => !e.getClientRects().length)"))
     pg.keyboard.press('/')
     pg.wait_for_function(OPEN)
@@ -249,7 +249,7 @@ with sync_playwright() as p:
     ready(pg)
     hs = pg.evaluate("""() => { const b = document.querySelector('.home-search').getBoundingClientRect(); const sec = document.querySelector('#app .sec').getBoundingClientRect();
       return { top: b.top, h: b.height, w: b.width, secTop: sec.top, tab: [...document.querySelectorAll('.tab-search')].some(e => e.getClientRects().length) }; }""")
-    check('휴대폰 첫 화면: 맨 위에 검색 칸(높이 44px 이상), 왼쪽 메뉴용 칸은 숨김', hs['top'] < hs['secTop'] and hs['h'] >= 44 and not hs['tab'], str(hs))
+    check('휴대폰 첫 화면: 맨 위에 검색 칸(높이 44px 이상), PC 막대의 검색 칸은 숨김', hs['top'] < hs['secTop'] and hs['h'] >= 44 and not hs['tab'], str(hs))
     pg.tap('.home-search')
     pg.wait_for_function(OPEN)
     sg = pg.evaluate("""() => { const s = document.querySelector('.search-sheet'); const b = s.getBoundingClientRect(); const i = document.getElementById('search-q');

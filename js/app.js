@@ -384,7 +384,7 @@
     if (cs.length < 2) return;
     const pf = S ? S.live : null;
     const tmp = document.createElement('div');
-    tmp.innerHTML = V.candleSvg(cs, isLive ? V.liveCandleOpts(s, pf) : V.weekCandleOpts(s, pf));
+    tmp.innerHTML = isLive ? V.candleSvg(cs, V.liveCandleOpts(s, pf)) : V.weekSvg(cs, V.weekOpts(s, pf));
     const next = tmp.firstElementChild;
     svg.replaceWith(next);
     bindStockChart(next, cs, isLive);
@@ -453,8 +453,8 @@
   function bindChart(svg, series, onPick) {
     if (!svg || series.length < 2) return;
     const W0 = svg.viewBox.baseVal.width || 360;
-    const fit = svg.dataset.fit ? [Number(svg.dataset.fit)] : []; // 평단가까지 넓힌 세로 범위 (그릴 때와 같게)
-    const { W, vals, x, y, ix } = svg.dataset.kind === 'candle' ? V.candleGeom(series, W0, svg.dataset.vol === '1', fit) : V.chartGeom(series, W0);
+    const { W, vals, x, y, ix } = svg.dataset.kind === 'week' ? V.weekGeom(series, W0, svg.dataset.fit ? [Number(svg.dataset.fit)] : []) // 평단가까지 넓힌 세로 범위 (그릴 때와 같게)
+      : svg.dataset.kind === 'candle' ? V.candleGeom(series, W0, svg.dataset.vol === '1') : V.chartGeom(series, W0);
     const cross = svg.querySelector('.cross');
     const vline = cross.querySelector('line');
     const dot = cross.querySelector('circle');
@@ -1924,8 +1924,9 @@
       const p = PD.choose(slug, mi, k, T);
       if (!p) { toast(STORAGE_MSG); return; }
       const d = PD.duelOf(PD.duelLoad(), slug, model.id, p.w);
-      // 첫 화면·업종 화면의 카드는 고른 줄에 '샀어요'가 붙고, 보기 바로 아래 칸이 결과 날과 할 일로 바로 바뀌므로 알림으로 화면을 가리지 않음
-      if (d || !el.closest('.predict')) toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
+      // 첫 화면·업종 화면의 답 상자는 그 자리가 '샀어요'와 영수증으로 바로 바뀌므로 알림으로 화면을 가리지 않음 (앞서 보인 '취소했어요'도 치움)
+      if (!d && el.closest('.predict')) toastEl.classList.remove('show');
+      else toast(d ? `‘${p.n}’ ${won(p.px)}에 샀어요. ${d.k === p.k ? '친구와 같은 답이에요' : `친구는 ‘${d.n}’, ${V.pdMonday()} 월요일에 판가름 나요`}`
         : `‘${p.n}’ ${won(p.px)}에 샀어요. 결과는 ${V.pdMonday()}에 나와요`);
     }
     afterPredict();
@@ -1968,13 +1969,14 @@
       history.back();
     }
   });
-  // 보기 버튼 하나. cur: 그 시장에서 산 것(없으면 null). 산 답은 [4,500원에 샀어요], 나머지는 누르면 그 답으로 바뀌므로 [4,600원으로 바꾸기]
+  // 보기 줄 하나. cur: 그 시장에서 산 것(없으면 null). 산 줄은 '4,500원에 샀어요'와 [취소], 나머지는 누르면 그 답으로 바뀌므로 [4,600원에 바꿔 사기]
   function markPick(b, cur) {
     const on = !!cur && cur.k === b.dataset.k;
     b.setAttribute('aria-pressed', String(on));
     b.classList.toggle('is-swap', !!cur && !on);
-    const t = b.querySelector('.pd-buy');
+    const t = b.querySelector('.pd-buy'), got = b.querySelector('.pd-got');
     if (t) t.textContent = on ? V.PD_UNDO : cur ? V.PD_SWAP : V.PD_GO;
+    if (got) got.textContent = on ? `${won(cur.px)}에 샀어요` : '';
   }
   // 화면의 보기에 내가 고른 것을 표시하고, 내 예측 목록을 채웁니다 (질문 화면은 그 질문의 예측만)
   function afterPredict() {
@@ -1986,7 +1988,8 @@
       const p = m ? PD.pickOf(s, b.dataset.q, m.id, wk) : null;
       markPick(b, p);
     });
-    app.querySelectorAll('.predict .pd-lead').forEach((e) => { e.innerHTML = V.pdLead(); }); // 미리 그린 HTML은 시간을 모르므로 결과 나오는 날을 다시 적음
+    // 답 상자(첫 화면, 업종 화면)는 산 답 한 줄만 남기고 그 아래가 영수증이 됨 (css .has-pick). [취소]하면 보기가 다시 나옴
+    app.querySelectorAll('.pd-card').forEach((c) => c.classList.toggle('has-pick', !!c.querySelector('.pd-opt[aria-pressed="true"]')));
     markDuels(s, wk);
     markDaily();
     afterVix();
@@ -2163,15 +2166,20 @@
     return '';
   }
 
-  // 오늘의 5문제 버튼: 오늘 풀던 중이면 '이어 풀기', 다 풀었으면 맞힌 수, 이틀 넘게 이어 풀었으면 그 날 수 (다시 올 이유가 버튼에 보이게)
+  // 메뉴의 '오늘의 5문제'(와 고르기를 멈춘 동안의 버튼): 오늘 풀던 중이면 '이어 풀기', 다 풀었으면 맞힌 수,
+  // 이틀 넘게 이어 풀었으면 그 날 수 (다시 올 이유가 메뉴에 보이게)
   function markDaily() {
-    const btns = app.querySelectorAll('button[data-action="pd-try"]'); // 왼쪽 메뉴의 링크는 이름 그대로
-    if (!btns.length || !PD) return;
+    const els = app.querySelectorAll('[data-action="pd-try"]');
+    if (!els.length || !PD) return;
     const s = dailyLoad(), today = dayKey(), r = s.days[today];
     const m = r && r.w === M.weeks[PD.LAST] && typeof r.m === 'string' ? r.m : '';
     const n = (r && r.n) || 5, st = dailyStreak(s, today);
-    const label = !m ? '오늘의 5문제 풀기' : m.length >= n ? `오늘의 5문제 ${r.r || 0}/${n} 맞힘` : '오늘의 5문제 이어 풀기';
-    btns.forEach((b) => { b.textContent = label + (st >= 2 ? ` · ${st}일째` : ''); });
+    const hit = `${(r && r.r) || 0}/${n} 맞힘`;
+    els.forEach((e) => {
+      const t = e.closest('.tabbar') && e.querySelector('span'); // 메뉴: 그림 아래 짧은 이름
+      if (!t) { e.textContent = (!m ? '오늘의 5문제 풀기' : m.length >= n ? `오늘의 5문제 ${hit}` : '오늘의 5문제 이어 풀기') + (st >= 2 ? ` · ${st}일째` : ''); return; }
+      t.innerHTML = (!m ? '오늘의 5문제' : m.length >= n ? `오늘 ${hit}` : '5문제 이어 풀기') + (st >= 2 ? ` <b class="tab-streak">${st}일째</b>` : '');
+    });
   }
 
   // 오늘의 5문제(지난주 시장으로 해 보기): 지난주 전까지의 답만 보고 지난주 AI의 첫 번째 답을 고르면, 바로 실제 답(GenRank.com 측정)과 맞춰 봅니다.
@@ -2226,8 +2234,8 @@
     const marksOf = () => { const r = dailyLoad().days[today]; return r && r.w === wk && typeof r.m === 'string' ? [...r.m] : []; };
     const stepText = () => (at < list.length ? `${dayName(today)} · ${at + 1}/${list.length} · 맞힌 수 ${right}` : dayName(today));
     const OTHER = PD.OTHER;
-    const ask = (mk) => `<p class="pd-who">${V.pdAsk(mk.q, `${esc(wkName)} 주`, mk.mi, '라고 물었을 때')}</p>
-        ${V.pdPast(mk)}`;
+    // 문제 하나: 첫 화면과 같은 질문 말풍선과 답 상자. 고르기 전에는 물음 아래에 그 주 전까지 이 AI가 한 답
+    const ask = (mk, rows, clue) => `<div class="pd-box">${V.askCard(mk, `${esc(wkName)} 주`, clue, rows, 'h3')}</div>`;
     const body = () => {
       if (at >= list.length) {
         const pnl = got - spent;
@@ -2245,7 +2253,7 @@
         </div>`;
       }
       const mk = list[at];
-      return `${ask(mk)}${V.pdOpts(mk, { act: 'pdt-pick' })}
+      return `${ask(mk, V.pdOpts(mk, { act: 'pdt-pick', card: true }), V.pdPastSay(mk))}
         <p class="pd-note">이미 나온 ${esc(wkName)} 주 답을 맞혀요. 값은 ${esc(weekDate(M.weeks[PD.LAST - 1]))} 주까지의 답만 보고 정했고, 맞으면 1만 원.</p>`;
     };
     const reveal = (mk, k) => {
@@ -2269,12 +2277,17 @@
       const near = names.filter((n) => !optName.has(n)).map((n) => [n, [...optName].find((o) => o !== n && (o.includes(n) || n.includes(o)))]).find((x) => x[1]);
       const actual = !r ? '이 주에는 이 AI를 재지 않았어요'
         : `첫 번째로 <strong>${esc(names.join('·'))}</strong>${r.winners.length > 1 ? ' (함께 첫 번째라 나눠 받아요)' : names.some((n) => !optName.has(n)) ? (near ? esc(` (‘${near[0]}’${pp(near[0], '은', '는')} GenRank.com 기록에서 ‘${near[1]}’${pp(near[1], '과', '와')} 다른 브랜드라 ‘다른 답’이 맞아요)`) : ' (보기에 없어 ‘다른 답’이 맞아요)') : ''}`;
-      return `${ask(mk)}
-        <div class="pd-opts is-done">${mk.opts.map((x) => `<span class="pd-opt${x.k === k ? ' is-pick' : ''}${r && r.pay[x.k] ? ' is-win' : ''}"><span class="pd-name">${esc(x.name)}</span><span class="pd-px">${won(x.px)}</span></span>`).join('')}</div>
+      // 답이 나온 뒤의 보기 줄: 실제 답과 내가 산 답을 꼬리표로
+      const row = (x) => {
+        const win = !!(r && r.pay[x.k]), mine = x.k === k;
+        const tag = [win ? '실제 답' : '', mine ? '내가 산 답' : ''].filter(Boolean).join(', ');
+        return `<span class="pd-opt${mine ? ' is-pick' : ''}${win ? ' is-win' : ''}"><span class="pd-nm"><span class="pd-name">${esc(x.name)}</span>${tag ? `<small class="pd-tag">${tag}</small>` : ''}</span><span class="pd-px">${won(x.px)}</span></span>`;
+      };
+      return `${ask(mk, `<div class="pd-opts is-done">${mk.opts.map(row).join('')}</div>`, '')}
         <p class="pdt-res ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}">${!r ? '이 주에는 측정이 없어 돌려받았어요' : pay > 0 ? '맞혔어요' : '틀렸어요'} <strong>${pnl > 0 ? '+' : ''}${won(pnl)}</strong></p>
         <blockquote class="pdt-said"><small>${esc(who)}의 ${esc(wkName)} 주 실제 답 (${V.genrank.question(mk.q.slug) ? `<a href="${esc(V.genrank.question(mk.q.slug))}" target="_blank" rel="noopener">GenRank.com 측정</a>` : 'GenRank.com 측정'})</small>${actual}${said && said.say ? `<span class="pdt-say">‘${esc(said.say)}’</span>` : ''}</blockquote>
         <p class="pdt-calc">‘${esc(o.name)}’ ${won(o.px)}에 샀다면 ${won(pay)}을 받아요.</p>
-        <button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button>`;
+        <div class="pdt-next"><button class="btn block" type="button" data-pdt="next">${at + 1 < list.length ? '다음 질문' : '결과 보기'}</button></div>`;
     };
     openSheet(`<div class="pdt">
         <div class="pdt-head"><h2 id="sheet-title">오늘의 5문제</h2><span class="pdt-step" data-slot="pdt-step"></span></div>
@@ -2441,7 +2454,7 @@
   // 처음에는 보이는 칸만 계산해 보여 줬으니(css .settling), 한가할 때마다 아래 칸을 하나씩 계산해 둡니다
   function settle() {
     if (!app.classList.contains('settling')) return;
-    const rest = [...app.querySelectorAll('.col-a > :nth-child(n+2), .col-b > .sec')].concat([...app.children].filter((e, i) => (i > 1 && e.matches('.sec')) || e.matches('.foot')));
+    const rest = [...app.querySelectorAll('.col-a > :nth-child(n+2), .buy-now ~ .cols .col-a > *, .col-b > .sec')].concat([...app.children].filter((e, i) => (i > 1 && e.matches('.sec')) || e.matches('.foot')));
     const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 400 }) : (f) => setTimeout(f, 60);
     const step = () => {
       const el = app.classList.contains('settling') ? rest.shift() : null;
@@ -2559,7 +2572,7 @@
     const e = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
     return e && app.contains(e) ? e : null;
   }
-  // 어느 화면이든: PC 왼쪽 메뉴의 내 자산 요약, AI 지수 차트 반응
+  // 어느 화면이든: PC 맨 위 막대의 내 자산 요약, AI 지수 차트 반응
   function afterCommon() {
     document.documentElement.dataset.ready = '1'; // 데이터를 받아 한 번 이상 그렸음 (화면 시험이 기다리는 표시)
     if (comm) comm.after(app, null); // 종목 화면의 '이 종목 이야기'
@@ -2592,7 +2605,7 @@
   const pcWide = window.matchMedia('(min-width: 1600px)');
   const panelPref = () => { try { return localStorage.getItem(PANEL_KEY); } catch (e) { return null; } };
   let panelOpen = pcWide.matches && panelPref() !== 'closed';
-  // 막대 버튼: 보유 / 관심 / 최근 본 (왼쪽 메뉴의 '내 자산' 화면과 이름이 겹치지 않게 '보유'). 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
+  // 막대 버튼: 보유 / 관심 / 최근 본 (맨 위 메뉴의 '내 자산' 화면과 이름이 겹치지 않게 '보유'). 누른 버튼의 내용을 칸에 보여 주고, 열린 버튼을 다시 누르면 닫음 (고른 것은 기억)
   const PANEL_TABS = [['asset', '보유', '보유 종목', ICON.wallet], ['watch', '관심', '관심 종목', ICON.heart], ['recent', '최근 본', '최근 본 종목', ICON.clock]];
   const PANEL_TAB_KEY = 'abm.panelTab';
   const tabOk = (v) => PANEL_TABS.some(([k]) => k === v);
@@ -2705,7 +2718,7 @@
     const svg = app.querySelector('svg.chart');
     if (!svg || sheetRoot.querySelector('.sheet')) return;
     const drawn = svg.viewBox.baseVal.width, now = svg.getBoundingClientRect().width;
-    if (now && Math.abs(now - drawn) / drawn > 0.15) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+    if (now && Math.abs(now - drawn) / drawn > 0.06) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   }
 
   function togglePanel(open, tab) {
@@ -3132,7 +3145,7 @@
     else if (a === 'quick-buy') quickBuy(el);
     else if (a === 'pick') pickAnswer(el);
     else if (a === 'vix-pick') pickVix(el);
-    else if (a === 'pd-try') { ev.preventDefault(); openPredictTry(el); } // 왼쪽 메뉴에서는 링크(?daily=1)
+    else if (a === 'pd-try') { ev.preventDefault(); openPredictTry(el); } // 메뉴에서는 링크(?daily=1)
     else if (a === 'pd-cal') addCalendar(el);
     else if (a === 'pd-share') sharePredict();
     else if (a === 'sp-share') shareSpread();

@@ -89,9 +89,19 @@ if (hero) {
   const top = hero.opts[0];
   add('첫 문단 예 (첫 화면 카드)', String.raw`"다음 주 .+?[은는] ‘[^’]+’에 누구를 첫 번째로 말할까\?"에서 .+?[을를] 가상 돈 [\d,]+원에 사 두면, 다음 측정에서 정말 .+?[을를] 먼저 말했을 때`,
     `"다음 주 ${josa(ai, '은', '는')} ‘${hero.q.text}’에 누구를 첫 번째로 말할까?"에서 ${josa(top.name, '을', '를')} 가상 돈 ${won(top.px)}에 사 두면, 다음 측정에서 정말 ${josa(top.name, '을', '를')} 먼저 말했을 때`);
-  for (const t of ['답마다 있는 ', '답마다 ']) add(`첫 화면 카드의 값 (${t.trim()})`, String.raw`${t}\[[\d,]+원에 사기\]`, `${t}[${won(top.px)}에 사기]`);
-  add('첫 화면 카드의 값 (보기 줄)', String.raw`\(\[[\d,]+원에 사기\], 산 줄은 '샀어요'와 \[취소\], 나머지는 \[[\d,]+원에 바꿔 사기\]\)`,
-    `([${won(top.px)}에 사기], 산 줄은 '샀어요'와 [취소], 나머지는 [${won(hero.opts[1].px)}에 바꿔 사기])`);
+  add('첫 화면 카드의 값 (바로 해 보기)', String.raw`답마다 있는 \[[\d,]+원에 사기\]`, `답마다 있는 [${won(top.px)}에 사기]`);
+  add('첫 화면 카드의 값 (보기 줄)', String.raw`\(\[[\d,]+원에 사기\]\)\. 사면 그 줄만 체크와 함께 남아 '[\d,]+원에 샀어요'와 \[취소\]`,
+    `([${won(top.px)}에 사기]). 사면 그 줄만 체크와 함께 남아 '${won(top.px)}에 샀어요'와 [취소]`);
+  add('질문 페이지의 바꿔 사기 값', String.raw`나머지 줄이 \[[\d,]+원에 바꿔 사기\]처럼`, `나머지 줄이 [${won(hero.opts[1].px)}에 바꿔 사기]처럼`);
+  add('첫 화면 답의 가능성', String.raw`값이 뜻하는 가능성\([\d,]+원이면 \d+%,`, `값이 뜻하는 가능성(${won(top.px)}이면 ${Math.round(top.px / 100)}%,`);
+  // 물음 아래 단서 한 줄 (js/views.js pdClue): 첫 화면 카드에 나오는 글 그대로
+  add('첫 화면 단서 문장', String.raw`「지난주엔 [^」]+어요\.」`, `「${V.pdClue(hero).replace(/<[^>]+>/g, '')}」`);
+  // 첫 화면 '브랜드 주식' 첫 줄의 종목 (종목 화면 아래 버튼 이름)
+  const first = V.leaderPicks()[0];
+  if (first) {
+    add('브랜드 주식 첫 줄의 사기 버튼 (표)', String.raw`\[가상 돈으로 .+? 사 보기\]`, `[가상 돈으로 ${first.name} 사 보기]`);
+    add('브랜드 주식 첫 줄의 사기 버튼 (둘러보기)', String.raw`\*\*가상 돈으로 .+? 사 보기\*\*`, `**가상 돈으로 ${first.name} 사 보기**`);
+  }
   const strip = PD.strip(hero.q, hero.mi, hero.T, 6).map((x) => (x.names && x.names.length ? x.names.join('·') : '측정 없음'));
   add('사실 예의 AI (첫 화면 카드)', String.raw`예: [^‘]+의 ‘`, `예: ${ai}의 ‘`);
   add('사실 예의 지난 첫 답 (첫 화면 카드)', String.raw`’ 첫 답은 [^.]+\.`, `’ 첫 답은 ${strip.join(' → ')}.`);
@@ -185,11 +195,7 @@ if (sb.length >= 3) {
       `${wd(LAST - 1)} 주 ‘${cs.q.text}’에 다른 AI ${cs.k}곳은${cs.k === N_AI - 1 ? ' 모두' : ''} ${cs.o.name}, ${ai}만 ${josa(cs.now.join('·'), '을', '를')} 먼저 말했습니다. 그때까지의 답으로 매긴 '다음 주 ${josa(ai, '은', '는')} ${cs.o.name}'의 값은 ${won(cs.o.px)}. ${wd(LAST)} 주, ${ai}도 ${josa(cs.o.name, '을', '를')} 먼저 말해 1만 원이 됐습니다`);
   }
   add('따라가는 답 (표)', String.raw`다른 AI \d+곳이 먼저 말한 브랜드 \d+%, 아무도 안 말한 브랜드 \d+%`, `다른 AI ${top.k}곳이 먼저 말한 브랜드 ${sr(top)}%, 아무도 안 말한 브랜드 ${sr(sb[0])}%`);
-  // 첫 화면 단서는 비율을 '10번 중 몇 번'으로 적음 (js/views.js pdClue), 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (pdSpread)
-  const sh = PD.spreadHero(PD.NEXT);
-  if (sh) add('첫 화면 단서 문장', String.raw`「지난주 답은 [^」]+ 다른 AI를 따라갔어요\.」`,
-    `「지난주 답은 ${sh.now.join('·')}, 다른 AI ${sh.k}곳은 ${sh.k === N_AI - 1 ? '모두 ' : ''}${josa(sh.o.name, '이었', '였')}어요. 이럴 때 10번 중 ${Math.round(sr(sp.bins.find((b) => b.k === sh.k)) / 10)}번은 다른 AI를 따라갔어요.」`);
-  add('첫 화면 단서의 비율', String.raw`\d+%는 '10번 중 \d+번'`, `${sr(top)}%는 '10번 중 ${Math.round(sr(top) / 10)}번'`);
+  // 다른 AI가 2곳뿐이면 업종 카드의 '값이 이렇게 나온 까닭'에 (js/views.js pdSpread)
   const two = sp.bins.find((b) => b.k === 2);
   if (two) add('업종 카드의 따라가는 답 비율', String.raw`「다른 AI 2곳은 지난주 ○○부터 말했어요\. … 따라 말한 비율은 \d+%예요」`, `「다른 AI 2곳은 지난주 ○○부터 말했어요. … 따라 말한 비율은 ${sr(two)}%예요」`);
   for (const b of sp.bins) add(`따라가는 답 표 (${b.k}곳)`, String.raw`\| ${b.k}곳 \| [\d,]+ \| [\d,]+ \(\d+%\) \|`, `| ${b.k}곳 | ${num(b.n)} | ${num(b.win)} (${Math.round((b.win / b.n) * 100)}%) |`);

@@ -64,10 +64,11 @@ BROKEN = r"""() => { const out = [];
     if (a.contains(d) || d.contains(a)) continue;
     if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 3) out.push('겹침 ' + word(a) + '/' + word(d)); }
   return out; }"""
-# 스크롤하지 않은 첫 화면: 질문이 다 보이는지, 다 보이는 보기 수, 전체 보기 수
+# 스크롤하지 않은 첫 화면: 질문(AI에게 하는 질문과 맞힐 것)이 다 보이는지, 다 보이는 보기 수, 전체 보기 수
 SEE = """() => { const t = document.querySelector('.tabbar').getBoundingClientRect(); const end = t.height && t.top > innerHeight / 2 ? t.top : innerHeight;
   const o = [...document.querySelectorAll('.predict .pd-opt')].map((e) => e.getBoundingClientRect());
-  return [document.querySelector('.predict .pd-ask').getBoundingClientRect().bottom <= end, o.filter((r) => r.bottom <= end + 1).length, o.length]; }"""
+  const q = ['.predict .pd-me', '.predict .pd-then'].map((s) => document.querySelector(s).getBoundingClientRect());
+  return [q.every((r) => r.top >= 0 && r.height > 0 && r.bottom <= end), o.filter((r) => r.bottom <= end + 1).length, o.length]; }"""
 
 
 class Files(http.server.SimpleHTTPRequestHandler):
@@ -170,10 +171,14 @@ class Visitor:
         self.r['first'], self.r['firstTaps'], self.r['taps'] = asked and seen >= 1 and len(self.picks()) == 1, self.r['taps'], 0
 
     # ---------- 2. 하고 싶은 일 하나 ----------
-    def change(self):
-        self.tap(self.g.locator('.predict .pd-opt').nth((self.at + 1) % self.r['see'][2]))
+    def change(self):  # 산 답의 [취소]를 누르면 보기가 모두 돌아오고, 거기서 다른 답을 삼
+        self.tap(self.g.locator('.predict .pd-opt').nth(self.at))
+        self.g.wait_for_timeout(150)
+        other = self.g.locator('.predict .pd-opt').nth((self.at + 1) % self.r['see'][2])
+        gone, want = not self.picks(), other.get_attribute('data-k')
+        self.tap(other)
         self.g.wait_for_timeout(250)
-        return len(self.picks()) == 1
+        return gone and [p['k'] for p in self.picks()] == [want]
 
     def search_stock(self):
         want = self.rnd.choice([s for s in DATA['stocks'] if s['ranks'][-1] and s['ranks'][-1] <= 5 and '(' not in s['name']])

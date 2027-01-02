@@ -416,7 +416,7 @@ with sync_playwright() as p:
     # ---------- 3. 차트 봉 단위 ----------
     live = pg.locator('[data-action=chart-tab]').count() > 0
     if not live:
-        check('실시간이 없으면 주간 차트만 (봉 단위 버튼 없음)', pg.locator('.chart-unit').count() == 1)
+        check('실시간이 없으면 주간 차트만 (봉 단위 버튼 없음)', pg.locator('.chart-top').count() == 0 and pg.locator('#app svg.chart[data-kind="week"]').count() == 1)
         ch = pg.evaluate(CHART)
         check('주간 차트에 평단가 점선', ch and ch['avgLine'] and ch['avgLabel'] and ch['avgLabel'].endswith(format(round(avg_before), ',') + '원'), str(ch and ch['avgLabel']))
     else:
@@ -453,13 +453,13 @@ with sync_playwright() as p:
         ch = pg.evaluate(CHART)
         check('주간: 주간 차트와 표로 보기', ch['id'] == 'stock' and pg.locator('[data-action=toggle-table]').count() == 1, str(ch['id']))
         check('주간: 평단가까지 보이게 범위를 넓혀 점선이 늘 보임', ch['avgLine'] and ch['fit'] is not None and abs(float(ch['fit']) - avg_before) < 1e-6, str(ch))
-        # 십자선이 그린 자리와 같은 곳에 옴: 마지막 막대에 손을 대면 동그라미가 지금 값 상자 높이에
-        box = pg.locator('#app svg.chart').bounding_box()
-        pg.mouse.move(box['x'] + box['width'] * 0.86, box['y'] + box['height'] * 0.4)
+        # 십자선이 그린 자리와 같은 곳에 옴: 마지막 주에 손을 대면 동그라미가 지금 값 점 높이에
+        box, now = pg.locator('#app svg.chart').bounding_box(), pg.locator('#app svg.chart .wk-now').bounding_box()
+        pg.mouse.move(now['x'] + now['width'] / 2, box['y'] + box['height'] * 0.4)
         pg.wait_for_timeout(100)
-        pos = pg.evaluate("""() => { const s = document.querySelector('#app svg.chart'); const c = s.querySelector('.cross circle'); const t = s.querySelector('rect.now-tag');
-          const k = s.getBoundingClientRect().height / s.viewBox.baseVal.height; return [Number(c.getAttribute('cy')), Number(t.getAttribute('y')) + 9, s.querySelector('.cross').getAttribute('visibility')]; }""")
-        check('주간: 마지막 막대에 손을 대면 십자선 점이 지금 값 높이에 (평단가로 넓힌 범위와 같게 계산)', pos[2] == 'visible' and abs(pos[0] - pos[1]) < 1.01, str(pos))
+        pos = pg.evaluate("""() => { const s = document.querySelector('#app svg.chart'); const c = s.querySelector('.cross circle'); const t = s.querySelector('.wk-now');
+          const k = s.getBoundingClientRect().height / s.viewBox.baseVal.height; return [Number(c.getAttribute('cy')), Number(t.getAttribute('cy')), s.querySelector('.cross').getAttribute('visibility')]; }""")
+        check('주간: 마지막 주에 손을 대면 십자선 점이 지금 값 높이에 (평단가로 넓힌 범위와 같게 계산)', pos[2] == 'visible' and abs(pos[0] - pos[1]) < 1.01, str(pos))
         pg.mouse.move(5, 5)
         pg.click('[data-action=chart-tab][data-tab="30"]')
 

@@ -24,7 +24,7 @@ import subprocess
 import sys
 import threading
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PwTimeout, sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -141,7 +141,15 @@ def trade(pg, side, step=2):
         for _ in range(step):
             pg.click("[data-step='1']")
     pg.click('#trade-go')
-    pg.wait_for_selector('.toast.show', timeout=30000)
+    try:
+        pg.wait_for_selector('.toast.show', timeout=5000)
+    except PwTimeout:  # 누르는 사이 값이 움직이면 앱이 새 금액을 보여 주고 다시 누르게 함. 그 글이 떴을 때만 사람처럼 한 번 더 누름
+        msg = pg.inner_text('#trade-err')
+        print('  알림  누르는 사이 값이 바뀜:', msg, flush=True)
+        if '다시 눌러' not in msg:
+            raise
+        pg.click('#trade-go')
+        pg.wait_for_selector('.toast.show', timeout=30000)
     pg.wait_for_function("!document.querySelector('#sheet-root .sheet')", timeout=30000)
     pg.wait_for_timeout(300)
 
@@ -424,7 +432,7 @@ with sync_playwright() as p:
               d2['mini'] == gp2 and abs(money(d2['stocks']) + money(d2['cash']) - money(d2['total'])) <= 2
               and abs(sum(money(r['val']) for r in d2['rows']) - money(d2['stocks'])) <= 4, str(d2))
         p2.close()
-    # 지금 종목 화면: 차트 폭 맞음 → 칸 닫기 → 다시 맞음
+    # 지금 종목 화면: 칸을 닫고 열어도 내용 칸과 차트 폭이 그대로, 창 폭을 바꾸면 차트를 새 폭에 맞춰 다시 그림
     pg.goto(bought[0][0])
     ready(pg)
     fit = "(() => { const s = document.querySelector('#app svg.chart'); if (!s) return null; return [s.viewBox.baseVal.width, s.getBoundingClientRect().width]; })()"
@@ -435,8 +443,14 @@ with sync_playwright() as p:
     pg.click('.rp-toggle')
     pg.wait_for_timeout(200)
     c3 = pg.evaluate(fit)
-    okfit = a and b2 and c3 and all(abs(x[1] - x[0]) / x[0] <= 0.15 for x in (a, b2, c3)) and abs(b2[0] - a[0]) > 20
-    check('1600: 칸을 닫고 열 때 차트가 새 폭에 맞춰 다시 그려짐', okfit, f'{a} → 닫음 {b2} → 엶 {c3}')
+    check('1600: 칸을 닫고 열어도 차트가 칸 폭 그대로 (내용이 줄었다 늘지 않음)', a and a == b2 == c3 and abs(a[1] - a[0]) < 1, f'{a} → 닫음 {b2} → 엶 {c3}')
+    fits = []
+    for vw in (1040, 390, 1600):
+        pg.set_viewport_size({'width': vw, 'height': 900})
+        pg.wait_for_timeout(500)
+        fits.append(pg.evaluate(fit))
+    check('창 폭을 1600 → 1040 → 390 → 1600으로 바꾸면 차트를 새 폭에 맞춰 다시 그림 (그린 폭과 보이는 폭이 6% 안, 눈금 글씨가 줄지 않음)',
+          all(x and abs(x[1] - x[0]) / x[0] <= 0.06 for x in fits) and len({x[0] for x in fits[:2]}) == 2 and fits[2] == a, str(fits))
     # 알림 가운데
     pg.click('button[data-side=buy]')
     pg.wait_for_selector('#amt')
